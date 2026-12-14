@@ -1,0 +1,5 @@
+supabase_config.json
+data/
+backup/
+__pycache__/
+*.pyc
