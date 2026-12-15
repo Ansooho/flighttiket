@@ -696,20 +696,17 @@ def auto_db_sync():
         return None
 
 
-def auto_notify(stopped_early: bool):
-    """검색이 끝나면 휴대폰으로 '데이터 조회 완료' 알림(ntfy). 설정이 없거나 실패해도 검색에는 영향 없음."""
+def auto_notify():
+    """검색이 끝까지 다 끝났을 때만 휴대폰으로 '데이터 조회 완료' 알림(ntfy).
+    중간에 멈춘 검색은 알리지 않는다. 설정이 없거나 실패해도 검색에는 영향 없음."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("ntfy_notify", Path(__file__).resolve().parent / "ntfy_notify.py")
     ntfy = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ntfy)
     if not ntfy.is_configured():
         return
-    if stopped_early:
-        title, message = "항공권 데이터 조회 중단", "호출 한도에 도달해 멈췄습니다. 다시 검색하면 이어서 진행됩니다."
-    else:
-        title, message = "항공권 데이터 조회 완료", "데이터 조회가 끝났습니다."
     try:
-        ntfy.send(title, message, tags=["airplane"])
+        ntfy.send("항공권 데이터 조회 완료", "데이터 조회가 끝났습니다.", tags=["airplane"])
         log.info("[알림] 휴대폰으로 데이터 조회 완료 알림을 보냈습니다.")
     except Exception as e:
         log.error(f"[알림] 휴대폰 알림 전송 실패: {e}")
@@ -838,6 +835,7 @@ def main():
         entry = progress.get(task_key(dep, arr, n, d))
         return entry.get("price") if entry else None
 
+    interrupted = False
     try:
         if smart:
             primary = min(nights_options)
@@ -891,6 +889,7 @@ def main():
                 "같은 명령을 다시 실행하면 이어서 진행됩니다."
             )
     except KeyboardInterrupt:
+        interrupted = True
         log.warning("중단됨 (Ctrl+C). 진행상황은 저장하고 종료합니다.")
     finally:
         save_progress(progress)
@@ -913,8 +912,8 @@ def main():
     if not args.no_db_sync:
         auto_db_sync()
 
-    if not args.no_notify:
-        auto_notify(stopped_early=stop_flag.is_set())
+    if not args.no_notify and not stop_flag.is_set() and not interrupted:
+        auto_notify()
 
 
 if __name__ == "__main__":
