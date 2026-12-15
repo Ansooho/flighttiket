@@ -652,7 +652,29 @@ def parse_args():
         default=STALE_AFTER_DAYS_DEFAULT,
         help=f"이보다 오래된(일 단위) 스캔 결과는 다시 스캔합니다 (기본값 {STALE_AFTER_DAYS_DEFAULT}일)",
     )
+    parser.add_argument(
+        "--no-db-sync", action="store_true",
+        help="검색이 끝난 뒤 Supabase DB에 자동으로 올리지 않습니다 (기본은 설정이 있으면 자동 업로드).",
+    )
     return parser.parse_args()
+
+
+def auto_db_sync():
+    """검색이 끝나면 새 결과를 Supabase에 올리고 올린 건수를 돌려준다(못 올렸으면 None).
+    설정이 없거나 실패해도 검색 결과(progress.json)는 그대로 남고, 다음 업로드 때 함께 올라간다."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("db_sync", Path(__file__).resolve().parent / "db_sync.py")
+    db_sync = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(db_sync)
+    if not db_sync.is_configured():
+        log.info("[DB] supabase_config.json 이 없어 DB 자동 업로드를 건너뜁니다.")
+        return None
+    log.info("[DB] 검색 결과를 Supabase에 자동 업로드합니다...")
+    try:
+        return db_sync.sync()
+    except Exception as e:  # 업로드 실패가 검색 결과 저장을 막지 않게
+        log.error(f"[DB] 자동 업로드 실패: {e} (다음 검색 때 또는 python db_sync.py 로 다시 올라갑니다)")
+        return None
 
 
 class CallBudgetExhausted(Exception):
@@ -841,12 +863,14 @@ def main():
     results = build_results_from_progress(progress, args.weekend_max, args.weekday_max)
     if not results:
         log.info(f"가격 기준(주말 {args.weekend_max:,}원/평일 {args.weekday_max:,}원)을 만족하는 항공권이 없어서 CSV는 만들지 않았습니다.")
-        return
+    else:
+        df = pd.DataFrame(results)
+        out_csv = DATA_DIR / "naver_flights_japan_results.csv"
+        df.to_csv(out_csv, index=False, encoding="utf-8-sig")
+        log.info(f"결과 저장(누적 기준): {out_csv} (총 {len(results)}건)")
 
-    df = pd.DataFrame(results)
-    out_csv = DATA_DIR / "naver_flights_japan_results.csv"
-    df.to_csv(out_csv, index=False, encoding="utf-8-sig")
-    log.info(f"결과 저장(누적 기준): {out_csv} (총 {len(results)}건)")
+    if not args.no_db_sync:
+        auto_db_sync()
 
 
 if __name__ == "__main__":

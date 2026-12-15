@@ -20,7 +20,7 @@
 | `flight_ui.py` | 내 PC에서만 열리는 검색 화면(http://localhost:8765). 검색 실행, 결과 보기, 가격 이력, 쇼츠 영상과 나레이션, 유튜브 업로드를 합니다. |
 | `start_flight_ui.bat` | 윈도우용 실행 파일. 예전 화면을 끄고, GitHub에서 최신 코드를 받고, edge-tts를 설치·업데이트한 뒤 화면을 엽니다. |
 | `update_from_github.py` | 위 bat 파일이 부르는 업데이트 도우미. `git pull`을 앞으로 감기(fast-forward)로만 합니다. |
-| `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 직접 실행합니다. |
+| `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 검색이 끝나면 자동으로 불리고, 직접 실행해 다시 올릴 수도 있습니다. |
 | `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). |
 | `supabase/functions/tts` | 폰 대시보드용 나레이션 음성을 만드는 Supabase Edge Function. |
 | `.github/workflows/deploy-tts.yml` | `supabase/functions/` 가 바뀌어 main에 올라가면 위 함수를 자동 배포합니다. |
@@ -104,7 +104,11 @@ python naver_flights_japan.py --weekend-max 250000 --weekday-max 180000 --max-ca
 
 이미 검색한 조합은 `data/progress.json`에 저장돼 있어서, 같은 명령을 다시 실행하면 이어서 진행합니다.
 
-### Supabase에 결과 올리기
+### Supabase에 결과 올리기 (자동)
+
+`supabase_config.json`이 있으면 검색(명령줄이든 검색 화면이든)이 끝날 때 새 결과를 Supabase에 자동으로 올립니다.
+끄려면 `--no-db-sync`를 붙이세요. 업로드가 실패해도 결과는 `data/progress.json`에 남아 있어서 다음 검색 때 함께 올라가고,
+손으로 다시 올리려면 아래처럼 실행합니다.
 
 ```bat
 python db_sync.py
