@@ -11,7 +11,7 @@ const CHROMIUM = "143.0.3650.75";
 const MAJOR = CHROMIUM.split(".")[0];
 const VOICE = "Microsoft Server Speech Text to Speech Voice (ko-KR, SunHiNeural)";
 const RATE = "+8%";
-const WSS = Deno.env.get("TTS_WSS_URL") || "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1";
+let WSS = Deno.env.get("TTS_WSS_URL") || "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -133,6 +133,7 @@ const stamp = () => {
   return `${D} ${Mo} ${p(d.getUTCDate())} ${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())} GMT+0000 (Coordinated Universal Time)`;
 };
 
+let debugBody = false;
 let skew = 0; // 서버 시계와의 차이(초). 403 이면 응답의 Date 로 맞추고 한 번 더 시도해요(edge-tts 와 같은 방식).
 class Rejected extends Error { constructor(msg: string, public date: string | null) { super(msg); } }
 
@@ -193,8 +194,8 @@ async function synthOnce(text: string): Promise<Uint8Array> {
     // deno-lint-ignore no-explicit-any
     ws.on("unexpected-response", (_req: unknown, res: any) => {
       let body = "";
-      res.on("data", (c: Buffer) => { if (body.length < 300) body += c.toString(); });
-      const end = () => finish(new Rejected(`TTS 서버 거절 (HTTP ${res.statusCode}) ${body.slice(0, 200)}`.trim(), res.headers?.date ?? null));
+      res.on("data", (c: Buffer) => { if (body.length < 4000) body += c.toString(); });
+      const end = () => finish(new Rejected(`TTS 서버 거절 (HTTP ${res.statusCode}) ${body.slice(0, debugBody ? 3000 : 200)}`.trim(), res.headers?.date ?? null));
       res.on("end", end); res.on("error", end); setTimeout(end, 3000);
     });
     ws.on("error", (e: Error) => finish(new Error("TTS 연결 실패: " + e.message)));
@@ -208,6 +209,7 @@ Deno.serve(async (req) => {
     new Response(JSON.stringify(obj), { status: code, headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" } });
   try {
     const { text, debug } = await req.json().catch(() => ({ text: "" }));
+    if (debug === "echo") { debugBody = true; const keep = WSS; WSS = "wss://httpbin.org/anything"; try { await synthOnce("x"); } catch (e) { WSS = keep; return json(200, { echo: (e as Error).message }); } WSS = keep; }
     if (debug) return json(200, { gec: secMsGecV2(Date.now() / 1000 + skew, TOKEN), now: Date.now(), skew, deno: Deno.version, hasWSS: typeof (globalThis as Record<string, unknown>).WebSocketStream });
     const t = String(text || "").trim().slice(0, 300);
     if (!t) return json(400, { error: "text 가 비어 있어요" });
