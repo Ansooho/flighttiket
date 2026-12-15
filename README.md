@@ -22,7 +22,9 @@
 | `tests/` | 네트워크 없이 도는 테스트. 가격 추출과 부분 결과 표시가 제대로 되는지 확인합니다. |
 | `flight_ui.py` | 내 PC에서만 열리는 검색 화면(http://localhost:8765)의 서버. 검색 실행, 결과·가격 이력 전달, 나레이션 음성을 맡고, 화면은 `ui/` 폴더의 파일을 보여 줍니다. |
 | `ui/index.html`, `ui/style.css`, `ui/app.js` | 위 검색 화면의 모양(HTML), 디자인(CSS), 동작(JS). 결과 표, 쇼츠 영상과 나레이션, 유튜브 업로드가 여기 있습니다. 고친 뒤 브라우저에서 새로고침만 하면 바로 반영됩니다. |
-| `start_flight_ui.bat` | 윈도우용 실행 파일. 예전 화면을 끄고, GitHub에서 최신 코드를 받고, edge-tts를 설치·업데이트한 뒤 화면을 엽니다. |
+| `start_flight_ui.vbs` | 검은 cmd 창 없이 화면을 켜는 실행 파일 (평소엔 이것). 하는 일은 bat 과 같고, 실제 작업은 `launch_flight_ui.pyw` 가 합니다. |
+| `stop_flight_ui.vbs` | 창 없이 켠 화면을 끕니다. 화면의 [프로그램 끄기] 버튼과 같습니다. |
+| `start_flight_ui.bat` | 윈도우용 실행 파일 (cmd 창에 진행 기록이 보여서 문제 생겼을 때 확인용). 예전 화면을 끄고, GitHub에서 최신 코드를 받고, edge-tts를 설치·업데이트한 뒤 화면을 엽니다. |
 | `update_from_github.py` | 위 bat 파일이 부르는 업데이트 도우미. `git pull`을 앞으로 감기(fast-forward)로만 합니다. |
 | `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 검색이 끝나면 자동으로 불리고, 직접 실행해 다시 올릴 수도 있습니다. |
 | `ntfy_notify.py`, `ntfy_setup.bat` | 검색이 끝나면 휴대폰으로 조회 완료 알림(ntfy)을 보냅니다. 처음 한 번 `ntfy_setup.bat`으로 토픽을 만들고 폰 앱에서 구독하세요. |
@@ -68,7 +70,12 @@ python -m pip install -r requirements.txt
 
 ### 검색 화면 (보통은 이것만 쓰면 됩니다)
 
-`start_flight_ui.bat` 을 더블클릭하세요. 순서대로 이렇게 합니다.
+`start_flight_ui.vbs` 를 더블클릭하세요 (바탕화면 바로 가기를 만들어 두면 편합니다). 검은 cmd 창 없이 바로 브라우저가 열립니다.
+끌 때는 화면 왼쪽 아래 **프로그램 끄기**를 누르거나 `stop_flight_ui.vbs` 를 더블클릭하세요.
+창 없이 켠 화면의 출력은 `data/flight_ui.log` 에 남고, 켜지다 오류가 나면 알림 창으로 알려 줍니다.
+이미 켜진 화면에서 검색이 진행 중이면, 다시 켜기 전에 먼저 물어봅니다.
+
+`start_flight_ui.bat` 도 똑같이 동작하고, 진행 기록을 cmd 창에서 바로 볼 수 있습니다. 순서대로 이렇게 합니다.
 
 1. 8765 포트에 떠 있는 예전 화면과 검색을 끕니다.
 2. `update_from_github.py`로 GitHub의 최신 코드를 받습니다. 이 PC에서 직접 고친 파일이 있거나, 인터넷이 안 되거나, git clone으로 받은 폴더가 아니면 업데이트를 건너뛰고 지금 코드로 실행합니다.

@@ -157,6 +157,19 @@ details.adv .adv-body { display: grid; gap: 10px; margin-top: 12px; font-size: 1
   cursor: pointer;
 }
 .stop[hidden] { display: none; }
+.quit {
+  margin-top: 14px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 4px 0;
+}
+.quit:hover { color: var(--err); }
+.quit-done { max-width: 520px; margin: 80px auto; padding: 0 20px; text-align: center; }
+.quit-done p { color: var(--muted); }
 .form-error { color: var(--err); font-size: 13.5px; min-height: 1.3em; margin: 0; }
 
 /* ---------- 오른쪽: 진행 + 안내판 ---------- */

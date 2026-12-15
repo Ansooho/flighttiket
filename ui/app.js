@@ -219,6 +219,19 @@
     if (!res.ok) throw new Error(data.error || `요청 실패 (${res.status})`);
     return data;
   }
+  /* ---------- 프로그램 끄기 (창 없이 켠 경우 끄는 방법) ---------- */
+  async function quitProgram() {
+    let running = false;
+    try { running = !!(await api("/api/status?since=999999999")).running; } catch {}
+    const msg = running
+      ? "지금 검색이 진행 중이에요. 프로그램을 끄면 검색도 멈춥니다. 끌까요?"
+      : "검색 프로그램을 끌까요?";
+    if (!confirm(msg)) return;
+    try { await api("/api/shutdown", {}); } catch {}
+    document.body.innerHTML =
+      '<div class="quit-done"><h1>프로그램을 껐어요</h1>' +
+      "<p>이 탭은 닫아도 돼요. 다시 켜려면 바탕화면의 바로 가기나 start_flight_ui.vbs 를 실행하세요.</p></div>";
+  }
   /* ---------- 조회용 공항 (검색 조건과 분리) ---------- */
   // 끈 공항만 저장해서, 새로 검색한 공항은 기본으로 보이게 한다.
   function viewHidden() {
@@ -366,6 +379,7 @@
     $("csv").addEventListener("click", downloadCsv);
     $("form").addEventListener("submit", (e) => { e.preventDefault(); startSearch(); });
     $("stop").addEventListener("click", async () => { try { await api("/api/stop", {}); } catch {} schedule(300); });
+    $("quit").addEventListener("click", quitProgram);
 
     await loadResults();
     poll();

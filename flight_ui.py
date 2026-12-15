@@ -430,6 +430,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         if self.path == "/api/stop":
             return self._json(200, {"ok": RUNNER.stop()})
+        if self.path == "/api/shutdown":  # [프로그램 끄기] 버튼, stop_flight_ui.vbs
+            RUNNER.stop()
+            self._json(200, {"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
         self._json(404, {"error": "not found"})
 
 
@@ -460,7 +465,7 @@ def main():
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.daemon_threads = True
     url = f"http://localhost:{PORT}"  # 구글 로그인(유튜브 업로드)은 localhost 주소에서만 허용돼요
-    print(f"일본 항공권 검색 화면: {url}  (끝내려면 이 창에서 Ctrl+C)")
+    print(f"일본 항공권 검색 화면: {url}  (끄려면 화면의 [프로그램 끄기] 또는 이 창에서 Ctrl+C)")
     if not os.environ.get("FLIGHT_UI_NO_BROWSER"):
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
