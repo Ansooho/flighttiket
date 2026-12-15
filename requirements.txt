@@ -1,0 +1,7 @@
+# naver_flights_japan.py (검색)와 db_sync.py (Supabase 업로드)
+requests
+pandas
+
+# flight_ui.py 쇼츠 나레이션 음성. 없으면 윈도우 내장 한국어 음성으로 대신합니다.
+# start_flight_ui.bat 이 실행할 때마다 최신 버전으로 올려 줍니다.
+edge-tts
