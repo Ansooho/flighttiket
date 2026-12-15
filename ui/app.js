@@ -76,8 +76,10 @@
     const inPeriod = $("only-period").checked;
     const onlyToday = $("only-today").checked;
     const { from, to } = periodRange(f);
+    // 조회용 공항은 왼쪽 검색 조건과 별개 (결과 위 '출발/도착' 칩)
+    const hide = viewHidden();
     let list = rows.filter((r) =>
-      f.airports.includes(r.dep) && f.destinations.includes(r.arr) && f.nights.includes(r.nights) &&
+      !hide.dep.includes(r.dep) && !hide.arr.includes(r.arr) && f.nights.includes(r.nights) &&
       (!inPeriod || (r.dep_date >= from && r.dep_date < to)) &&
       (!onlyToday || (r.scanned_at || "").slice(0, 10) === cfg.today));
     list.forEach((r) => (r._ok = withinLimit(r, f)));
@@ -217,8 +219,33 @@
     if (!res.ok) throw new Error(data.error || `요청 실패 (${res.status})`);
     return data;
   }
+  /* ---------- 조회용 공항 (검색 조건과 분리) ---------- */
+  // 끈 공항만 저장해서, 새로 검색한 공항은 기본으로 보이게 한다.
+  function viewHidden() {
+    const v = store.get("flightui.viewAirports") || {};
+    return { dep: v.dep || [], arr: v.arr || [] };
+  }
+  function buildViewChips() {
+    if (!cfg) return;
+    const hide = viewHidden();
+    const make = (box, names, key, side) => {
+      const have = new Set(rows.map((r) => r[key]));
+      const items = Object.keys(names).filter((c) => have.has(c)).map((c) => [c, names[c]]);
+      makeChips(box, items, items.map(([c]) => c).filter((c) => !hide[side].includes(c)), () => {
+        const on = picked(box);
+        const h = viewHidden();
+        h[side] = items.map(([c]) => c).filter((c) => !on.includes(c));
+        store.set("flightui.viewAirports", h);
+        renderBoard();
+      });
+    };
+    make($("view-dep"), cfg.domestic, "dep", "dep");
+    make($("view-arr"), cfg.japan, "arr", "arr");
+    $("view-filter").hidden = !rows.length;
+  }
+
   async function loadResults() {
-    try { rows = (await api("/api/results")).rows; renderBoard(); } catch {}
+    try { rows = (await api("/api/results")).rows; buildViewChips(); renderBoard(); } catch {}
   }
 
   function fmtDur(sec) {
@@ -290,6 +317,11 @@
       await api("/api/start", f);
     } catch (e) { $("form-error").textContent = e.message; return; }
     persist();
+    // 지금 검색하는 공항은 조회 칩에서 꺼져 있더라도 다시 보이게
+    const h = viewHidden();
+    store.set("flightui.viewAirports", {
+      dep: h.dep.filter((c) => !f.airports.includes(c)), arr: h.arr.filter((c) => !f.destinations.includes(c)) });
+    buildViewChips(); renderBoard();
     logNext = 0; $("logbox").textContent = "";
     wasRunning = true; setRunning(true);
     $("status-msg").textContent = "네이버에 연결하는 중이에요";

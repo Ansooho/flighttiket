@@ -25,6 +25,7 @@
 | `start_flight_ui.bat` | 윈도우용 실행 파일. 예전 화면을 끄고, GitHub에서 최신 코드를 받고, edge-tts를 설치·업데이트한 뒤 화면을 엽니다. |
 | `update_from_github.py` | 위 bat 파일이 부르는 업데이트 도우미. `git pull`을 앞으로 감기(fast-forward)로만 합니다. |
 | `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 검색이 끝나면 자동으로 불리고, 직접 실행해 다시 올릴 수도 있습니다. |
+| `ntfy_notify.py`, `ntfy_setup.bat` | 검색이 끝나면 휴대폰으로 조회 완료 알림(ntfy)을 보냅니다. 처음 한 번 `ntfy_setup.bat`으로 토픽을 만들고 폰 앱에서 구독하세요. |
 | `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). 위 `ui/index.html`(PC 검색 화면)과는 다른 파일입니다. |
 | `supabase/functions/tts` | 폰 대시보드용 나레이션 음성을 만드는 Supabase Edge Function. |
 | `.github/workflows/deploy-tts.yml` | `supabase/functions/` 가 바뀌어 main에 올라가면 위 함수를 자동 배포합니다. |
@@ -173,6 +174,17 @@ python db_sync.py
 ```
 
 `data/sync_state.json`에 마지막으로 올린 시각을 기억해서 그 뒤 결과만 올리므로 여러 번 실행해도 안전합니다.
+
+### 검색이 끝나면 휴대폰 알림 받기 (ntfy)
+
+검색(데이터 조회)이 끝날 때마다 폰으로 `항공권 데이터 조회 완료` 알림을 보냅니다.
+
+1. `ntfy_setup.bat`을 더블클릭하면 남이 추측하기 어려운 토픽 이름을 만들어 `ntfy_config.json`에 저장하고 화면에 보여 줍니다.
+2. 폰에 ntfy 앱을 설치하고(Play 스토어/App Store에서 `ntfy`), `+` → 그 토픽 이름 입력 → Subscribe.
+3. 창에서 Enter를 누르면 시험 알림이 옵니다.
+
+토픽 이름을 아는 사람은 누구나 알림을 보고 보낼 수 있으니 `ntfy_config.json`은 GitHub에 올리지 마세요(`.gitignore`에 들어 있습니다).
+알림을 끄려면 `--no-notify`를 붙이거나 `ntfy_config.json`을 지우세요. 설정이 없거나 전송이 실패해도 검색에는 영향이 없습니다.
 
 ## Supabase 설정
 

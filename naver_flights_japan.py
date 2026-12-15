@@ -671,6 +671,10 @@ def parse_args():
         "--no-db-sync", action="store_true",
         help="검색이 끝난 뒤 Supabase DB에 자동으로 올리지 않습니다 (기본은 설정이 있으면 자동 업로드).",
     )
+    parser.add_argument(
+        "--no-notify", action="store_true",
+        help="검색이 끝난 뒤 휴대폰(ntfy) 알림을 보내지 않습니다 (기본은 ntfy_config.json 이 있으면 알림).",
+    )
     return parser.parse_args()
 
 
@@ -690,6 +694,25 @@ def auto_db_sync():
     except Exception as e:  # 업로드 실패가 검색 결과 저장을 막지 않게
         log.error(f"[DB] 자동 업로드 실패: {e} (다음 검색 때 또는 python db_sync.py 로 다시 올라갑니다)")
         return None
+
+
+def auto_notify(stopped_early: bool):
+    """검색이 끝나면 휴대폰으로 '데이터 조회 완료' 알림(ntfy). 설정이 없거나 실패해도 검색에는 영향 없음."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ntfy_notify", Path(__file__).resolve().parent / "ntfy_notify.py")
+    ntfy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ntfy)
+    if not ntfy.is_configured():
+        return
+    if stopped_early:
+        title, message = "항공권 데이터 조회 중단", "호출 한도에 도달해 멈췄습니다. 다시 검색하면 이어서 진행됩니다."
+    else:
+        title, message = "항공권 데이터 조회 완료", "데이터 조회가 끝났습니다."
+    try:
+        ntfy.send(title, message, tags=["airplane"])
+        log.info("[알림] 휴대폰으로 데이터 조회 완료 알림을 보냈습니다.")
+    except Exception as e:
+        log.error(f"[알림] 휴대폰 알림 전송 실패: {e}")
 
 
 class CallBudgetExhausted(Exception):
@@ -889,6 +912,9 @@ def main():
 
     if not args.no_db_sync:
         auto_db_sync()
+
+    if not args.no_notify:
+        auto_notify(stopped_early=stop_flag.is_set())
 
 
 if __name__ == "__main__":

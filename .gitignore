@@ -1,5 +1,6 @@
 supabase_config.json
 settings.json
+ntfy_config.json
 data/
 backup/
 __pycache__/
