@@ -3,15 +3,13 @@
 // 비밀 키가 필요 없고, 로그인한 사용자만 부를 수 있어요(Supabase 기본 JWT 검증).
 // 요청: POST { "text": "..." }  → 응답: audio/mpeg
 
-import WebSocket from "npm:ws@8.18.0";
-import { Buffer } from "node:buffer";
-
 const TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
 const CHROMIUM = "143.0.3650.75";
 const MAJOR = CHROMIUM.split(".")[0];
 const VOICE = "Microsoft Server Speech Text to Speech Voice (ko-KR, SunHiNeural)";
 const RATE = "+8%";
-let WSS = Deno.env.get("TTS_WSS_URL") || "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1";
+const HOST = Deno.env.get("TTS_HOST") || "speech.platform.bing.com";
+const PATH = "/consumer/speech/synthesize/readaloud/edge/v1";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -133,7 +131,6 @@ const stamp = () => {
   return `${D} ${Mo} ${p(d.getUTCDate())} ${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())} GMT+0000 (Coordinated Universal Time)`;
 };
 
-let debugBody = false;
 let skew = 0; // 서버 시계와의 차이(초). 403 이면 응답의 Date 로 맞추고 한 번 더 시도해요(edge-tts 와 같은 방식).
 class Rejected extends Error { constructor(msg: string, public date: string | null) { super(msg); } }
 
@@ -148,59 +145,114 @@ async function synth(text: string): Promise<Uint8Array> {
   }
 }
 
+// ---- 아주 작은 WebSocket 클라이언트 (TLS 소켓 위에서 직접) ----
+// 런타임의 WebSocket 은 Origin 같은 헤더를 못 넣어서, 핸드셰이크를 직접 보냅니다.
+type Conn = Deno.Conn;
+const enc = new TextEncoder(), dec = new TextDecoder();
+
+async function open(): Promise<Conn> {
+  const proxy = Deno.env.get("TTS_TEST_PROXY"); // 로컬 테스트용 (http://host:port)
+  if (!proxy) return await Deno.connectTls({ hostname: HOST, port: 443 });
+  const u = new URL(proxy);
+  const raw = await Deno.connect({ hostname: u.hostname, port: Number(u.port) });
+  await writeAll(raw, enc.encode(`CONNECT ${HOST}:443 HTTP/1.1\r\nHost: ${HOST}:443\r\n\r\n`));
+  const r = new Reader(raw); const head = await r.until("\r\n\r\n");
+  if (!/^HTTP\/1\.[01] 200/.test(head)) throw new Error("proxy: " + head.split("\r\n")[0]);
+  const ca = Deno.env.get("TTS_TEST_CA");
+  return await Deno.startTls(raw as Deno.TcpConn, { hostname: HOST, caCerts: ca ? [Deno.readTextFileSync(ca)] : undefined });
+}
+async function writeAll(c: Conn, b: Uint8Array) { let o = 0; while (o < b.length) o += await c.write(b.subarray(o)); }
+
+class Reader {
+  buf = new Uint8Array(0);
+  constructor(private c: Conn) {}
+  async fill(): Promise<boolean> {
+    const chunk = new Uint8Array(65536); const n = await this.c.read(chunk);
+    if (n === null) return false;
+    const nb = new Uint8Array(this.buf.length + n); nb.set(this.buf); nb.set(chunk.subarray(0, n), this.buf.length); this.buf = nb; return true;
+  }
+  async take(n: number): Promise<Uint8Array> {
+    while (this.buf.length < n) if (!(await this.fill())) throw new Error("연결이 끊겼어요");
+    const out = this.buf.slice(0, n); this.buf = this.buf.slice(n); return out;
+  }
+  async until(sep: string): Promise<string> {
+    for (;;) {
+      const i = dec.decode(this.buf).indexOf(sep);
+      if (i >= 0) { const h = enc.encode(dec.decode(this.buf).slice(0, i + sep.length)); this.buf = this.buf.slice(h.length); return dec.decode(h); }
+      if (!(await this.fill())) throw new Error("연결이 끊겼어요");
+    }
+  }
+}
+function frame(op: number, payload: Uint8Array): Uint8Array {
+  const n = payload.length, mask = crypto.getRandomValues(new Uint8Array(4));
+  const hl = n < 126 ? 2 : n < 65536 ? 4 : 10, f = new Uint8Array(hl + 4 + n);
+  f[0] = 0x80 | op;
+  if (n < 126) f[1] = 0x80 | n;
+  else if (n < 65536) { f[1] = 0x80 | 126; f[2] = n >> 8; f[3] = n & 255; }
+  else { f[1] = 0x80 | 127; new DataView(f.buffer).setBigUint64(2, BigInt(n)); }
+  f.set(mask, hl); for (let i = 0; i < n; i++) f[hl + 4 + i] = payload[i] ^ mask[i & 3];
+  return f;
+}
+async function readFrame(r: Reader): Promise<{ op: number; fin: boolean; data: Uint8Array }> {
+  const h = await r.take(2); let n = h[1] & 0x7f;
+  if (n === 126) { const e = await r.take(2); n = (e[0] << 8) | e[1]; }
+  else if (n === 127) { const e = await r.take(8); n = Number(new DataView(e.buffer).getBigUint64(0)); }
+  const m = h[1] & 0x80 ? await r.take(4) : null; const data = await r.take(n);
+  if (m) for (let i = 0; i < n; i++) data[i] ^= m[i & 3];
+  return { op: h[0] & 0x0f, fin: !!(h[0] & 0x80), data };
+}
+
 async function synthOnce(text: string): Promise<Uint8Array> {
-  const url = `${WSS}?TrustedClientToken=${TOKEN}&ConnectionId=${uuid()}&Sec-MS-GEC=${secMsGecV2(Date.now() / 1000 + skew, TOKEN)}&Sec-MS-GEC-Version=2-${CHROMIUM}`;
-  const ws = new WebSocket(url, {
-    headers: {
-      "Pragma": "no-cache",
-      "Cache-Control": "no-cache",
-      "Origin": "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold",
-      "User-Agent": `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${MAJOR}.0.0.0 Safari/537.36 Edg/${MAJOR}.0.0.0`,
-      "Accept-Encoding": "gzip, deflate, br, zstd",
-      "Accept-Language": "en-US,en;q=0.9",
-      "Cookie": `muid=${uuid().toUpperCase()};`,
-    },
-  });
-  const parts: Uint8Array[] = [];
-  return await new Promise((resolve, reject) => {
-    let done = false;
-    const finish = (err: Error | null) => {
-      if (done) return; done = true; clearTimeout(timer);
-      try { ws.close(); } catch { /* */ }
-      if (err) return reject(err);
-      const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-      let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
-      out.length ? resolve(out) : reject(new Error("음성 데이터가 없어요"));
-    };
-    const timer = setTimeout(() => finish(new Error("TTS 시간 초과")), 25000);
-    ws.on("open", () => {
-      ws.send(`X-Timestamp:${stamp()}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n` +
-        `{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n`);
-      ws.send(`X-RequestId:${uuid()}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${stamp()}Z\r\nPath:ssml\r\n\r\n` +
-        `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'><voice name='${VOICE}'>` +
-        `<prosody pitch='+0Hz' rate='${RATE}' volume='+0%'>${esc(text)}</prosody></voice></speak>`);
-    });
-    ws.on("message", (data: Buffer, isBinary: boolean) => {
-      const b = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-      if (!isBinary) {
-        if (new TextDecoder().decode(b).includes("Path:turn.end")) finish(null);
-        return;
+  const q = `?TrustedClientToken=${TOKEN}&ConnectionId=${uuid()}&Sec-MS-GEC=${secMsGecV2(Date.now() / 1000 + skew, TOKEN)}&Sec-MS-GEC-Version=2-${CHROMIUM}`;
+  const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+  const conn = await open();
+  const timer = setTimeout(() => { try { conn.close(); } catch { /* */ } }, 25000);
+  try {
+    await writeAll(conn, enc.encode([
+      `GET ${PATH}${q} HTTP/1.1`, `Host: ${HOST}`, "Upgrade: websocket", "Connection: Upgrade",
+      `Sec-WebSocket-Key: ${key}`, "Sec-WebSocket-Version: 13",
+      "Pragma: no-cache", "Cache-Control: no-cache", "Origin: chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold",
+      `User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${MAJOR}.0.0.0 Safari/537.36 Edg/${MAJOR}.0.0.0`,
+      "Accept-Encoding: gzip, deflate, br, zstd", "Accept-Language: en-US,en;q=0.9", `Cookie: muid=${uuid().toUpperCase()};`,
+      "", ""].join("\r\n")));
+    const r = new Reader(conn);
+    const head = await r.until("\r\n\r\n");
+    const status = Number(head.split(" ")[1]);
+    if (status !== 101) {
+      const date = (/^date:\s*(.+)$/im.exec(head) || [])[1]?.trim() ?? null;
+      let body = ""; try { body = dec.decode(r.buf).slice(0, 200); } catch { /* */ }
+      throw new Rejected(`TTS 서버 거절 (HTTP ${status}) ${body}`.trim(), date);
+    }
+    await writeAll(conn, frame(1, enc.encode(`X-Timestamp:${stamp()}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n` +
+      `{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n`)));
+    await writeAll(conn, frame(1, enc.encode(`X-RequestId:${uuid()}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${stamp()}Z\r\nPath:ssml\r\n\r\n` +
+      `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'><voice name='${VOICE}'>` +
+      `<prosody pitch='+0Hz' rate='${RATE}' volume='+0%'>${esc(text)}</prosody></voice></speak>`)));
+    const parts: Uint8Array[] = []; let msgOp = 0, msg: Uint8Array[] = [];
+    for (;;) {
+      const f = await readFrame(r);
+      if (f.op === 8) throw new Error("TTS 연결이 닫혔어요");
+      if (f.op === 9) { await writeAll(conn, frame(10, f.data)); continue; }
+      if (f.op === 10) continue;
+      if (f.op !== 0) { msgOp = f.op; msg = []; }
+      msg.push(f.data);
+      if (!f.fin) continue;
+      const b = new Uint8Array(msg.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of msg) { b.set(p, o); o += p.length; }
+      if (msgOp === 1) {
+        if (dec.decode(b).includes("Path:turn.end")) break;
+      } else if (msgOp === 2 && b.length >= 2) {
+        const hl = (b[0] << 8) | b[1];
+        if (dec.decode(b.subarray(0, hl)).includes("Path:audio")) parts.push(b.slice(hl + 2));
       }
-      if (b.length < 2) return;
-      const hl = (b[0] << 8) | b[1];
-      const head = new TextDecoder().decode(b.subarray(0, hl));
-      if (head.includes("Path:audio")) parts.push(b.slice(hl + 2));
-    });
-    // deno-lint-ignore no-explicit-any
-    ws.on("unexpected-response", (_req: unknown, res: any) => {
-      let body = "";
-      res.on("data", (c: Buffer) => { if (body.length < 4000) body += c.toString(); });
-      const end = () => finish(new Rejected(`TTS 서버 거절 (HTTP ${res.statusCode}) ${body.slice(0, debugBody ? 3000 : 200)}`.trim(), res.headers?.date ?? null));
-      res.on("end", end); res.on("error", end); setTimeout(end, 3000);
-    });
-    ws.on("error", (e: Error) => finish(new Error("TTS 연결 실패: " + e.message)));
-    ws.on("close", (code: number) => finish(new Error(`TTS 연결 끊김 (${code})`)));
-  });
+    }
+    try { await writeAll(conn, frame(8, new Uint8Array([3, 232]))); } catch { /* */ }
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+    if (!out.length) throw new Error("음성 데이터가 없어요");
+    return out;
+  } catch (e) {
+    if (e instanceof Deno.errors.BadResource || e instanceof Deno.errors.Interrupted) throw new Error("TTS 시간 초과");
+    throw e;
+  } finally { clearTimeout(timer); try { conn.close(); } catch { /* */ } }
 }
 
 Deno.serve(async (req) => {
@@ -208,9 +260,7 @@ Deno.serve(async (req) => {
   const json = (code: number, obj: unknown) =>
     new Response(JSON.stringify(obj), { status: code, headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" } });
   try {
-    const { text, debug } = await req.json().catch(() => ({ text: "" }));
-    if (debug === "echo") { debugBody = true; const keep = WSS; WSS = "wss://httpbin.org/anything"; try { await synthOnce("x"); } catch (e) { WSS = keep; return json(200, { echo: (e as Error).message }); } WSS = keep; }
-    if (debug) return json(200, { gec: secMsGecV2(Date.now() / 1000 + skew, TOKEN), now: Date.now(), skew, deno: Deno.version, hasWSS: typeof (globalThis as Record<string, unknown>).WebSocketStream });
+    const { text } = await req.json().catch(() => ({ text: "" }));
     const t = String(text || "").trim().slice(0, 300);
     if (!t) return json(400, { error: "text 가 비어 있어요" });
     const audio = await synth(t);
