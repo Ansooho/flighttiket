@@ -9,7 +9,7 @@ data/progress.json 의 수집 결과를 Supabase DB(price_history)에 올립니�
 - 설정(둘 중 하나):
     1) 같은 폴더의 supabase_config.json
        {"url": "https://xxxx.supabase.co", "service_key": "secret 키(sb_secret_...) 또는 service_role 키"}
-    2) 환경 변수 SUPABASE_URL, SUPABASE_SERVICE_KEY (GitHub Actions 예약 검색에서 씀)
+    2) 환경 변수 SUPABASE_URL, SUPABASE_SERVICE_KEY (서버 등 파일을 두기 어려운 곳에서 실행할 때)
   ※ 이 키는 비밀입니다. 이 파일은 웹에 올리지 마세요.
 """
 

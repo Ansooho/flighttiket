@@ -656,14 +656,10 @@ def parse_args():
         "--no-db-sync", action="store_true",
         help="검색이 끝난 뒤 Supabase DB에 자동으로 올리지 않습니다 (기본은 설정이 있으면 자동 업로드).",
     )
-    parser.add_argument(
-        "--require-db-sync", action="store_true",
-        help="DB 설정이 없거나 업로드가 실패하면 오류로 끝냅니다 (GitHub Actions 예약 검색용).",
-    )
     return parser.parse_args()
 
 
-def auto_db_sync(required: bool = False):
+def auto_db_sync():
     """검색이 끝나면 새 결과를 Supabase에 올리고 올린 건수를 돌려준다(못 올렸으면 None).
     설정이 없거나 실패해도 검색 결과(progress.json)는 그대로 남고, 다음 업로드 때 함께 올라간다."""
     import importlib.util
@@ -671,8 +667,7 @@ def auto_db_sync(required: bool = False):
     db_sync = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(db_sync)
     if not db_sync.is_configured():
-        msg = "[DB] supabase_config.json 이 없어 DB 자동 업로드를 건너뜁니다."
-        (log.error if required else log.info)(msg)
+        log.info("[DB] supabase_config.json 이 없어 DB 자동 업로드를 건너뜁니다.")
         return None
     log.info("[DB] 검색 결과를 Supabase에 자동 업로드합니다...")
     try:
@@ -875,15 +870,8 @@ def main():
         log.info(f"결과 저장(누적 기준): {out_csv} (총 {len(results)}건)")
 
     if not args.no_db_sync:
-        uploaded = auto_db_sync(required=args.require_db_sync)
-        if args.require_db_sync:
-            if uploaded is None:
-                return 1
-            if state["calls"] > 0 and uploaded == 0:
-                log.error("[DB] 검색을 했는데 새로 저장된 결과가 없습니다. 네이버가 이 서버의 접속을 막았을 수 있습니다.")
-                return 1
-    return 0
+        auto_db_sync()
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

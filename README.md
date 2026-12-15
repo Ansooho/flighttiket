@@ -24,7 +24,6 @@
 | `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). |
 | `supabase/functions/tts` | 폰 대시보드용 나레이션 음성을 만드는 Supabase Edge Function. |
 | `.github/workflows/deploy-tts.yml` | `supabase/functions/` 가 바뀌어 main에 올라가면 위 함수를 자동 배포합니다. |
-| `.github/workflows/scheduled-search.yml` | PC 없이 매일 오전 9시 GitHub 서버에서 검색하고 Supabase에 저장합니다. |
 
 ## 준비물
 
@@ -116,16 +115,6 @@ python db_sync.py
 ```
 
 `data/sync_state.json`에 마지막으로 올린 시각을 기억해서 그 뒤 결과만 올리므로 여러 번 실행해도 안전합니다.
-
-### PC 없이 매일 자동 검색 (GitHub Actions)
-
-`.github/workflows/scheduled-search.yml`이 매일 오전 9시(한국 시간)에 GitHub 서버에서 검색하고 결과를 Supabase에 올립니다.
-
-1. 저장소 **Settings > Secrets and variables > Actions**에 `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`(secret 키)를 넣습니다. 이 둘이 없으면 경고만 남기고 건너뜁니다.
-2. **Actions** 탭 > "예약 항공권 검색 + DB 저장" > **Run workflow**로 한 번 돌려 봅니다(폰 브라우저에서도 됩니다). 며칠 뒤 날짜부터 며칠치를 검색할지 고를 수 있습니다.
-3. 네이버가 해외 서버(GitHub) 접속을 막으면 이 실행이 "새로 저장된 결과가 없습니다"로 실패합니다. 그때는 PC 검색만 쓰세요.
-
-지난 실행의 `data/`는 Actions 캐시에 보관해 이어 씁니다(7일 동안 안 쓰면 지워지고, 그러면 처음부터 다시 검색합니다).
 
 ## Supabase 설정
 
