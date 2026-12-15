@@ -267,3 +267,5 @@ dialog#vd::backdrop { background: #0008; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+.f-found { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; font-size: 11px; color: var(--board-muted); border: 1px solid currentColor; }
+.f-found.f-old { color: #a15c00; background: #fff3de; border-color: #fff3de; }
