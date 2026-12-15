@@ -55,17 +55,48 @@
   /* ---------- 결과 안내판 ---------- */
   function withinLimit(r, f) { return r.price <= (r.weekend ? f.weekend_max : f.weekday_max); }
 
+  function addDays(iso, n) {
+    const [y, m, d] = iso.split("-").map(Number);
+    const t = new Date(Date.UTC(y, m - 1, d + n));
+    return t.toISOString().slice(0, 10);
+  }
+  // 고른 검색 기간: [오늘+시작, 오늘+시작+기간)
+  function periodRange(f) {
+    const from = addDays(cfg.today, f.days_ahead || 0);
+    return { from, to: addDays(from, Math.max(1, f.days || 1)) };
+  }
+  function daysSince(ts) {
+    if (!ts) return null;
+    const t = Date.parse(ts);
+    return Number.isFinite(t) ? Math.floor((Date.now() - t) / 86400000) : null;
+  }
+
   function visibleRows() {
     const f = currentForm();
+    const inPeriod = $("only-period").checked;
+    const { from, to } = periodRange(f);
     let list = rows.filter((r) =>
-      f.airports.includes(r.dep) && f.destinations.includes(r.arr) && f.nights.includes(r.nights));
+      f.airports.includes(r.dep) && f.destinations.includes(r.arr) && f.nights.includes(r.nights) &&
+      (!inPeriod || (r.dep_date >= from && r.dep_date < to)));
     list.forEach((r) => (r._ok = withinLimit(r, f)));
-    return { all: list, f };
+    const total = list.length;
+    // 같은 노선·같은 출발일이면 숙박일수 중 가장 싼 표 하나만 (가격이 같으면 짧은 숙박)
+    let hidden = 0;
+    if ($("best-per-day").checked) {
+      const best = new Map();
+      list.forEach((r) => {
+        const k = `${r.dep}|${r.arr}|${r.dep_date}`, cur = best.get(k);
+        if (!cur || r.price < cur.price || (r.price === cur.price && r.nights < cur.nights)) best.set(k, r);
+      });
+      hidden = list.length - best.size;
+      list = [...best.values()];
+    }
+    return { all: list, f, total, hidden, range: inPeriod ? { from, to } : null };
   }
 
   function renderBoard() {
     if (!cfg) return;
-    const { all, f } = visibleRows();
+    const { all, hidden, range } = visibleRows();
     const okCount = all.filter((r) => r._ok).length;
     const onlyOk = $("only-ok").checked;
     let list = onlyOk ? all.filter((r) => r._ok) : all.slice();
@@ -74,9 +105,11 @@
 
     $("board-title").textContent = okCount ? `기준 이하 ${okCount}건` : "기준 이하 항공권이 없어요";
     const cheapest = all.length ? all.reduce((m, r) => (r.price < m.price ? r : m)) : null;
+    const scope = range ? `${md(range.from)}~${md(addDays(range.to, -1))} 출발 ` : "";
+    const merged = hidden ? ` · 같은 날 다른 숙박 ${hidden}건 숨김` : "";
     $("board-sub").textContent = all.length
-      ? `검색된 ${all.length}건 중 최저가 ${won(cheapest.price)} (${md(cheapest.dep_date)} 출발)`
-      : "아직 검색된 가격이 없어요.";
+      ? `${scope}${all.length}건 중 최저가 ${won(cheapest.price)} (${md(cheapest.dep_date)} 출발)${merged}`
+      : (range ? `${scope}기간에 검색된 가격이 없어요.` : "아직 검색된 가격이 없어요.");
     $("cols").style.display = list.length ? "" : "none";
 
     const box = $("rows");
@@ -124,6 +157,13 @@
       const st = document.createElement("div"); st.className = "f-stay";
       const b = document.createElement("b"); b.textContent = `${r.nights}박${r.nights + 1}일`;
       st.append(b, ` ${md(r.ret_date)}(${r.ret_wd}) 귀국`);
+      const age = daysSince(r.scanned_at);
+      if (age !== null && age >= 3) {
+        const old = document.createElement("small"); old.className = "f-old";
+        old.textContent = `${age}일 전 가격`;
+        old.title = "오래된 가격이에요. 고급 설정의 '새로 검색'을 켜고 다시 검색하면 갱신돼요.";
+        st.append(" ", old);
+      }
 
       const pr = document.createElement("div"); pr.className = "f-price r";
       pr.textContent = r.price.toLocaleString("ko-KR");
@@ -268,6 +308,12 @@
 
     ["weekend-max", "weekday-max"].forEach((id) => $(id).addEventListener("input", onMoneyChange));
     ["days-ahead", "days", "workers", "insecure-ssl", "refresh"].forEach((id) => $(id).addEventListener("change", persist));
+    const view = store.get("flightui.view") || {};
+    $("only-period").checked = view.only_period !== false;
+    $("best-per-day").checked = view.best_per_day !== false;
+    const saveView = () => store.set("flightui.view", { only_period: $("only-period").checked, best_per_day: $("best-per-day").checked });
+    ["only-period", "best-per-day"].forEach((id) => $(id).addEventListener("change", () => { saveView(); renderBoard(); }));
+    ["days-ahead", "days"].forEach((id) => $(id).addEventListener("input", renderBoard));
     $("only-ok").addEventListener("change", renderBoard);
     $("sort").addEventListener("change", renderBoard);
     $("csv").addEventListener("click", downloadCsv);

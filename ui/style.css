@@ -266,3 +266,4 @@ dialog#vd::backdrop { background: #0008; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+.f-old { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; font-size: 11px; color: #a15c00; background: #fff3de; }
