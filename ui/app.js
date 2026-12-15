@@ -74,10 +74,12 @@
   function visibleRows() {
     const f = currentForm();
     const inPeriod = $("only-period").checked;
+    const onlyToday = $("only-today").checked;
     const { from, to } = periodRange(f);
     let list = rows.filter((r) =>
       f.airports.includes(r.dep) && f.destinations.includes(r.arr) && f.nights.includes(r.nights) &&
-      (!inPeriod || (r.dep_date >= from && r.dep_date < to)));
+      (!inPeriod || (r.dep_date >= from && r.dep_date < to)) &&
+      (!onlyToday || (r.scanned_at || "").slice(0, 10) === cfg.today));
     list.forEach((r) => (r._ok = withinLimit(r, f)));
     const total = list.length;
     // 같은 노선·같은 출발일이면 숙박일수 중 가장 싼 표 하나만 (가격이 같으면 짧은 숙박)
@@ -105,7 +107,8 @@
 
     $("board-title").textContent = okCount ? `기준 이하 ${okCount}건` : "기준 이하 항공권이 없어요";
     const cheapest = all.length ? all.reduce((m, r) => (r.price < m.price ? r : m)) : null;
-    const scope = range ? `${md(range.from)}~${md(addDays(range.to, -1))} 출발 ` : "";
+    const scope = (range ? `${md(range.from)}~${md(addDays(range.to, -1))} 출발 ` : "") +
+      ($("only-today").checked ? "오늘 검색한 " : "");
     const merged = hidden ? ` · 같은 날 다른 숙박 ${hidden}건 숨김` : "";
     $("board-sub").textContent = all.length
       ? `${scope}${all.length}건 중 최저가 ${won(cheapest.price)} (${md(cheapest.dep_date)} 출발)${merged}`
@@ -311,8 +314,10 @@
     const view = store.get("flightui.view") || {};
     $("only-period").checked = view.only_period !== false;
     $("best-per-day").checked = view.best_per_day !== false;
-    const saveView = () => store.set("flightui.view", { only_period: $("only-period").checked, best_per_day: $("best-per-day").checked });
-    ["only-period", "best-per-day"].forEach((id) => $(id).addEventListener("change", () => { saveView(); renderBoard(); }));
+    $("only-today").checked = view.only_today === true;
+    const saveView = () => store.set("flightui.view", {
+      only_period: $("only-period").checked, best_per_day: $("best-per-day").checked, only_today: $("only-today").checked });
+    ["only-period", "best-per-day", "only-today"].forEach((id) => $(id).addEventListener("change", () => { saveView(); renderBoard(); }));
     ["days-ahead", "days"].forEach((id) => $(id).addEventListener("input", renderBoard));
     $("only-ok").addEventListener("change", renderBoard);
     $("sort").addEventListener("change", renderBoard);
