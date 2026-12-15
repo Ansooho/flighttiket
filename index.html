@@ -536,8 +536,40 @@ const YT = (() => {
 })();
 function ytMake(row, hooks) { return SHORTS.make(row, { ...hooks, before: YT.start(row), done: (b) => YT.finished(b) }); }
 
-// 나레이션: start_flight_ui.bat 로 로컬 서버(flight_ui.py)가 켜져 있으면 음성이 들어갑니다. 꺼져 있으면 음성 없이 만들어져요.
+// 나레이션: 1) Supabase Edge Function "tts" (폰에서도 됨)  2) 안 되면 PC 로컬 서버(flight_ui.py)
 const TTS_URL = "http://127.0.0.1:8765/api/tts";
+async function cloudTts(text) {
+  const { data: { session } } = await sb.auth.getSession();
+  let res;
+  try {
+    res = await fetch(SUPABASE_URL + "/functions/v1/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + ((session && session.access_token) || SUPABASE_ANON_KEY) },
+      body: JSON.stringify({ text }),
+    });
+  } catch { throw new Error("클라우드 음성 서버에 연결할 수 없어요"); }
+  if (res.status === 404) throw new Error("클라우드 음성 함수(tts)가 아직 배포되지 않았어요");
+  if (!res.ok) { let m = ""; try { m = (await res.json()).error; } catch {} throw new Error("클라우드 음성 오류 " + res.status + (m ? ": " + m : "")); }
+  return res.arrayBuffer();
+}
+async function localTts(text) {
+  let res;
+  try { res = await fetch(TTS_URL + "?text=" + encodeURIComponent(text)); }
+  catch { throw new Error("PC 나레이션 서버도 꺼져 있어요"); }
+  if (!res.ok) { let m = ""; try { m = (await res.json()).error; } catch {} throw new Error(m || "나레이션 서버 오류 " + res.status); }
+  return res.arrayBuffer();
+}
+let cloudTtsDown = false;
+async function tts(text) {
+  if (!cloudTtsDown) {
+    try { return await cloudTts(text); }
+    catch (e) {
+      cloudTtsDown = true; setTimeout(() => (cloudTtsDown = false), 60000);
+      try { return await localTts(text); } catch (e2) { throw new Error(e.message + " / " + e2.message); }
+    }
+  }
+  return localTts(text);
+}
 function makeShort(r) {
   return ytMake(
     { dep: r.dep, arr: r.arr, dn: AP[r.dep] || r.dep, an: AP[r.arr] || r.arr, nights: r.nights, dep_date: r.dep_date, ret_date: r.ret,
@@ -546,13 +578,7 @@ function makeShort(r) {
       history: async () => (await sb.from("price_history").select("price,scanned_at")
         .eq("dep", r.dep).eq("arr", r.arr).eq("nights", r.nights).eq("dep_date", r.dep_date)
         .order("scanned_at", { ascending: false }).limit(10)).data,
-      tts: async (text) => {
-        let res;
-        try { res = await fetch(TTS_URL + "?text=" + encodeURIComponent(text)); }
-        catch { throw new Error("나레이션 서버에 연결할 수 없어요. start_flight_ui.bat 으로 로컬 서버를 켜 주세요."); }
-        if (!res.ok) { let m = ""; try { m = (await res.json()).error; } catch {} throw new Error(m || "나레이션 서버 오류 " + res.status); }
-        return res.arrayBuffer();
-      },
+      tts,
     });
 }
 
