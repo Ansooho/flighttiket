@@ -681,54 +681,21 @@ def auto_db_sync():
         return None
 
 
-def summarize_run(progress, airports, destinations, nights_options, dates, weekend_max, weekday_max) -> dict:
-    """이번 검색 범위(공항x도시x숙박x날짜)만 놓고 기준 이하 건수와 최저가를 계산한다."""
-    in_range, under = [], []
-    for dep in airports:
-        for arr in destinations:
-            for n in nights_options:
-                for d in dates:
-                    entry = progress.get(task_key(dep, arr, n, d))
-                    price = entry.get("price") if entry else None
-                    if price is None:
-                        continue
-                    ret = d + timedelta(days=n)
-                    weekend = d.weekday() in WEEKEND_WEEKDAYS or ret.weekday() in WEEKEND_WEEKDAYS
-                    item = (price, dep, arr, n, d, ret)
-                    in_range.append(item)
-                    if price <= (weekend_max if weekend else weekday_max):
-                        under.append(item)
-    best = min(in_range) if in_range else None
-    return {"priced": len(in_range), "under": len(under), "best": best}
-
-
-def auto_notify(summary: dict, stopped_early: bool):
-    """검색이 끝나면 휴대폰으로 요약 알림(ntfy). 설정이 없거나 실패해도 검색에는 영향 없음."""
+def auto_notify(stopped_early: bool):
+    """검색이 끝나면 휴대폰으로 '데이터 조회 완료' 알림(ntfy). 설정이 없거나 실패해도 검색에는 영향 없음."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("ntfy_notify", Path(__file__).resolve().parent / "ntfy_notify.py")
     ntfy = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ntfy)
     if not ntfy.is_configured():
         return
-    best = summary["best"]
-    title = "항공권 검색 " + ("중단됨(이어서 가능)" if stopped_early else "끝")
-    lines = [f"기준 이하 {summary['under']}건"]
-    click = None
-    if best:
-        price, dep, arr, n, d, ret = best
-        lines[0] += f", 최저가 {price:,}원"
-        lines.append(
-            f"{airport_label(dep, DOMESTIC_AIRPORTS)} → {airport_label(arr, JAPAN_AIRPORTS)} "
-            f"{n}박 {format_date_with_weekday(d)}~{format_date_with_weekday(ret)}"
-        )
-        click = build_referer(dep, arr, d, ret)
+    if stopped_early:
+        title, message = "항공권 데이터 조회 중단", "호출 한도에 도달해 멈췄습니다. 다시 검색하면 이어서 진행됩니다."
     else:
-        lines[0] += ", 가격을 찾은 날짜가 없습니다"
+        title, message = "항공권 데이터 조회 완료", "데이터 조회가 끝났습니다."
     try:
-        ntfy.send(title, "\n".join(lines), click=click,
-                  tags=["airplane"] + (["tada"] if summary["under"] else []),
-                  priority=4 if summary["under"] else 3)
-        log.info("[알림] 휴대폰으로 검색 완료 알림을 보냈습니다.")
+        ntfy.send(title, message, tags=["airplane"])
+        log.info("[알림] 휴대폰으로 데이터 조회 완료 알림을 보냈습니다.")
     except Exception as e:
         log.error(f"[알림] 휴대폰 알림 전송 실패: {e}")
 
@@ -929,11 +896,7 @@ def main():
         auto_db_sync()
 
     if not args.no_notify:
-        auto_notify(
-            summarize_run(progress, airports, destinations, nights_options, all_dates,
-                          args.weekend_max, args.weekday_max),
-            stopped_early=stop_flag.is_set(),
-        )
+        auto_notify(stopped_early=stop_flag.is_set())
 
 
 if __name__ == "__main__":

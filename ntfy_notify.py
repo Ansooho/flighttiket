@@ -99,7 +99,7 @@ def setup():
     if sys.stdin and sys.stdin.isatty():
         input("앱에서 구독을 마쳤으면 Enter 를 누르세요. 시험 알림을 보냅니다... ")
     try:
-        send("항공권 알림 연결 테스트", "이 알림이 보이면 설정 완료입니다. 검색이 끝날 때마다 여기로 알려 드려요.",
+        send("항공권 알림 연결 테스트", "이 알림이 보이면 설정 완료입니다. 데이터 조회가 끝날 때마다 여기로 알려 드려요.",
              tags=["airplane"])
         print("시험 알림을 보냈습니다. 폰에 안 왔으면 토픽 이름을 확인하고 이 창을 다시 실행하세요.")
     except Exception as e:
