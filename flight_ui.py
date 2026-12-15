@@ -4,7 +4,7 @@
 일본 항공권 최저가 검색 화면 (내 PC에서만 열리는 로컬 웹 화면)
 
 실행:   python flight_ui.py
-그러면 브라우저가 자동으로 열립니다 (http://127.0.0.1:8765).
+그러면 브라우저가 자동으로 열립니다 (http://localhost:8765).
 
 - 출발/도착 공항, 숙박일수, 검색 기간, 주말/평일 최대 금액을 고르고 [검색 시작]을 누르면
   같은 폴더의 naver_flights_japan.py 를 실행해서 진행 상황과 결과를 보여줍니다.
@@ -803,6 +803,18 @@ dialog#vd::backdrop { background: #0008; }
   <strong>쇼츠 영상 만들기</strong>
   <canvas id="vc" width="1080" height="1920"></canvas>
   <video id="vv" controls playsinline hidden></video>
+    <div id="yt" style="display:grid;gap:6px;margin:8px 0;font-size:13px">
+    <label><input type="checkbox" id="yt-auto"> 완성되면 유튜브 쇼츠에 자동 업로드</label>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <select id="yt-priv" aria-label="공개 범위"><option value="private">비공개</option><option value="unlisted">일부 공개</option><option value="public">공개</option></select>
+      <button type="button" id="yt-up" hidden>▶ 유튜브 업로드</button>
+    </div>
+    <div id="yt-msg" style="min-height:1.3em"></div>
+    <details><summary>유튜브 설정</summary>
+      <input id="yt-cid" placeholder="OAuth 클라이언트 ID (....apps.googleusercontent.com)" autocomplete="off" style="width:100%;box-sizing:border-box;margin-top:6px">
+      <small>구글 클라우드에서 만든 웹 클라이언트 ID를 붙여 넣으세요. 이 브라우저에만 저장돼요.</small>
+    </details>
+  </div>
   <div id="vs"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end">
     <a id="vdl" href="#" hidden><button type="button" class="f-open">다운로드</button></a>
@@ -1246,6 +1258,7 @@ dialog#vd::backdrop { background: #0008; }
       if (typeof MediaRecorder === "undefined" || !cv.captureStream) { st.textContent = "이 브라우저는 영상 녹화를 지원하지 않아요. Chrome/Edge를 사용하세요."; return; }
       let actx;
       try {
+        if (hooks.before) { st.textContent = "유튜브 로그인 확인 중..."; await hooks.before; }
         st.textContent = "가격 이력 조회 중...";
         let delta = null; try { delta = deltaFrom(await hooks.history(row), row); } catch {}
         const I = { scan: fmtScan(row.scanned_at), price: won(row.price), od: `${md(row.dep_date)}(${row.dwk})`, rd: `${md(row.ret_date)}(${row.rwk})`, delta, air: airline(row) };
@@ -1279,10 +1292,11 @@ dialog#vd::backdrop { background: #0008; }
           })();
         });
         const ext = mt.startsWith("video/mp4") ? "mp4" : "webm";
-        vUrl = URL.createObjectURL(new Blob(chunks, { type: mt.split(";")[0] }));
+        const blob = new Blob(chunks, { type: mt.split(";")[0] }); vUrl = URL.createObjectURL(blob);
         vid.src = vUrl; vid.hidden = false; cv.hidden = true; dl.href = vUrl; dl.hidden = false;
         dl.download = `shorts_${row.dep}-${row.arr}_${row.dep_date.replaceAll("-", "")}.${ext}`;
         st.textContent = `완성! (${ext.toUpperCase()}, ${TOT.toFixed(0)}초)` + (narr ? "" : " · 음성 없이 만들었어요: " + (ttsErr || "나레이션을 받지 못했어요"));
+        if (hooks.done) hooks.done(blob);
       } catch (e) { st.textContent = "영상 생성 실패: " + e.message; }
       finally { try { actx && actx.close(); } catch {} }
     }
@@ -1291,7 +1305,142 @@ dialog#vd::backdrop { background: #0008; }
     return { make, _draw: draw, _I: (r) => ({ scan: fmtScan(r.scanned_at), price: won(r.price), od: `${md(r.dep_date)}(${r.dwk})`, rd: `${md(r.ret_date)}(${r.rwk})`, delta: { text: "지난 수집 대비 ▼ 3,000원", up: false }, air: airline(r) }) };
   })();
 
-  const makeShort = (r) => SHORTS.make(
+  // ===== 유튜브 쇼츠 업로드 (YouTube Data API v3, 브라우저에서 구글 로그인) =====
+  // 클라이언트 ID는 비밀값이 아니라서 여기에 적어도 되지만, 비워 두면 영상 창의 "유튜브 설정"에 붙여 넣은 값을 씁니다.
+  const YT_CLIENT_ID = "";
+  const YT = (() => {
+    const SCOPE = "https://www.googleapis.com/auth/youtube.upload";
+    const g = (id) => document.getElementById(id);
+    const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+    const cid = () => (g("yt-cid").value || YT_CLIENT_ID).trim();
+    let gis = null, client = null, clientFor = "", pending = null, token = null, cur = null;
+    try { const t = JSON.parse(sessionStorage.getItem("yt_tok")); if (t && t.exp > Date.now()) token = t; } catch {}
+
+    g("yt-cid").value = ls.get("yt_cid") || "";
+    g("yt-auto").checked = ls.get("yt_auto") === "1";
+    g("yt-priv").value = ls.get("yt_priv") || "private";
+    g("yt-cid").addEventListener("change", () => { ls.set("yt_cid", g("yt-cid").value.trim()); client = null; loadGis(); });
+    g("yt-auto").addEventListener("change", () => { ls.set("yt_auto", g("yt-auto").checked ? "1" : "0"); loadGis(); });
+    g("yt-priv").addEventListener("change", () => ls.set("yt_priv", g("yt-priv").value));
+    const msg = (t, html) => { const m = g("yt-msg"); if (html) m.innerHTML = t; else m.textContent = t; };
+
+    function loadGis() {
+      if (!cid()) return Promise.reject(new Error("유튜브 설정에 OAuth 클라이언트 ID를 먼저 넣어 주세요."));
+      if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+      return gis || (gis = new Promise((ok, no) => {
+        const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+        s.onload = ok; s.onerror = () => { gis = null; no(new Error("구글 로그인 스크립트를 불러오지 못했어요.")); };
+        document.head.append(s);
+      }));
+    }
+    // 팝업 차단을 피하려면 버튼을 누른 그 순간(사용자 동작 안)에 호출돼야 해요.
+    function getToken() {
+      if (token && token.exp > Date.now() + 60000) return Promise.resolve(token.t);
+      if (!(window.google && google.accounts && google.accounts.oauth2)) {
+        return loadGis().then(() => Promise.reject(new Error("구글 로그인을 준비했어요. 한 번 더 눌러 주세요.")));
+      }
+      if (!client || clientFor !== cid()) {
+        clientFor = cid();
+        client = google.accounts.oauth2.initTokenClient({
+          client_id: clientFor, scope: SCOPE,
+          callback: (r) => {
+            const p = pending; pending = null; if (!p) return;
+            if (r.error || !r.access_token) return p.no(new Error("구글 로그인 실패: " + (r.error_description || r.error || "토큰 없음")));
+            if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return p.no(new Error("유튜브 업로드 권한에 체크해 주세요."));
+            token = { t: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000 };
+            try { sessionStorage.setItem("yt_tok", JSON.stringify(token)); } catch {}
+            p.ok(token.t);
+          },
+          error_callback: (e) => { const p = pending; pending = null; p && p.no(new Error(e && e.type === "popup_closed" ? "구글 로그인 창이 닫혔어요." : "구글 로그인 창을 열지 못했어요 (팝업 차단 확인).")); },
+        });
+      }
+      return new Promise((ok, no) => { pending = { ok, no }; client.requestAccessToken({ prompt: "" }); });
+    }
+
+    function meta(r) {
+      const price = r.price.toLocaleString("ko-KR"), md = (d) => d.slice(5).replace("-", "/");
+      let title = `${r.dn}→${r.an} 왕복 ${price}원 ✈ ${md(r.dep_date)}~${md(r.ret_date)} ${r.nights}박${r.nights + 1}일 #Shorts`;
+      if (title.length > 100) title = title.slice(0, 100);
+      const a = r.dep_date.replaceAll("-", ""), b = r.ret_date.replaceAll("-", "");
+      const link = `https://flight.naver.com/flights/international/${r.dep}:airport-${r.arr}:airport-${a}/${r.arr}:airport-${r.dep}:airport-${b}?adult=1&isDirect=true&fareType=Y`;
+      const description = [
+        `${r.dn}(${r.dep}) ↔ ${r.an}(${r.arr}) 직항 왕복 ${price}원`,
+        `가는 날 ${r.dep_date}(${r.dwk}) · 오는 날 ${r.ret_date}(${r.rwk}) · ${r.nights}박 ${r.nights + 1}일`,
+        `성인 1명 · 일반석 · 왕복 총액 기준. 가격은 수집 시점 기준이며 바뀔 수 있어요.`,
+        "", "네이버 항공권에서 확인: " + link, "", "#Shorts #일본여행 #항공권특가 #" + r.an + "여행",
+      ].join("\n");
+      return { snippet: { title, description, tags: ["일본여행", "항공권", "특가", r.dn, r.an, "Shorts"], categoryId: "19", defaultLanguage: "ko", defaultAudioLanguage: "ko" },
+        status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false } };
+    }
+
+    function upload(tok, blob, r) {
+      return new Promise((ok, no) => {
+        const x = new XMLHttpRequest();
+        x.open("POST", "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status");
+        x.setRequestHeader("Authorization", "Bearer " + tok);
+        x.setRequestHeader("Content-Type", "application/json; charset=UTF-8");
+        x.setRequestHeader("X-Upload-Content-Type", blob.type || "video/webm");
+        x.setRequestHeader("X-Upload-Content-Length", String(blob.size));
+        x.onerror = () => no(new Error("네트워크 오류"));
+        x.onload = () => {
+          const loc = x.getResponseHeader("Location");
+          if (x.status !== 200 || !loc) return no(apiErr(x));
+          const y = new XMLHttpRequest(); y.open("PUT", loc);
+          y.setRequestHeader("Authorization", "Bearer " + tok);
+          y.setRequestHeader("Content-Type", blob.type || "video/webm");
+          y.upload.onprogress = (e) => e.lengthComputable && msg(`유튜브에 올리는 중... ${Math.round(e.loaded / e.total * 100)}%`);
+          y.onerror = () => no(new Error("업로드 중 네트워크 오류"));
+          y.onload = () => { if (y.status === 200 || y.status === 201) { try { return ok(JSON.parse(y.responseText)); } catch {} } no(apiErr(y)); };
+          y.send(blob);
+        };
+        x.send(JSON.stringify(meta(r)));
+      });
+    }
+    function apiErr(x) {
+      let m = "", why = "";
+      try { const e = JSON.parse(x.responseText).error; m = e.message; why = (e.errors && e.errors[0] && e.errors[0].reason) || ""; } catch {}
+      if (x.status === 401) { token = null; try { sessionStorage.removeItem("yt_tok"); } catch {} return new Error("구글 로그인이 만료됐어요. 업로드 버튼을 다시 눌러 주세요."); }
+      if (why === "quotaExceeded") return new Error("오늘 유튜브 API 할당량을 다 썼어요. 내일 다시 시도해 주세요.");
+      if (why === "youtubeSignupRequired") return new Error("이 구글 계정에 유튜브 채널이 없어요. 유튜브에서 채널을 먼저 만들어 주세요.");
+      return new Error(`업로드 실패 (${x.status}) ${m}`);
+    }
+
+    async function send(tokP) {
+      if (!cur || !cur.blob) return;
+      const b = g("yt-up"); b.disabled = true;
+      try {
+        msg("구글 로그인 확인 중...");
+        const tok = await tokP;
+        msg("유튜브에 올리는 중... 0%");
+        const v = await upload(tok, cur.blob, cur.row);
+        const url = "https://youtube.com/shorts/" + encodeURIComponent(v.id);
+        const priv = { private: "비공개", unlisted: "일부 공개", public: "공개" }[(v.status && v.status.privacyStatus) || g("yt-priv").value] || "";
+        msg(`✅ 업로드 완료 (${priv}) · <a href="${url}" target="_blank" rel="noopener">${url}</a>`, true);
+        cur.done = true; b.hidden = true;
+      } catch (e) { msg("⚠ " + e.message); b.hidden = false; }
+      finally { b.disabled = false; }
+    }
+    g("yt-up").addEventListener("click", () => { let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); } send(p); });
+    if (cid() && g("yt-auto").checked) loadGis().catch(() => {});
+
+    return {
+      // "동영상 만들기"를 누른 순간 호출: 자동 업로드가 켜져 있으면 녹화 전에 로그인을 끝내 둬요(녹화 중 화면 전환 방지).
+      start(row) {
+        cur = { row }; g("yt-up").hidden = true; msg("");
+        if (!g("yt-auto").checked) return null;
+        let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); }
+        cur.tok = p; p.catch(() => {});
+        return p.then(() => {}, (e) => { msg("⚠ 자동 업로드 준비 실패: " + e.message + " (영상이 완성되면 업로드 버튼으로 올릴 수 있어요)"); cur.tok = null; });
+      },
+      finished(blob) {
+        if (!cur) return; cur.blob = blob;
+        if (cur.tok) send(cur.tok); else g("yt-up").hidden = false;
+      },
+    };
+  })();
+  function ytMake(row, hooks) { return SHORTS.make(row, { ...hooks, before: YT.start(row), done: (b) => YT.finished(b) }); }
+
+  const makeShort = (r) => ytMake(
     { dep: r.dep, arr: r.arr, dn: r.dep_label.split("(")[0], an: r.arr_label.split("(")[0], nights: r.nights, dep_date: r.dep_date, ret_date: r.ret_date,
       dwk: r.dep_wd, rwk: r.ret_wd, price: r.price, out_flight: r.out_flight, in_flight: r.in_flight, scanned_at: r.scanned_at, ok: r._ok },
     {
@@ -1317,7 +1466,7 @@ dialog#vd::backdrop { background: #0008; }
 def main():
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.daemon_threads = True
-    url = f"http://{HOST}:{PORT}"
+    url = f"http://localhost:{PORT}"  # 구글 로그인(유튜브 업로드)은 localhost 주소에서만 허용돼요
     print(f"일본 항공권 검색 화면: {url}  (끝내려면 이 창에서 Ctrl+C)")
     if not os.environ.get("FLIGHT_UI_NO_BROWSER"):
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
