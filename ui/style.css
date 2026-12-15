@@ -268,3 +268,10 @@ dialog#vd::backdrop { background: #0008; }
 }
 .f-found { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; font-size: 11px; color: var(--board-muted); border: 1px solid currentColor; }
 .f-found.f-old { color: #a15c00; background: #fff3de; border-color: #fff3de; }
+
+.view-filter { display: grid; gap: 6px; padding: 10px 20px; border-bottom: 1px solid var(--board-line); }
+.view-filter[hidden] { display: none; }
+.view-filter > div { display: flex; gap: 8px; align-items: center; }
+.vf-label { flex: none; width: 30px; font-size: 12.5px; color: var(--board-muted); }
+.view-filter .chip { background: var(--board-2); color: var(--board-muted); border-color: var(--board-line); padding: 3px 10px; font-size: 12.5px; }
+.view-filter .chip[aria-checked="true"] { background: var(--board-ink); color: var(--board); border-color: var(--board-ink); }
