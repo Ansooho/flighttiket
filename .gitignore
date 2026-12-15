@@ -3,3 +3,5 @@ data/
 backup/
 __pycache__/
 *.pyc
+ntfy_config.json
+
