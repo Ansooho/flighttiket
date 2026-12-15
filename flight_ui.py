@@ -110,6 +110,13 @@ class Runner:
             hint = None
             if "CERTIFICATE_VERIFY_FAILED" in text:
                 hint = "ssl"
+            db = None  # 검색이 끝난 뒤 Supabase 자동 업로드 결과
+            if "[DB] 자동 업로드 실패" in text:
+                db = "fail"
+            elif "[DB] 완료" in text:
+                db = "ok"
+            elif "[DB] 새로 올릴 결과가 없습니다" in text:
+                db = "none"
             since = max(0, min(since, len(self.lines)))
             return {
                 "running": running,
@@ -119,6 +126,7 @@ class Runner:
                 "total": self.total,
                 "elapsed": int(elapsed),
                 "hint": hint,
+                "db": db,
                 "lines": [l for l in self.lines[since:] if "[PROGRESS]" not in l],
                 "next": len(self.lines),
             }
@@ -1032,6 +1040,8 @@ dialog#vd::backdrop { background: #0008; }
       if (s.stopped) { msg.textContent = "검색을 중지했어요. 같은 조건으로 다시 시작하면 이어서 검색해요."; }
       else if (ok) { msg.textContent = "검색이 끝났어요."; }
       else { msg.textContent = "검색이 중간에 멈췄어요."; }
+      if (s.db === "ok") msg.textContent += " DB에 자동 저장했어요.";
+      else if (s.db === "fail") msg.textContent += " DB 자동 저장은 실패했어요(다음 검색 때 다시 올려요).";
       meta.textContent = s.elapsed ? `걸린 시간 ${fmtDur(s.elapsed)}` : "";
       if (s.hint === "ssl") {
         notice.hidden = false; notice.textContent = "인증서 검증에 실패했어요. 고급 설정에서 'SSL 인증서 검증 끄기'를 켜고 다시 시작하세요. ";

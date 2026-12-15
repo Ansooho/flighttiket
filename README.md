@@ -20,10 +20,11 @@
 | `flight_ui.py` | 내 PC에서만 열리는 검색 화면(http://localhost:8765). 검색 실행, 결과 보기, 가격 이력, 쇼츠 영상과 나레이션, 유튜브 업로드를 합니다. |
 | `start_flight_ui.bat` | 윈도우용 실행 파일. 예전 화면을 끄고, GitHub에서 최신 코드를 받고, edge-tts를 설치·업데이트한 뒤 화면을 엽니다. |
 | `update_from_github.py` | 위 bat 파일이 부르는 업데이트 도우미. `git pull`을 앞으로 감기(fast-forward)로만 합니다. |
-| `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 직접 실행합니다. |
+| `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 검색이 끝나면 자동으로 불리고, 직접 실행해 다시 올릴 수도 있습니다. |
 | `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). |
 | `supabase/functions/tts` | 폰 대시보드용 나레이션 음성을 만드는 Supabase Edge Function. |
 | `.github/workflows/deploy-tts.yml` | `supabase/functions/` 가 바뀌어 main에 올라가면 위 함수를 자동 배포합니다. |
+| `.github/workflows/scheduled-search.yml` | PC 없이 매일 오전 9시 GitHub 서버에서 검색하고 Supabase에 저장합니다. |
 
 ## 준비물
 
@@ -104,13 +105,27 @@ python naver_flights_japan.py --weekend-max 250000 --weekday-max 180000 --max-ca
 
 이미 검색한 조합은 `data/progress.json`에 저장돼 있어서, 같은 명령을 다시 실행하면 이어서 진행합니다.
 
-### Supabase에 결과 올리기
+### Supabase에 결과 올리기 (자동)
+
+`supabase_config.json`이 있으면 검색(명령줄이든 검색 화면이든)이 끝날 때 새 결과를 Supabase에 자동으로 올립니다.
+끄려면 `--no-db-sync`를 붙이세요. 업로드가 실패해도 결과는 `data/progress.json`에 남아 있어서 다음 검색 때 함께 올라가고,
+손으로 다시 올리려면 아래처럼 실행합니다.
 
 ```bat
 python db_sync.py
 ```
 
 `data/sync_state.json`에 마지막으로 올린 시각을 기억해서 그 뒤 결과만 올리므로 여러 번 실행해도 안전합니다.
+
+### PC 없이 매일 자동 검색 (GitHub Actions)
+
+`.github/workflows/scheduled-search.yml`이 매일 오전 9시(한국 시간)에 GitHub 서버에서 검색하고 결과를 Supabase에 올립니다.
+
+1. 저장소 **Settings > Secrets and variables > Actions**에 `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`(secret 키)를 넣습니다. 이 둘이 없으면 경고만 남기고 건너뜁니다.
+2. **Actions** 탭 > "예약 항공권 검색 + DB 저장" > **Run workflow**로 한 번 돌려 봅니다(폰 브라우저에서도 됩니다). 며칠 뒤 날짜부터 며칠치를 검색할지 고를 수 있습니다.
+3. 네이버가 해외 서버(GitHub) 접속을 막으면 이 실행이 "새로 저장된 결과가 없습니다"로 실패합니다. 그때는 PC 검색만 쓰세요.
+
+지난 실행의 `data/`는 Actions 캐시에 보관해 이어 씁니다(7일 동안 안 쓰면 지워지고, 그러면 처음부터 다시 검색합니다).
 
 ## Supabase 설정
 
