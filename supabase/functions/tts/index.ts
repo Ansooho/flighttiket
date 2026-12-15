@@ -133,8 +133,22 @@ const stamp = () => {
   return `${D} ${Mo} ${p(d.getUTCDate())} ${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())} GMT+0000 (Coordinated Universal Time)`;
 };
 
+let skew = 0; // 서버 시계와의 차이(초). 403 이면 응답의 Date 로 맞추고 한 번 더 시도해요(edge-tts 와 같은 방식).
+class Rejected extends Error { constructor(msg: string, public date: string | null) { super(msg); } }
+
 async function synth(text: string): Promise<Uint8Array> {
-  const url = `${WSS}?TrustedClientToken=${TOKEN}&ConnectionId=${uuid()}&Sec-MS-GEC=${secMsGecV2(Date.now() / 1000, TOKEN)}&Sec-MS-GEC-Version=2-${CHROMIUM}`;
+  try { return await synthOnce(text); }
+  catch (e) {
+    if (!(e instanceof Rejected) || !e.date) throw e;
+    const server = Date.parse(e.date) / 1000;
+    if (!Number.isFinite(server)) throw e;
+    skew += server - (Date.now() / 1000 + skew);
+    return await synthOnce(text);
+  }
+}
+
+async function synthOnce(text: string): Promise<Uint8Array> {
+  const url = `${WSS}?TrustedClientToken=${TOKEN}&ConnectionId=${uuid()}&Sec-MS-GEC=${secMsGecV2(Date.now() / 1000 + skew, TOKEN)}&Sec-MS-GEC-Version=2-${CHROMIUM}`;
   const ws = new WebSocket(url, {
     headers: {
       "Pragma": "no-cache",
@@ -176,7 +190,13 @@ async function synth(text: string): Promise<Uint8Array> {
       const head = new TextDecoder().decode(b.subarray(0, hl));
       if (head.includes("Path:audio")) parts.push(b.slice(hl + 2));
     });
-    ws.on("unexpected-response", (_req: unknown, res: { statusCode?: number }) => finish(new Error(`TTS 서버 거절 (HTTP ${res.statusCode})`)));
+    // deno-lint-ignore no-explicit-any
+    ws.on("unexpected-response", (_req: unknown, res: any) => {
+      let body = "";
+      res.on("data", (c: Buffer) => { if (body.length < 300) body += c.toString(); });
+      const end = () => finish(new Rejected(`TTS 서버 거절 (HTTP ${res.statusCode}) ${body.slice(0, 200)}`.trim(), res.headers?.date ?? null));
+      res.on("end", end); res.on("error", end); setTimeout(end, 3000);
+    });
     ws.on("error", (e: Error) => finish(new Error("TTS 연결 실패: " + e.message)));
     ws.on("close", (code: number) => finish(new Error(`TTS 연결 끊김 (${code})`)));
   });
