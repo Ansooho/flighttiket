@@ -1,0 +1,45 @@
+{
+  "_설명": "이 파일을 settings.json 으로 복사한 뒤 바꾸고 싶은 값만 고치세요. 필요 없는 줄은 지워도 되고, 지운 항목은 기본값을 씁니다. 각 항목 설명은 README의 '설정 바꾸기'에 있습니다.",
+  "domestic_airports": {
+    "ICN": "인천",
+    "GMP": "김포",
+    "PUS": "부산(김해)",
+    "TAE": "대구",
+    "CJJ": "청주"
+  },
+  "japan_airports": {
+    "FUK": "후쿠오카",
+    "KIX": "오사카(간사이)",
+    "NRT": "도쿄(나리타)",
+    "CTS": "삿포로",
+    "OKA": "오키나와",
+    "NGO": "나고야",
+    "OIT": "오이타",
+    "KMJ": "구마모토"
+  },
+  "trip_nights": [2, 3],
+  "days_ahead": 30,
+  "search_days": 1,
+  "weekend_max_price": 200000,
+  "weekday_max_price": 150000,
+  "request_delay_sec": 1.8,
+  "backoff_on_error_sec": 30,
+  "max_retries_per_call": 3,
+  "connect_timeout_sec": 10,
+  "read_timeout_sec": 45,
+  "workers": 3,
+  "max_calls_per_run": 200,
+  "refresh_days": 3,
+  "coarse_step": 4,
+  "refine_top": 15,
+  "smart_top": 10,
+  "retry_passes": 1,
+  "ui_defaults": {
+    "airports": ["ICN"],
+    "destinations": ["FUK"],
+    "nights": [2, 3],
+    "days_ahead": 1,
+    "days": 30
+  },
+  "db_upload_partial": false
+}

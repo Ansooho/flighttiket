@@ -220,21 +220,30 @@ def read_results() -> dict:
             "dep_wd": WEEKDAY_KR[dep_date.weekday()], "ret_wd": WEEKDAY_KR[ret_date.weekday()],
             "weekend": weekend, "price": price,
             "scanned_at": entry.get("scanned_at"),
+            "partial": bool(entry.get("partial")),  # 연결이 끊겨 중간까지만 받은 가격
             "link": search.build_referer(dep, arr, dep_date, ret_date),
         })
     return {"rows": rows}
+
+
+def ui_defaults() -> dict:
+    """화면을 처음 열 때 고른 상태. settings.json 의 ui_defaults 로 바꿀 수 있다."""
+    d = search.SETTINGS["ui_defaults"]
+    airports = [a for a in d["airports"] if a in search.DOMESTIC_AIRPORTS] or list(search.DOMESTIC_AIRPORTS)[:1]
+    dests = [a for a in d["destinations"] if a in search.JAPAN_AIRPORTS] or list(search.JAPAN_AIRPORTS)[:1]
+    return {
+        "airports": airports, "destinations": dests, "nights": d["nights"],
+        "days_ahead": d["days_ahead"], "days": d["days"],
+        "weekend_max": search.WEEKEND_MAX_PRICE, "weekday_max": search.WEEKDAY_MAX_PRICE,
+        "workers": min(search.WORKERS_DEFAULT, 6),
+    }
 
 
 def config() -> dict:
     return {
         "domestic": search.DOMESTIC_AIRPORTS,
         "japan": search.JAPAN_AIRPORTS,
-        "defaults": {
-            "airports": ["ICN"], "destinations": ["FUK"], "nights": [2, 3],
-            "days_ahead": 1, "days": 30,
-            "weekend_max": search.WEEKEND_MAX_PRICE, "weekday_max": search.WEEKDAY_MAX_PRICE,
-            "workers": search.WORKERS_DEFAULT,
-        },
+        "defaults": ui_defaults(),
         "today": date.today().isoformat(),
     }
 

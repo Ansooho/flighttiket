@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+검색 설정을 한곳에서 읽습니다.
+
+- 기본값은 아래 DEFAULTS 에 있습니다. settings.json 이 없으면 이 값 그대로 돌아갑니다.
+- 바꾸고 싶은 값만 같은 폴더의 settings.json 에 적으면 그 값이 기본값을 덮어씁니다.
+  settings.example.json 을 settings.json 으로 복사해서 고치면 편합니다.
+- settings.json 은 .gitignore 에 들어 있어서 자동 업데이트(git pull)를 막지 않고, 덮어써지지도 않습니다.
+- 명령줄 옵션(--weekend-max 등)은 settings.json 보다 우선합니다.
+- 잘못 적은 값은 경고만 남기고 기본값을 씁니다. 비밀 키(supabase_config.json)는 여기에 넣지 마세요.
+
+표준 라이브러리만 씁니다.
+"""
+
+import copy
+import json
+import logging
+import re
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SETTINGS_FILE = HERE / "settings.json"
+
+log = logging.getLogger("flight_settings")
+
+DEFAULTS = {
+    # 출발·도착 공항: {"코드": "이름"}
+    "domestic_airports": {
+        "ICN": "인천",
+        "GMP": "김포",
+        "PUS": "부산(김해)",
+        "TAE": "대구",
+        "CJJ": "청주",
+    },
+    "japan_airports": {
+        "FUK": "후쿠오카",
+        "KIX": "오사카(간사이)",
+        "NRT": "도쿄(나리타)",
+        "CTS": "삿포로",
+        "OKA": "오키나와",
+        "NGO": "나고야",
+        "OIT": "오이타",
+        "KMJ": "구마모토",
+    },
+    "trip_nights": [2, 3],          # 숙박일수 (2박3일, 3박4일)
+    "days_ahead": 30,               # 오늘부터 며칠 뒤를 검색 시작일로 할지
+    "search_days": 1,               # 시작일부터 며칠치를 검색할지
+    # 금액 기준 (원, 성인 1명 왕복 총액). 출발일 또는 귀국일이 금·토·일이면 주말 기준.
+    "weekend_max_price": 200000,
+    "weekday_max_price": 150000,
+    # 호출 간격과 재시도
+    "request_delay_sec": 1.8,       # 정상 호출 사이 최소 대기
+    "backoff_on_error_sec": 30,     # 429/503 응답 뒤 다시 시도하기까지 대기
+    "max_retries_per_call": 3,      # 한 건에서 오류가 날 때 다시 시도하는 횟수
+    "connect_timeout_sec": 10,      # 접속 제한 시간
+    "read_timeout_sec": 45,         # 응답이 이 시간 넘게 멈추면 끊고 다시 시도
+    # 실행 규모
+    "workers": 3,                   # 동시에 보낼 검색 수
+    "max_calls_per_run": 200,       # 한 번 실행에서 최대 호출 수
+    "refresh_days": 3,              # 이보다 오래된 결과는 다시 검색
+    "coarse_step": 4,               # (전체 검색이 아닐 때) 1차 검색 날짜 간격
+    "refine_top": 15,               # (전체 검색이 아닐 때) 2차로 촘촘히 볼 싼 날짜 수
+    "smart_top": 10,                # (전체 검색일 때) 다른 숙박일수를 볼 싼 날짜 수, 0이면 끔
+    "retry_passes": 1,              # 실패한 건을 마지막에 다시 시도하는 횟수
+    # 검색 화면(flight_ui.py)을 처음 열 때 고른 상태
+    "ui_defaults": {
+        "airports": ["ICN"],
+        "destinations": ["FUK"],
+        "nights": [2, 3],
+        "days_ahead": 1,
+        "days": 30,
+    },
+    # Supabase price_history 에 partial(boolean) 열을 직접 만들었을 때만 true 로 바꾸세요.
+    # false 면 부분 결과 표시는 올리지 않습니다(열이 없는 테이블에 보내면 업로드가 실패하므로).
+    "db_upload_partial": False,
+}
+
+# 숫자 설정의 최솟값. 이보다 작거나 숫자가 아니면 기본값을 씁니다.
+_MIN = {
+    "days_ahead": 0,
+    "search_days": 1,
+    "weekend_max_price": 0,
+    "weekday_max_price": 0,
+    "request_delay_sec": 0,
+    "backoff_on_error_sec": 0,
+    "max_retries_per_call": 0,
+    "connect_timeout_sec": 1,
+    "read_timeout_sec": 1,
+    "workers": 1,
+    "max_calls_per_run": 0,
+    "refresh_days": 0,
+    "coarse_step": 1,
+    "refine_top": 0,
+    "smart_top": 0,
+    "retry_passes": 0,
+}
+_FLOAT_KEYS = {"request_delay_sec", "backoff_on_error_sec", "connect_timeout_sec", "read_timeout_sec"}
+_AIRPORT_RE = re.compile(r"[A-Z]{3}")
+
+
+def _is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _check_airports(v):
+    if not isinstance(v, dict) or not v:
+        return None
+    out = {}
+    for code, name in v.items():
+        code = str(code).strip().upper()
+        if not _AIRPORT_RE.fullmatch(code) or not isinstance(name, str) or not name.strip():
+            return None
+        out[code] = name.strip()
+    return out
+
+
+def _check_int_list(v, lo, hi):
+    if not isinstance(v, list) or not v:
+        return None
+    if not all(isinstance(x, int) and not isinstance(x, bool) and lo <= x <= hi for x in v):
+        return None
+    return sorted(set(v))
+
+
+def _check_code_list(v):
+    if not isinstance(v, list) or not v:
+        return None
+    out = [str(x).strip().upper() for x in v]
+    return out if all(_AIRPORT_RE.fullmatch(x) for x in out) else None
+
+
+def _check(key, value):
+    """올바른 값이면 (정리된) 값을, 아니면 None 을 돌려준다."""
+    if key in ("domestic_airports", "japan_airports"):
+        return _check_airports(value)
+    if key == "trip_nights":
+        return _check_int_list(value, 1, 7)
+    if key == "db_upload_partial":
+        return value if isinstance(value, bool) else None
+    if key == "ui_defaults":
+        return value if isinstance(value, dict) else None
+    if key in _MIN:
+        if not _is_number(value) or value < _MIN[key]:
+            return None
+        if key in _FLOAT_KEYS:
+            return float(value) if isinstance(value, float) else value
+        return int(value) if float(value).is_integer() else None
+    return None
+
+
+def _check_ui_defaults(raw, base):
+    out = copy.deepcopy(base)
+    checks = {
+        "airports": _check_code_list,
+        "destinations": _check_code_list,
+        "nights": lambda v: _check_int_list(v, 1, 5),  # 화면의 숙박 버튼은 1~5박
+        "days_ahead": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 300 else None,
+        "days": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 90 else None,
+    }
+    for k, v in raw.items():
+        if k not in checks:
+            log.warning(f"settings.json: ui_defaults 안의 '{k}' 는 모르는 항목이라 무시합니다.")
+            continue
+        ok = checks[k](v)
+        if ok is None:
+            log.warning(f"settings.json: ui_defaults.{k} 값({v!r})이 올바르지 않아 기본값을 씁니다.")
+        else:
+            out[k] = ok
+    return out
+
+
+def load_settings(path=None) -> dict:
+    """기본값에 settings.json 의 값을 덮어쓴 설정을 돌려준다. 파일이 없거나 깨졌으면 기본값."""
+    path = Path(path) if path else SETTINGS_FILE
+    settings = copy.deepcopy(DEFAULTS)
+    if not path.exists():
+        return settings
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))  # 메모장이 붙이는 BOM 허용
+    except (OSError, json.JSONDecodeError) as e:
+        log.warning(f"{path.name} 을(를) 읽지 못해서 기본 설정으로 실행합니다: {e}")
+        return settings
+    if not isinstance(raw, dict):
+        log.warning(f"{path.name} 은(는) {{ }} 로 감싼 형태여야 해서 기본 설정으로 실행합니다.")
+        return settings
+
+    for key, value in raw.items():
+        if key.startswith("_"):  # "_설명" 같은 메모용 항목
+            continue
+        if key not in DEFAULTS:
+            log.warning(f"{path.name}: '{key}' 는 모르는 항목이라 무시합니다.")
+            continue
+        if key == "ui_defaults" and isinstance(value, dict):
+            settings[key] = _check_ui_defaults(value, DEFAULTS["ui_defaults"])
+            continue
+        ok = _check(key, value)
+        if ok is None:
+            log.warning(f"{path.name}: {key} 값({value!r})이 올바르지 않아 기본값({DEFAULTS[key]!r})을 씁니다.")
+            continue
+        settings[key] = ok
+    return settings
+

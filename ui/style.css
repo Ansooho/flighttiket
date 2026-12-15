@@ -226,6 +226,7 @@ pre.logbox {
 .f-date .we { color: var(--sign); }
 .f-route { font-weight: 700; font-size: 16px; }
 .f-flights { display: block; font-size: 12.5px; font-weight: 600; color: var(--board-muted); margin-top: 2px; }
+.f-partial { display: block; font-size: 12px; font-weight: 600; color: var(--sign); margin-top: 2px; }
 .f-stay { color: var(--board-muted); font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .f-stay b { color: var(--board-ink); font-weight: 700; }
 .f-price { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; color: var(--sign); }

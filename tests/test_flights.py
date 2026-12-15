@@ -1,0 +1,374 @@
+# -*- coding: utf-8 -*-
+"""
+네트워크 없이 도는 테스트. 네이버 응답 형식이 바뀌었을 때 가격 추출이 깨진 걸 바로 알아채기 위한 것입니다.
+
+실행 (저장소 폴더에서):
+    python -m unittest discover -s tests -v
+
+표준 라이브러리 unittest 만 씁니다. 검색 스크립트를 불러오므로 requests, pandas 는 설치돼 있어야 합니다.
+아래 응답 예시(SSE)는 코드가 기대하는 구조로 직접 만든 것이라, 실제 네이버 응답과 다를 수 있습니다.
+"""
+
+import json
+import sys
+import tempfile
+import unittest
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import requests  # noqa: E402
+
+import db_sync  # noqa: E402
+import flight_settings  # noqa: E402
+import naver_flights_japan as nf  # noqa: E402
+
+
+# ------------------------------------------------------------------------------
+# 응답 예시 만들기
+# ------------------------------------------------------------------------------
+
+def itinerary(itin_id, airline, number):
+    return {
+        "itineraryId": itin_id,
+        "segments": [{"marketingCarrier": {"airlineCode": airline, "flightNumber": number}}],
+    }
+
+
+def fare_mapping(out_id, in_id, *prices, curation=None):
+    m = {
+        "itineraryIds": f"{out_id}-{in_id}",
+        "fares": [{"adult": {"totalFare": p}} for p in prices],
+    }
+    if curation:
+        m["curation"] = curation
+    return m
+
+
+def event(mappings, itineraries, completed=False, lowest_direct=None):
+    status = {"isCompleted": completed}
+    if lowest_direct is not None:
+        status["lowestFare"] = {"direct": lowest_direct}
+    return {"status": status, "fareMappings": mappings, "itineraries": itineraries}
+
+
+ITINS = [
+    itinerary("O1", "TW", "0207"),
+    itinerary("I1", "TW", "0208"),
+    itinerary("O2", "7C", "1401"),
+    itinerary("I2", "7C", "1402"),
+]
+
+
+def sse_lines(*events, comment=True):
+    """이벤트들을 SSE 줄 목록으로. 긴 JSON 은 data: 두 줄로 나눠서 여러 줄 data 도 시험한다."""
+    lines = [": keep-alive"] if comment else []
+    for ev in events:
+        text = json.dumps(ev)
+        half = len(text) // 2
+        lines += ["event: message", "data: " + text[:half], "data:" + text[half:], ""]
+    return lines
+
+
+class FakeResponse:
+    def __init__(self, lines, status_code=200, break_after=None, error=requests.exceptions.ChunkedEncodingError):
+        self.lines = lines
+        self.status_code = status_code
+        self.break_after = break_after
+        self.error = error
+        self.encoding = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.exceptions.HTTPError(f"status={self.status_code}")
+
+    def iter_lines(self, decode_unicode=False):
+        for i, line in enumerate(self.lines):
+            if self.break_after is not None and i >= self.break_after:
+                raise self.error("연결 끊김 (테스트)")
+            yield line
+
+
+class FakeSession:
+    def __init__(self, response):
+        self.response = response
+        self.calls = 0
+
+    def post(self, *args, **kwargs):
+        self.calls += 1
+        return self.response
+
+
+# ------------------------------------------------------------------------------
+# 가격·편명 추출
+# ------------------------------------------------------------------------------
+
+class ExtractPriceTests(unittest.TestCase):
+    def test_lowest_direct_fare_wins(self):
+        ev = event([fare_mapping("O1", "I1", 150000)], ITINS, lowest_direct=120000)
+        self.assertEqual(nf._extract_best_price([ev]), {"price": 120000})
+
+    def test_zero_direct_fare_falls_back_to_fare_mappings(self):
+        ev = event([fare_mapping("O1", "I1", 150000, 170000), fare_mapping("O2", "I2", 99000)], ITINS, lowest_direct=0)
+        self.assertEqual(nf._extract_best_price([ev]), {"price": 99000})
+
+    def test_only_last_event_counts(self):
+        early = event([fare_mapping("O1", "I1", 50000)], ITINS)
+        late = event([fare_mapping("O2", "I2", 80000)], ITINS, completed=True)
+        self.assertEqual(nf._extract_best_price([early, late]), {"price": 80000})
+
+    def test_old_fares_list_shape(self):
+        ev = {"status": {}, "data": {"fares": [{"adultFare": 130000}, {"price": 110000}, {"note": "no price"}]}}
+        self.assertEqual(nf._extract_best_price([ev]), {"price": 110000})
+
+    def test_no_price(self):
+        self.assertIsNone(nf._extract_best_price([]))
+        self.assertIsNone(nf._extract_best_price([event([], ITINS)]))
+        self.assertIsNone(nf._extract_best_price([event([fare_mapping("O1", "I1", 0, None)], ITINS)]))
+
+    def test_extract_best_fare_adds_flight_numbers(self):
+        ev = event([fare_mapping("O1", "I1", 150000), fare_mapping("O2", "I2", 99000)], ITINS, completed=True)
+        best = nf.extract_best_fare([ev])
+        self.assertEqual(best, {"price": 99000, "out_flight": "7C1401", "in_flight": "7C1402"})
+
+    def test_find_flights_prefers_nonstop_min_price_on_tie(self):
+        ev = event(
+            [fare_mapping("O1", "I1", 99000), fare_mapping("O2", "I2", 99000, curation=["NONSTOP_MIN_PRICE"])],
+            ITINS,
+        )
+        self.assertEqual(nf.find_flights(ev, 99000), ("7C1401", "7C1402"))
+
+    def test_find_flights_falls_back_to_cheapest_mapping(self):
+        ev = event([fare_mapping("O1", "I1", 150000), fare_mapping("O2", "I2", 99000)], ITINS)
+        # 상태의 최저가(120000)와 정확히 맞는 요금이 없으면 가장 싼 항목의 편명을 쓴다
+        self.assertEqual(nf.find_flights(ev, 120000), ("7C1401", "7C1402"))
+
+    def test_find_flights_missing_itinerary(self):
+        ev = event([fare_mapping("O9", "I9", 99000)], ITINS)
+        self.assertEqual(nf.find_flights(ev, 99000), ("", ""))
+
+    def test_flight_label_connecting_and_leading_zeros(self):
+        it = {"segments": [
+            {"marketingCarrier": {"airlineCode": "KE", "flightNumber": "0123"}},
+            {"marketingCarrier": {"airlineCode": "KE", "flightNumber": "456"}},
+        ]}
+        self.assertEqual(nf._flight_label(it), "KE123+KE456")
+
+
+# ------------------------------------------------------------------------------
+# SSE 스트림 읽기와 부분 결과
+# ------------------------------------------------------------------------------
+
+class StreamTests(unittest.TestCase):
+    def setUp(self):
+        self.first = event([fare_mapping("O1", "I1", 150000)], ITINS)
+        self.done = event([fare_mapping("O1", "I1", 150000), fare_mapping("O2", "I2", 99000)], ITINS, completed=True)
+
+    def call(self, response):
+        return nf.call_naver_flight_api(FakeSession(response), {}, "https://flight.naver.com/")
+
+    def test_complete_stream_is_not_partial(self):
+        events, raw, partial = self.call(FakeResponse(sse_lines(self.first, self.done)))
+        self.assertFalse(partial)
+        self.assertEqual(len(events), 2)
+        self.assertEqual(nf.extract_best_fare(events)["price"], 99000)
+
+    def test_stops_reading_after_completed_event(self):
+        lines = sse_lines(self.done) + ["data: {not json"]
+        events, _, partial = self.call(FakeResponse(lines, break_after=len(lines) - 1))
+        self.assertFalse(partial)
+        self.assertEqual(len(events), 1)
+
+    def test_bad_json_event_is_skipped(self):
+        lines = ["data: {broken", ""] + sse_lines(self.done, comment=False)
+        events, _, partial = self.call(FakeResponse(lines))
+        self.assertFalse(partial)
+        self.assertEqual(len(events), 1)
+
+    def test_broken_stream_with_price_is_partial(self):
+        lines = sse_lines(self.first, self.done)
+        cut = len(sse_lines(self.first))  # 첫 이벤트만 받고 끊김
+        for err in (requests.exceptions.ChunkedEncodingError, requests.exceptions.ConnectionError,
+                    requests.exceptions.ReadTimeout):
+            with self.subTest(err=err.__name__):
+                events, _, partial = self.call(FakeResponse(lines, break_after=cut, error=err))
+                self.assertTrue(partial)
+                self.assertEqual(nf.extract_best_fare(events)["price"], 150000)
+
+    def test_broken_stream_without_price_raises(self):
+        lines = sse_lines(self.first)
+        with self.assertRaises(requests.exceptions.ChunkedEncodingError):
+            self.call(FakeResponse(lines, break_after=2))
+
+    def test_rate_limit_is_retryable(self):
+        with self.assertRaises(nf.RetryableError):
+            self.call(FakeResponse([], status_code=429))
+
+
+class SearchOneDateTests(unittest.TestCase):
+    def setUp(self):
+        self._sleep = nf.time.sleep
+        nf.time.sleep = lambda *_: None  # 테스트에서는 기다리지 않음
+
+    def tearDown(self):
+        nf.time.sleep = self._sleep
+
+    def run_search(self, response):
+        progress = {}
+        d = date.today() + timedelta(days=30)
+        price, called = nf.search_one_date(FakeSession(response), "ICN", "FUK", 2, d, progress)
+        return price, called, progress[nf.task_key("ICN", "FUK", 2, d)]
+
+    def test_partial_is_saved_and_marked(self):
+        first = event([fare_mapping("O1", "I1", 150000)], ITINS)
+        lines = sse_lines(first) + sse_lines(event([], ITINS, completed=True))
+        price, called, entry = self.run_search(FakeResponse(lines, break_after=len(sse_lines(first))))
+        self.assertEqual(price, 150000)
+        self.assertTrue(called)
+        self.assertIs(entry["partial"], True)
+        self.assertEqual(entry["out_flight"], "TW207")
+        self.assertTrue(nf.is_stale(entry, stale_after_days=3))
+
+    def test_complete_result_has_no_partial_mark(self):
+        done = event([fare_mapping("O2", "I2", 99000)], ITINS, completed=True)
+        price, _, entry = self.run_search(FakeResponse(sse_lines(done)))
+        self.assertEqual(price, 99000)
+        self.assertNotIn("partial", entry)
+        self.assertFalse(nf.is_stale(entry, stale_after_days=3))
+
+
+# ------------------------------------------------------------------------------
+# progress 기록, 오래됨 판정, 결과 표
+# ------------------------------------------------------------------------------
+
+class ProgressTests(unittest.TestCase):
+    NOW = datetime(2026, 12, 15, 9, 0, 0)
+
+    def test_make_progress_entry(self):
+        best = {"price": 99000, "out_flight": "7C1401", "in_flight": "7C1402"}
+        self.assertEqual(nf.make_progress_entry(best, False, self.NOW), {
+            "price": 99000, "out_flight": "7C1401", "in_flight": "7C1402", "scanned_at": "2026-12-15T09:00:00",
+        })
+        self.assertTrue(nf.make_progress_entry(best, True, self.NOW)["partial"])
+        # 가격이 없으면 부분 결과 표시도 붙이지 않는다
+        self.assertNotIn("partial", nf.make_progress_entry(None, True, self.NOW))
+
+    def test_is_stale(self):
+        fresh = datetime.now().isoformat(timespec="seconds")
+        old = (datetime.now() - timedelta(days=5)).isoformat(timespec="seconds")
+        self.assertFalse(nf.is_stale({"price": 1, "out_flight": "", "scanned_at": fresh}, 3))
+        self.assertTrue(nf.is_stale({"price": 1, "out_flight": "", "scanned_at": fresh, "partial": True}, 3))
+        self.assertTrue(nf.is_stale({"price": 1, "out_flight": "", "scanned_at": old}, 3))
+        self.assertTrue(nf.is_stale({"price": 1, "scanned_at": fresh}, 3))  # 편명 항목 없는 예전 저장분
+        self.assertTrue(nf.is_stale({"price": None, "scanned_at": "nonsense"}, 3))
+
+    def test_results_carry_partial_column(self):
+        # 다음 주 월요일 출발 2박(월~수) = 평일
+        d = date.today() + timedelta(days=7 + (7 - date.today().weekday()) % 7)
+        progress = {
+            nf.task_key("ICN", "FUK", 2, d): {"price": 120000, "out_flight": "A", "in_flight": "B",
+                                              "scanned_at": "2026-12-15T09:00:00", "partial": True},
+            nf.task_key("GMP", "KIX", 2, d): {"price": 100000, "out_flight": "C", "in_flight": "D",
+                                              "scanned_at": "2026-12-15T09:00:00"},
+            nf.task_key("PUS", "FUK", 2, d): {"price": 200000, "scanned_at": "2026-12-15T09:00:00"},  # 기준 초과
+        }
+        rows = nf.build_results_from_progress(progress, weekend_max=200000, weekday_max=150000)
+        self.assertEqual([r["가격(성인1인)"] for r in rows], [100000, 120000])
+        self.assertEqual([r["부분 결과"] for r in rows], ["", "예"])
+        self.assertEqual(rows[0]["주말/평일"], "평일")
+
+
+class DbRowsTests(unittest.TestCase):
+    PROGRESS = {
+        "ICN|FUK|2|2027-01-20": {"price": 120000, "out_flight": "A", "in_flight": "B",
+                                 "scanned_at": "2026-12-15T09:00:00", "partial": True},
+        "GMP|KIX|3|2027-01-21": {"price": None, "out_flight": "", "in_flight": "",
+                                 "scanned_at": "2026-12-14T09:00:00"},
+    }
+
+    def test_partial_flag_not_sent_by_default(self):
+        rows = db_sync.build_rows(self.PROGRESS)
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all("partial" not in r for r in rows))
+
+    def test_partial_flag_sent_when_enabled(self):
+        rows = {r["dep"]: r for r in db_sync.build_rows(self.PROGRESS, include_partial=True)}
+        self.assertIs(rows["ICN"]["partial"], True)
+        self.assertIs(rows["GMP"]["partial"], False)
+
+    def test_skips_already_uploaded(self):
+        rows = db_sync.build_rows(self.PROGRESS, last="2026-12-14T09:00:00")
+        self.assertEqual([r["dep"] for r in rows], ["ICN"])
+
+
+# ------------------------------------------------------------------------------
+# 설정 파일
+# ------------------------------------------------------------------------------
+
+class SettingsTests(unittest.TestCase):
+    def load(self, content):
+        return flight_settings.load_settings(self._write(content))
+
+    def test_missing_file_gives_defaults(self):
+        self.assertEqual(flight_settings.load_settings(Path(tempfile.gettempdir()) / "no_such_settings.json"),
+                         flight_settings.DEFAULTS)
+
+    def test_defaults_match_previous_constants(self):
+        d = flight_settings.DEFAULTS
+        self.assertEqual((d["weekend_max_price"], d["weekday_max_price"]), (200000, 150000))
+        self.assertEqual((d["request_delay_sec"], d["backoff_on_error_sec"], d["max_retries_per_call"]), (1.8, 30, 3))
+        self.assertEqual((d["workers"], d["max_calls_per_run"], d["refresh_days"]), (3, 200, 3))
+        self.assertEqual((d["coarse_step"], d["refine_top"], d["smart_top"], d["retry_passes"]), (4, 15, 10, 1))
+        self.assertEqual((d["connect_timeout_sec"], d["read_timeout_sec"]), (10, 45))
+        self.assertEqual(list(d["domestic_airports"]), ["ICN", "GMP", "PUS", "TAE", "CJJ"])
+        self.assertEqual(d["trip_nights"], [2, 3])
+
+    def test_example_file_matches_defaults(self):
+        s = flight_settings.load_settings(ROOT / "settings.example.json")
+        self.assertEqual(s, flight_settings.DEFAULTS)
+
+    def test_override_some_values(self):
+        s = self.load('﻿{"_메모": "x", "weekday_max_price": 180000, "workers": 2, '
+                      '"japan_airports": {"fuk": "후쿠오카"}, "ui_defaults": {"days": 14}}')
+        self.assertEqual(s["weekday_max_price"], 180000)
+        self.assertEqual(s["workers"], 2)
+        self.assertEqual(s["japan_airports"], {"FUK": "후쿠오카"})
+        self.assertEqual(s["ui_defaults"]["days"], 14)
+        self.assertEqual(s["ui_defaults"]["airports"], ["ICN"])  # 안 적은 건 기본값
+        self.assertEqual(s["weekend_max_price"], 200000)
+
+    def test_bad_values_fall_back(self):
+        with self.assertLogs("flight_settings", level="WARNING"):
+            s = flight_settings.load_settings(self._write(
+                '{"workers": 0, "weekday_max_price": "15만", "trip_nights": [], '
+                '"domestic_airports": {"인천": "x"}, "max_calls_per_run": 2.5, "typo_key": 1, '
+                '"db_upload_partial": "yes", "ui_defaults": {"nights": [9]}}'))
+        d = flight_settings.DEFAULTS
+        for k in ("workers", "weekday_max_price", "trip_nights", "domestic_airports", "max_calls_per_run",
+                  "db_upload_partial", "ui_defaults"):
+            self.assertEqual(s[k], d[k], k)
+        self.assertNotIn("typo_key", s)
+
+    def test_broken_json_gives_defaults(self):
+        with self.assertLogs("flight_settings", level="WARNING"):
+            s = flight_settings.load_settings(self._write('{"workers": 2,}'))
+        self.assertEqual(s, flight_settings.DEFAULTS)
+
+    def _write(self, content):
+        tmp = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        tmp.write(content)
+        tmp.close()
+        self.addCleanup(Path(tmp.name).unlink)
+        return Path(tmp.name)
+
+
+if __name__ == "__main__":
+    unittest.main()

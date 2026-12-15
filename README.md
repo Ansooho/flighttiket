@@ -17,6 +17,9 @@
 | 파일 | 하는 일 |
 | --- | --- |
 | `naver_flights_japan.py` | 네이버 항공권을 검색해 `data/progress.json`에 쌓고, `data/naver_flights_japan_results.csv`를 다시 만듭니다. |
+| `flight_settings.py` | 공항 목록, 금액 기준, 호출 간격 같은 설정의 기본값과, `settings.json`을 읽는 코드. |
+| `settings.example.json` | 설정 예시. `settings.json`으로 복사해서 바꾸고 싶은 값만 고칩니다(아래 "설정 바꾸기"). |
+| `tests/` | 네트워크 없이 도는 테스트. 가격 추출과 부분 결과 표시가 제대로 되는지 확인합니다. |
 | `flight_ui.py` | 내 PC에서만 열리는 검색 화면(http://localhost:8765)의 서버. 검색 실행, 결과·가격 이력 전달, 나레이션 음성을 맡고, 화면은 `ui/` 폴더의 파일을 보여 줍니다. |
 | `ui/index.html`, `ui/style.css`, `ui/app.js` | 위 검색 화면의 모양(HTML), 디자인(CSS), 동작(JS). 결과 표, 쇼츠 영상과 나레이션, 유튜브 업로드가 여기 있습니다. 고친 뒤 브라우저에서 새로고침만 하면 바로 반영됩니다. |
 | `start_flight_ui.bat` | 윈도우용 실행 파일. 예전 화면을 끄고, GitHub에서 최신 코드를 받고, edge-tts를 설치·업데이트한 뒤 화면을 엽니다. |
@@ -44,7 +47,7 @@ python -m pip install -r requirements.txt
 
 - 예전에 다른 폴더(다운로드 폴더 등)에서 쓰던 `supabase_config.json` 과 `data` 폴더가 있으면 새 `flighttiket` 폴더로 옮기세요. 그동안 모은 검색 결과가 `data`에 들어 있습니다.
 - `data` 폴더는 없으면 처음 검색할 때 저절로 만들어집니다.
-- `supabase_config.json`, `data/`, `backup/` 은 `.gitignore`에 들어 있어서 GitHub에 올라가지 않고, 업데이트로 덮어써지지도 않습니다.
+- `supabase_config.json`, `settings.json`, `data/`, `backup/` 은 `.gitignore`에 들어 있어서 GitHub에 올라가지 않고, 업데이트로 덮어써지지도 않습니다.
 
 ### supabase_config.json (Supabase를 쓸 때만)
 
@@ -89,6 +92,8 @@ python naver_flights_japan.py --weekend-max 250000 --weekday-max 180000 --max-ca
 
 자주 쓰는 옵션 (전체 목록은 `python naver_flights_japan.py --help`):
 
+아래 기본값은 `settings.json`으로 바꿀 수 있고, 명령줄 옵션을 주면 그 값이 `settings.json`보다 우선합니다.
+
 | 옵션 | 기본값 | 설명 |
 | --- | --- | --- |
 | `--days-ahead` | 30 | 오늘부터 며칠 뒤를 검색 시작일로 할지 |
@@ -104,6 +109,58 @@ python naver_flights_japan.py --weekend-max 250000 --weekday-max 180000 --max-ca
 | `--insecure-ssl` | 꺼짐 | 회사망·백신이 SSL을 가로채 `CERTIFICATE_VERIFY_FAILED`가 날 때만 사용 |
 
 이미 검색한 조합은 `data/progress.json`에 저장돼 있어서, 같은 명령을 다시 실행하면 이어서 진행합니다.
+
+### 부분 결과 (중간에 끊긴 응답)
+
+네이버 응답은 항공사별 요금이 조금씩 나눠서 들어옵니다. 받는 도중에 연결이 끊기면, 그때까지 받은 가격이 있으면
+버리지 않고 쓰되 **부분 결과**로 표시합니다. 늦게 들어오는 더 싼 요금이 빠졌을 수 있기 때문입니다.
+
+- `data/progress.json`의 그 항목에 `"partial": true`가 붙습니다.
+- 부분 결과는 `--refresh-days`와 상관없이 **다음 실행 때 다시 검색**합니다. 끊기지 않고 끝까지 받으면 표시가 사라집니다.
+- 결과 CSV의 `부분 결과` 열에 `예`로 나오고, 검색 화면의 결과 목록에는 노란 글씨로 "중간에 끊긴 결과예요"가 붙습니다.
+- 콘솔에는 `[부분 결과: 다음 실행 때 다시 검색]`과, 실행이 끝날 때 남은 부분 결과 건수가 나옵니다.
+- Supabase에는 가격은 그대로 올라가지만 부분 결과 표시는 기본으로 올리지 않습니다(아래 "부분 결과 표시를 DB에도 올리려면").
+
+## 설정 바꾸기 (`settings.json`)
+
+공항 목록, 금액 기준, 호출 간격, 동시 검색 수 같은 값은 `flight_settings.py`에 기본값이 있고,
+같은 폴더에 `settings.json`이 있으면 거기 적은 값으로 바꿉니다. **파일이 없으면 지금까지와 똑같이** 돌아갑니다.
+
+1. `settings.example.json`을 복사해서 이름을 `settings.json`으로 바꿉니다.
+2. 메모장으로 열어 바꾸고 싶은 값만 고칩니다. 안 바꿀 줄은 지워도 됩니다(지운 항목은 기본값).
+3. 저장한 뒤 검색 화면(`start_flight_ui.bat`)을 다시 열거나 명령줄 검색을 다시 실행합니다.
+
+```json
+{
+  "weekday_max_price": 180000,
+  "workers": 2,
+  "japan_airports": {"FUK": "후쿠오카", "KIX": "오사카(간사이)"}
+}
+```
+
+| 항목 | 기본값 | 설명 |
+| --- | --- | --- |
+| `domestic_airports` / `japan_airports` | 위 공항 목록 | 출발·도착 공항 `{"코드": "이름"}`. 코드는 영문 대문자 3자 |
+| `trip_nights` | `[2, 3]` | 숙박일수 |
+| `days_ahead` / `search_days` | 30 / 1 | 명령줄 검색의 시작일(오늘부터 며칠 뒤)과 기간 |
+| `weekend_max_price` / `weekday_max_price` | 200000 / 150000 | 주말·평일 최대 금액(원) |
+| `request_delay_sec` | 1.8 | 정상 호출 사이 대기(초) |
+| `backoff_on_error_sec` | 30 | 429/503 응답 뒤 다시 시도하기까지 대기(초) |
+| `max_retries_per_call` | 3 | 한 건에서 오류가 날 때 다시 시도하는 횟수 |
+| `connect_timeout_sec` / `read_timeout_sec` | 10 / 45 | 접속 제한 시간 / 응답이 멈췄을 때 끊는 시간(초) |
+| `workers` | 3 | 동시에 보낼 검색 수 |
+| `max_calls_per_run` | 200 | 한 번 실행의 최대 호출 수 |
+| `refresh_days` | 3 | 이보다 오래된 결과는 다시 검색 |
+| `coarse_step` / `refine_top` | 4 / 15 | 전체 검색이 아닐 때 1차 날짜 간격 / 2차로 촘촘히 볼 싼 날짜 수 |
+| `smart_top` | 10 | 전체 검색일 때 다른 숙박일수를 볼 싼 날짜 수(0이면 끔) |
+| `retry_passes` | 1 | 실패한 건을 마지막에 다시 시도하는 횟수 |
+| `ui_defaults` | ICN→FUK, 2·3박, 1일 뒤부터 30일 | 검색 화면을 처음 열 때 골라 둘 값. 화면에서 한 번 고르면 그 선택이 브라우저에 저장돼 그쪽이 우선합니다 |
+| `db_upload_partial` | false | Supabase에 부분 결과 표시를 올릴지(아래 참고) |
+
+- 잘못 적은 값(숫자 자리에 글자, 모르는 항목 이름 등)은 콘솔에 경고를 남기고 그 항목만 기본값을 씁니다.
+  JSON 문법이 깨지면(쉼표 하나 더 등) 파일 전체를 무시하고 기본값으로 돌아갑니다.
+- `settings.json`은 GitHub에 올라가지 않고 자동 업데이트를 막지도 않습니다.
+- Supabase 키는 여기 넣지 말고 계속 `supabase_config.json`에 두세요.
 
 ### Supabase에 결과 올리기 (자동)
 
@@ -138,6 +195,20 @@ python db_sync.py
 `db_sync.py`가 `on_conflict=dep,arr,nights,dep_date,scanned_at` 로 중복을 무시하므로,
 이 다섯 열에 **unique 제약**이 있어야 합니다.
 
+### 부분 결과 표시를 DB에도 올리려면 (선택)
+
+지금 `price_history`에는 부분 결과를 담을 열이 없어서, 기본으로는 가격만 올리고 표시는 올리지 않습니다.
+부분 결과도 다음 검색 때 더 새로운 `scanned_at`으로 다시 올라가므로, `latest_prices`는 다시 검색한 값을 보여 줍니다.
+표시까지 DB에 남기고 싶으면 먼저 열을 만들고, 그다음 `settings.json`에 `"db_upload_partial": true`를 넣으세요.
+순서를 거꾸로 하면 업로드가 실패합니다(결과는 `progress.json`에 남아 다음 업로드 때 함께 올라갑니다).
+
+```sql
+alter table public.price_history add column partial boolean not null default false;
+```
+
+Postgres 뷰는 만들 때의 열 목록을 고정하므로, `latest_prices`에서도 `partial`을 보려면 뷰를 다시 만들어야 합니다.
+지금 대시보드(`index.html`)는 이 열을 아직 보여 주지 않습니다.
+
 ### 뷰 `latest_prices`
 
 `index.html`이 `select("*")`로 읽고 `price`가 null이 아닌 것, 출발일이 오늘 이후인 것을 가격순으로 보여 줍니다.
@@ -171,6 +242,18 @@ alter view public.latest_prices set (security_invoker = true);
 - 폰 대시보드에서 쇼츠 나레이션을 만들 때 부릅니다. Supabase 기본 JWT 검증을 쓰므로 로그인한 사용자만 부를 수 있습니다. 함수에는 비밀 키가 필요 없습니다.
 - `supabase/functions/` 아래가 바뀌어 main에 푸시되면 GitHub Actions가 자동으로 배포합니다. 저장소 **Settings > Secrets and variables > Actions**에 `SUPABASE_ACCESS_TOKEN`(Supabase 계정의 개인 액세스 토큰)을 넣어 두어야 합니다. Actions 탭에서 손으로 다시 실행할 수도 있습니다.
 - 배포 대상 프로젝트 ID는 `.github/workflows/deploy-tts.yml`에 적혀 있습니다. 다른 Supabase 프로젝트를 쓰면 그 값과 `index.html`의 `SUPABASE_URL`, `SUPABASE_ANON_KEY`(publishable 키)를 함께 바꾸세요.
+
+## 테스트
+
+네트워크 없이 몇 초 안에 끝납니다. 네이버 응답 형식이 바뀌어 결과가 0건이 될 때, 코드 쪽 가격 추출이 아직 맞는지 먼저 확인하는 데 씁니다.
+표준 라이브러리 `unittest`만 쓰므로 따로 설치할 것은 없습니다(`requirements.txt`의 패키지는 필요).
+
+```bat
+python -m unittest discover -s tests -v
+```
+
+테스트 속 응답 예시는 코드가 기대하는 구조로 직접 만든 것이라, 실제 네이버 응답이 바뀐 것까지 잡아내지는 못합니다.
+실제 응답을 보고 싶으면 `python naver_flights_japan.py --debug-once`로 `data/debug_raw_responses/`에 저장해 비교하세요.
 
 ## 문제가 생기면
 

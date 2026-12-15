@@ -1,4 +1,5 @@
 supabase_config.json
+settings.json
 data/
 backup/
 __pycache__/

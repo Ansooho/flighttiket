@@ -29,6 +29,7 @@
 """
 
 import os
+import sys
 import json
 import time
 import random
@@ -46,31 +47,29 @@ import urllib3
 # ------------------------------------------------------------------------------
 # 설정
 # ------------------------------------------------------------------------------
+# 공항 목록, 금액 기준, 호출 간격 같은 값은 flight_settings.py 의 기본값을 쓰고,
+# 같은 폴더에 settings.json 이 있으면 거기 적은 값으로 덮어씁니다 (README의 "설정 바꾸기" 참고).
+# 명령줄 옵션은 settings.json 보다 우선합니다.
 
-DOMESTIC_AIRPORTS = {
-    "ICN": "인천",
-    "GMP": "김포",
-    "PUS": "부산(김해)",
-    "TAE": "대구",
-    "CJJ": "청주",
-}
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+)
+log = logging.getLogger("naver_flights_japan")
 
-# 일본 대표 도착 도시. 필요하면 --destinations 옵션으로 다르게 지정하거나
-# 여기 자체를 수정해도 됩니다.
-JAPAN_AIRPORTS = {
-    "FUK": "후쿠오카",
-    "KIX": "오사카(간사이)",
-    "NRT": "도쿄(나리타)",
-    "CTS": "삿포로",
-    "OKA": "오키나와",
-    "NGO": "나고야",
-    "OIT": "오이타",
-    "KMJ": "구마모토",
-}
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+import flight_settings  # noqa: E402
 
-TRIP_NIGHTS_OPTIONS = [2, 3]  # 2박3일, 3박4일
-DAYS_AHEAD_DEFAULT = 30  # 매일 실행 시, 오늘로부터 며칠 뒤 날짜를 검색할지
-SEARCH_DAYS_DEFAULT = 1  # 기본은 그 날짜 딱 하루만 (매일 실행하며 누적하는 방식)
+SETTINGS = flight_settings.load_settings()
+
+DOMESTIC_AIRPORTS = SETTINGS["domestic_airports"]
+JAPAN_AIRPORTS = SETTINGS["japan_airports"]
+
+TRIP_NIGHTS_OPTIONS = SETTINGS["trip_nights"]  # 기본 2박3일, 3박4일
+DAYS_AHEAD_DEFAULT = SETTINGS["days_ahead"]  # 매일 실행 시, 오늘로부터 며칠 뒤 날짜를 검색할지
+SEARCH_DAYS_DEFAULT = SETTINGS["search_days"]  # 기본은 그 날짜 딱 하루만 (매일 실행하며 누적하는 방식)
 
 ADULT_COUNT = 1
 SEAT_CLASS = "Y"  # 이코노미
@@ -78,19 +77,22 @@ IS_NONSTOP = True  # 직항만
 
 # 주말/평일 판정: 출발일 또는 귀국일 중 하나라도 금/토/일이면 "주말"로 간주.
 WEEKEND_WEEKDAYS = {4, 5, 6}  # 금, 토, 일
-WEEKEND_MAX_PRICE = 200_000
-WEEKDAY_MAX_PRICE = 150_000
+WEEKEND_MAX_PRICE = SETTINGS["weekend_max_price"]
+WEEKDAY_MAX_PRICE = SETTINGS["weekday_max_price"]
 
-REQUEST_DELAY_SEC = 1.8  # 정상 호출 사이 최소 대기
-BACKOFF_ON_ERROR_SEC = 30  # 429/503 등 에러 시 대기 후 재시도까지의 시간
-MAX_RETRIES_PER_CALL = 3  # 같은 날짜에 대해 에러 시 재시도 횟수
+REQUEST_DELAY_SEC = SETTINGS["request_delay_sec"]  # 정상 호출 사이 최소 대기
+BACKOFF_ON_ERROR_SEC = SETTINGS["backoff_on_error_sec"]  # 429/503 등 에러 시 대기 후 재시도까지의 시간
+MAX_RETRIES_PER_CALL = SETTINGS["max_retries_per_call"]  # 같은 날짜에 대해 에러 시 재시도 횟수
+REQUEST_TIMEOUT = (SETTINGS["connect_timeout_sec"], SETTINGS["read_timeout_sec"])  # (접속, 응답 대기)
 
-WORKERS_DEFAULT = 3  # 동시에 보낼 검색 수. 5개로 돌렸더니 네이버가 연결을 끊어서(IncompleteRead/10054) 3으로 낮춤
+WORKERS_DEFAULT = SETTINGS["workers"]  # 5개로 돌렸더니 네이버가 연결을 끊어서(IncompleteRead/10054) 기본 3
 
-COARSE_STEP_DEFAULT = 4
-REFINE_TOP_DEFAULT = 15
-MAX_CALLS_PER_RUN_DEFAULT = 200  # 하루치 조합(약 160개)을 한 번에 다 커버할 수 있도록
-STALE_AFTER_DAYS_DEFAULT = 3  # 이보다 오래된 스캔 결과는 다시 스캔 대상으로 봄
+COARSE_STEP_DEFAULT = SETTINGS["coarse_step"]
+REFINE_TOP_DEFAULT = SETTINGS["refine_top"]
+SMART_TOP_DEFAULT = SETTINGS["smart_top"]
+RETRY_PASSES_DEFAULT = SETTINGS["retry_passes"]
+MAX_CALLS_PER_RUN_DEFAULT = SETTINGS["max_calls_per_run"]  # 하루치 조합(약 160개)을 한 번에 다 커버할 수 있도록
+STALE_AFTER_DAYS_DEFAULT = SETTINGS["refresh_days"]  # 이보다 오래된 스캔 결과는 다시 스캔 대상으로 봄
 
 FLIGHT_API_URL = "https://flight-api.naver.com/flight/international/searchFlights"
 BOOTSTRAP_URL = "https://flight.naver.com/"
@@ -122,12 +124,6 @@ SSL_VERIFY = True  # --insecure-ssl 로 False 가능 (사내망/백신이 SSL을
 
 WEEKDAY_KR = ["월", "화", "수", "목", "금", "토", "일"]
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-)
-log = logging.getLogger("naver_flights_japan")
-
 
 # ------------------------------------------------------------------------------
 # 진행상황(progress) 저장/로드
@@ -156,6 +152,9 @@ def save_progress(progress: dict):
 
 
 def is_stale(entry: dict, stale_after_days: int) -> bool:
+    # 연결이 끊겨 중간까지만 받은 결과는 더 싼 요금이 빠졌을 수 있으니 다음 실행에서 다시 검색한다.
+    if entry.get("partial"):
+        return True
     # 가격은 있는데 편명 항목이 아예 없는 예전 저장분은 다시 검색해서 편명을 채운다.
     if entry.get("price") is not None and "out_flight" not in entry:
         return True
@@ -277,6 +276,8 @@ class RetryableError(Exception):
 
 
 def call_naver_flight_api(session: requests.Session, payload: dict, referer: str):
+    """네이버 항공권 SSE 응답을 받아 (events, raw_lines, partial) 을 돌려준다.
+    partial 이 True 면 연결이 중간에 끊겨 받은 데까지만 쓴 것이라, 늦게 오는 더 싼 요금이 빠졌을 수 있다."""
     events = []
     raw_lines: list[str] = []
     data_buffer: list[str] = []
@@ -292,11 +293,11 @@ def call_naver_flight_api(session: requests.Session, payload: dict, referer: str
         data_buffer.clear()
 
     request_headers = {"Referer": referer}
-    # timeout=(connect_timeout, read_timeout): 응답이 오다가 45초 넘게 멈추면
+    # timeout=(connect_timeout, read_timeout): 응답이 오다가 read_timeout_sec(기본 45초) 넘게 멈추면
     # ReadTimeout을 발생시켜서 무한 대기를 방지한다.
     try:
         with session.post(
-            FLIGHT_API_URL, json=payload, headers=request_headers, stream=True, timeout=(10, 45)
+            FLIGHT_API_URL, json=payload, headers=request_headers, stream=True, timeout=REQUEST_TIMEOUT
         ) as resp:
             if resp.status_code in (429, 503):
                 raise RetryableError(f"status={resp.status_code}")
@@ -323,15 +324,16 @@ def call_naver_flight_api(session: requests.Session, payload: dict, referer: str
         requests.exceptions.ReadTimeout,
     ) as e:
         # 스트림 도중에 연결이 끊겨도, 그때까지 받은 이벤트에 가격이 있으면 버리지 않고 사용한다.
-        # (처음부터 다시 검색하면 건마다 수 분이 낭비됨. 단, 늦게 도착하는 항공사의 더 싼 요금은 빠질 수 있음)
+        # (처음부터 다시 검색하면 건마다 수 분이 낭비됨. 단, 늦게 도착하는 항공사의 더 싼 요금은 빠질 수 있어서
+        #  "부분 결과"로 표시하고, 다음 실행 때 다시 검색한다.)
         if events and _extract_best_price(events):
             log.warning(
-                f"  연결이 끊겼지만 중간까지 받은 결과({len(events)}개 이벤트)를 사용합니다 ({type(e).__name__})"
+                f"  연결이 끊겼지만 중간까지 받은 결과({len(events)}개 이벤트)를 부분 결과로 사용합니다 ({type(e).__name__})"
             )
-            return events, raw_lines
+            return events, raw_lines, True
         raise
 
-    return events, raw_lines
+    return events, raw_lines, False
 
 
 def save_debug_response(events: list, raw_lines: list, dep: str, arr: str, nights: int, dep_date: date):
@@ -450,13 +452,13 @@ def search_one_date(session, dep, arr, nights, dep_date, progress, debug_flag=Fa
     key = task_key(dep, arr, nights, dep_date)
 
     ret_date = dep_date + timedelta(days=nights)
-    log.info(f"  🔍 {dep}->{arr} {nights}박 | {dep_date} 검색 중... (응답 대기, 최대 45초)")
+    log.info(f"  🔍 {dep}->{arr} {nights}박 | {dep_date} 검색 중... (응답 대기, 최대 {REQUEST_TIMEOUT[1]:g}초)")
 
     for attempt in range(MAX_RETRIES_PER_CALL + 1):
         try:
             payload = build_payload(dep, arr, dep_date, ret_date)
             referer = build_referer(dep, arr, dep_date, ret_date)
-            events, raw_lines = call_naver_flight_api(session, payload, referer)
+            events, raw_lines, partial = call_naver_flight_api(session, payload, referer)
             break
         except RetryableError as e:
             log.warning(f"  차단/과부하 응답({e}), {BACKOFF_ON_ERROR_SEC}초 대기 후 재시도...")
@@ -485,18 +487,29 @@ def search_one_date(session, dep, arr, nights, dep_date, progress, debug_flag=Fa
 
     if best:
         flights = f" ({best.get('out_flight') or '?'} / {best.get('in_flight') or '?'})" if best.get("out_flight") or best.get("in_flight") else ""
-        log.info(f"      -> {best['price']:,}원{flights}")
+        note = " [부분 결과: 다음 실행 때 다시 검색]" if partial else ""
+        log.info(f"      -> {best['price']:,}원{flights}{note}")
     else:
         log.info("      -> 결과 없음 (해당 날짜 직항 없음/파싱 실패)")
 
     with PROGRESS_LOCK:
-        progress[key] = {
-            "price": best["price"] if best else None,
-            "out_flight": best.get("out_flight", "") if best else "",
-            "in_flight": best.get("in_flight", "") if best else "",
-            "scanned_at": datetime.now().isoformat(timespec="seconds"),
-        }
+        progress[key] = make_progress_entry(best, partial)
     return (best["price"] if best else None), True
+
+
+def make_progress_entry(best, partial: bool = False, now: datetime = None) -> dict:
+    """progress.json 에 넣을 한 건. 연결이 끊겨 중간까지만 받은 결과면 "partial": true 를 붙인다
+    (이 표시가 있는 건은 is_stale 이 오래된 것으로 봐서 다음 실행에서 다시 검색한다)."""
+    now = now or datetime.now()
+    entry = {
+        "price": best["price"] if best else None,
+        "out_flight": best.get("out_flight", "") if best else "",
+        "in_flight": best.get("in_flight", "") if best else "",
+        "scanned_at": now.isoformat(timespec="seconds"),
+    }
+    if best and partial:
+        entry["partial"] = True
+    return entry
 
 
 # ------------------------------------------------------------------------------
@@ -525,16 +538,17 @@ def print_cheapest(progress: dict, top_n: int = 5):
         dep_date = date.fromisoformat(date_str)
         if dep_date < today:
             continue
-        rows.append((price, dep, arr, int(nights_str), dep_date))
+        rows.append((price, dep, arr, int(nights_str), dep_date, bool(entry.get("partial"))))
     rows.sort()
     if not rows:
         return
     log.info(f"--- 앞으로 출발하는 최저가 TOP {min(top_n, len(rows))} (가격 기준과 무관) ---")
-    for price, dep, arr, nights, d in rows[:top_n]:
+    for price, dep, arr, nights, d, partial in rows[:top_n]:
         ret = d + timedelta(days=nights)
         log.info(
             f"  {price:>9,}원  {airport_label(dep, DOMESTIC_AIRPORTS)}->{airport_label(arr, JAPAN_AIRPORTS)} "
             f"{nights}박{nights+1}일  {format_date_with_weekday(d)} ~ {format_date_with_weekday(ret)}"
+            + ("  (부분 결과)" if partial else "")
         )
 
 
@@ -572,6 +586,7 @@ def build_results_from_progress(progress: dict, weekend_max: int = None, weekday
                     "주말/평일": "주말" if is_weekend else "평일",
                     "가격(성인1인)": price,
                     "가격기준": price_limit,
+                    "부분 결과": "예" if entry.get("partial") else "",
                     "네이버항공권 링크": build_referer(dep, arr, dep_date, ret_date),
                 }
             )
@@ -626,13 +641,13 @@ def parse_args():
     parser.add_argument("--weekday-max", type=int, default=WEEKDAY_MAX_PRICE,
                         help=f"평일 최대 금액 (기본 {WEEKDAY_MAX_PRICE:,}원)")
     parser.add_argument(
-        "--smart-top", type=int, default=10,
+        "--smart-top", type=int, default=SMART_TOP_DEFAULT,
         help="(--full-scan일 때) 가장 짧은 숙박일수는 전 날짜를 검색하고, 나머지 숙박일수는 그중 "
-        "가격이 싼 상위 N개 출발일만 검색해서 호출 수를 줄입니다 (기본 10, 0이면 끔).",
+        f"가격이 싼 상위 N개 출발일만 검색해서 호출 수를 줄입니다 (기본 {SMART_TOP_DEFAULT}, 0이면 끔).",
     )
     parser.add_argument(
-        "--retry-passes", type=int, default=1,
-        help="연결 끊김 등으로 실패한 건을 마지막에 다시 시도하는 횟수 (기본 1)",
+        "--retry-passes", type=int, default=RETRY_PASSES_DEFAULT,
+        help=f"연결 끊김 등으로 실패한 건을 마지막에 다시 시도하는 횟수 (기본 {RETRY_PASSES_DEFAULT})",
     )
     parser.add_argument(
         "--workers", type=int, default=WORKERS_DEFAULT,
@@ -859,6 +874,9 @@ def main():
         log.info(f"이번 실행 API 호출 수: {state['calls']}")
 
     print_cheapest(progress)
+    partial_count = sum(1 for e in progress.values() if e.get("partial"))
+    if partial_count:
+        log.info(f"연결이 끊겨 중간까지만 받은 부분 결과 {partial_count}건은 다음 실행 때 다시 검색합니다.")
 
     results = build_results_from_progress(progress, args.weekend_max, args.weekday_max)
     if not results:

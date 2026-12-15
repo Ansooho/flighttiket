@@ -120,6 +120,12 @@
       const fl = document.createElement("small"); fl.className = "f-flights";
       fl.textContent = (r.out_flight || r.in_flight) ? `가는 편 ${r.out_flight || "-"} · 오는 편 ${r.in_flight || "-"}` : "편명 없음 (다시 검색하면 채워져요)";
       rt.appendChild(fl);
+      if (r.partial) {
+        // 연결이 끊겨 중간까지만 받은 가격: 늦게 오는 더 싼 요금이 빠졌을 수 있어 다음 검색 때 다시 확인한다
+        const pt = document.createElement("small"); pt.className = "f-partial";
+        pt.textContent = "중간에 끊긴 결과예요. 더 싼 요금이 빠졌을 수 있어 다음 검색 때 다시 확인해요.";
+        rt.appendChild(pt);
+      }
 
       const st = document.createElement("div"); st.className = "f-stay";
       const b = document.createElement("b"); b.textContent = `${r.nights}박${r.nights + 1}일`;
@@ -140,12 +146,12 @@
   function downloadCsv() {
     const { all } = visibleRows();
     const list = ($("only-ok").checked ? all.filter((r) => r._ok) : all).sort((a, b) => a.price - b.price);
-    const head = ["출발공항","도착공항","숙박","출발일","귀국일","가는 편명","오는 편명","주말/평일","가격(성인1인)","네이버항공권 링크"];
+    const head = ["출발공항","도착공항","숙박","출발일","귀국일","가는 편명","오는 편명","주말/평일","가격(성인1인)","부분 결과","네이버항공권 링크"];
     const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
     const lines = [head.map(q).join(",")].concat(list.map((r) => [
       r.dep_label, r.arr_label, `${r.nights}박${r.nights + 1}일`,
       `${r.dep_date} (${r.dep_wd})`, `${r.ret_date} (${r.ret_wd})`, r.out_flight || "", r.in_flight || "",
-      r.weekend ? "주말" : "평일", r.price, r.link,
+      r.weekend ? "주말" : "평일", r.price, r.partial ? "예" : "", r.link,
     ].map(q).join(",")));
     const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");

@@ -64,6 +64,42 @@ def load_config() -> tuple:
     return url.strip().rstrip("/"), key
 
 
+def upload_partial_flag() -> bool:
+    """settings.json 의 db_upload_partial. price_history 에 partial 열을 만든 사람만 true 로 켠다."""
+    try:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        import flight_settings
+        return bool(flight_settings.load_settings()["db_upload_partial"])
+    except Exception:
+        return False
+
+
+def build_rows(progress: dict, last: str = "", include_partial: bool = False) -> list:
+    """progress.json 에서 마지막 업로드(last) 뒤에 검색한 결과를 price_history 행으로 만든다.
+
+    연결이 끊겨 중간까지만 받은 결과(partial)도 가격 그대로 올린다. 다음 실행에서 다시 검색하면
+    더 새 scanned_at 으로 한 줄이 더 올라가서 latest_prices 는 다시 검색한 값을 보여 준다.
+    partial 표시 자체는 include_partial 이 True 일 때만 보낸다(열이 없는 테이블에 보내면 업로드가 실패함).
+    """
+    rows = []
+    for k, e in progress.items():
+        scanned_at = e.get("scanned_at")
+        if not scanned_at or scanned_at <= last:
+            continue
+        dep, arr, nights, dep_date = k.split("|")
+        row = {
+            "dep": dep, "arr": arr, "nights": int(nights), "dep_date": dep_date,
+            "price": e.get("price"),
+            "out_flight": e.get("out_flight", ""), "in_flight": e.get("in_flight", ""),
+            "scanned_at": scanned_at,
+        }
+        if include_partial:
+            row["partial"] = bool(e.get("partial"))
+        rows.append(row)
+    return rows
+
+
 def sync() -> int:
     """새 결과를 올리고 올린 건수를 돌려준다. 문제가 있으면 SyncError."""
     url, key = load_config()
@@ -83,18 +119,7 @@ def sync() -> int:
     progress = json.loads(PROGRESS.read_text(encoding="utf-8"))
     last = json.loads(STATE.read_text(encoding="utf-8")).get("last", "") if STATE.exists() else ""
 
-    rows = []
-    for k, e in progress.items():
-        scanned_at = e.get("scanned_at")
-        if not scanned_at or scanned_at <= last:
-            continue
-        dep, arr, nights, dep_date = k.split("|")
-        rows.append({
-            "dep": dep, "arr": arr, "nights": int(nights), "dep_date": dep_date,
-            "price": e.get("price"),
-            "out_flight": e.get("out_flight", ""), "in_flight": e.get("in_flight", ""),
-            "scanned_at": scanned_at,
-        })
+    rows = build_rows(progress, last, include_partial=upload_partial_flag())
 
     if not rows:
         print("[DB] 새로 올릴 결과가 없습니다.", flush=True)
