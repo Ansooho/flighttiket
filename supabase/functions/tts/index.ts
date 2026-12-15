@@ -207,7 +207,8 @@ Deno.serve(async (req) => {
   const json = (code: number, obj: unknown) =>
     new Response(JSON.stringify(obj), { status: code, headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" } });
   try {
-    const { text } = await req.json().catch(() => ({ text: "" }));
+    const { text, debug } = await req.json().catch(() => ({ text: "" }));
+    if (debug) return json(200, { gec: secMsGecV2(Date.now() / 1000 + skew, TOKEN), now: Date.now(), skew, deno: Deno.version, hasWSS: typeof (globalThis as Record<string, unknown>).WebSocketStream });
     const t = String(text || "").trim().slice(0, 300);
     if (!t) return json(400, { error: "text 가 비어 있어요" });
     const audio = await synth(t);
