@@ -160,12 +160,16 @@
       const st = document.createElement("div"); st.className = "f-stay";
       const b = document.createElement("b"); b.textContent = `${r.nights}박${r.nights + 1}일`;
       st.append(b, ` ${md(r.ret_date)}(${r.ret_wd}) 귀국`);
+      // 이 가격을 찾은 날. 3일 넘게 지난 가격은 눈에 띄게 표시
       const age = daysSince(r.scanned_at);
-      if (age !== null && age >= 3) {
-        const old = document.createElement("small"); old.className = "f-old";
-        old.textContent = `${age}일 전 가격`;
-        old.title = "오래된 가격이에요. 고급 설정의 '새로 검색'을 켜고 다시 검색하면 갱신돼요.";
-        st.append(" ", old);
+      if (r.scanned_at) {
+        const found = document.createElement("small");
+        found.className = age !== null && age >= 3 ? "f-found f-old" : "f-found";
+        const when = age === 0 ? "오늘" : age === 1 ? "어제" : `${age}일 전`;
+        found.textContent = `${md(r.scanned_at.slice(0, 10))} 조회` + (age !== null ? ` · ${when}` : "");
+        found.title = `이 가격을 찾은 시각: ${r.scanned_at.replace("T", " ")}` +
+          (age >= 3 ? "\n오래된 가격이에요. 고급 설정의 '새로 검색'을 켜고 다시 검색하면 갱신돼요." : "");
+        st.append(" ", found);
       }
 
       const pr = document.createElement("div"); pr.className = "f-price r";
@@ -183,12 +187,12 @@
   function downloadCsv() {
     const { all } = visibleRows();
     const list = ($("only-ok").checked ? all.filter((r) => r._ok) : all).sort((a, b) => a.price - b.price);
-    const head = ["출발공항","도착공항","숙박","출발일","귀국일","가는 편명","오는 편명","주말/평일","가격(성인1인)","네이버항공권 링크"];
+    const head = ["출발공항","도착공항","숙박","출발일","귀국일","가는 편명","오는 편명","주말/평일","가격(성인1인)","가격 찾은 날","네이버항공권 링크"];
     const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
     const lines = [head.map(q).join(",")].concat(list.map((r) => [
       r.dep_label, r.arr_label, `${r.nights}박${r.nights + 1}일`,
       `${r.dep_date} (${r.dep_wd})`, `${r.ret_date} (${r.ret_wd})`, r.out_flight || "", r.in_flight || "",
-      r.weekend ? "주말" : "평일", r.price, r.link,
+      r.weekend ? "주말" : "평일", r.price, (r.scanned_at || "").replace("T", " "), r.link,
     ].map(q).join(",")));
     const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
