@@ -34,6 +34,9 @@
   "refine_top": 15,
   "smart_top": 10,
   "retry_passes": 1,
+  "quick_seconds": 15,
+  "exact_margin": 1.15,
+  "exact_top": 5,
   "ui_defaults": {
     "airports": ["ICN"],
     "destinations": ["FUK"],

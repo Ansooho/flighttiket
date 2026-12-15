@@ -213,6 +213,70 @@ class StreamTests(unittest.TestCase):
             self.call(FakeResponse([], status_code=429))
 
 
+class QuickStopTests(unittest.TestCase):
+    """1단계: quick_seconds 가 지나고 가격이 있으면 완료 전에 끊는다."""
+
+    def setUp(self):
+        self.first = event([fare_mapping("O1", "I1", 150000)], ITINS)
+        self.done = event([fare_mapping("O2", "I2", 99000)], ITINS, completed=True)
+        self.orig = nf.time.monotonic
+
+    def tearDown(self):
+        nf.time.monotonic = self.orig
+
+    def call(self, times, quick):
+        clock = iter(times)
+        nf.time.monotonic = lambda: next(clock)
+        return nf.call_naver_flight_api(FakeSession(FakeResponse(sse_lines(self.first, self.done))), {},
+                                        "https://flight.naver.com/", quick)
+
+    def test_stops_after_quick_seconds(self):
+        events, _, partial = self.call([0, 20, 40], quick=15)
+        self.assertTrue(partial)
+        self.assertEqual(len(events), 1)
+
+    def test_keeps_reading_before_quick_seconds(self):
+        events, _, partial = self.call([0, 3, 6], quick=15)
+        self.assertFalse(partial)
+        self.assertEqual(nf.extract_best_fare(events)["price"], 99000)
+
+    def test_zero_means_wait_to_the_end(self):
+        events, _, partial = self.call([0, 100, 200], quick=0)
+        self.assertFalse(partial)
+        self.assertEqual(len(events), 2)
+
+
+class PickExactTests(unittest.TestCase):
+    # 2027-01-20 은 수요일 → 2박이면 금요일 귀국이라 주말 기준, 2027-01-18(월) 2박은 평일 기준
+    WED, MON = date(2027, 1, 20), date(2027, 1, 18)
+
+    def pick(self, entries, margin=1.15, top=0):
+        progress = {nf.task_key(*t): e for t, e in entries.items()}
+        return nf.pick_exact_tasks(list(entries) + list(entries), progress, 200000, 150000, margin, top)
+
+    def test_near_limit_partial_is_picked(self):
+        t1 = ("ICN", "FUK", 2, self.MON)  # 평일 기준 15만 x 1.15 = 172,500
+        t2 = ("ICN", "KIX", 2, self.MON)
+        got = self.pick({t1: {"price": 170000, "partial": True}, t2: {"price": 180000, "partial": True}})
+        self.assertEqual(got, [t1])
+
+    def test_weekend_limit_used(self):
+        t = ("ICN", "FUK", 2, self.WED)  # 주말 기준 20만 x 1.15 = 230,000
+        self.assertEqual(self.pick({t: {"price": 229000, "partial": True}}), [t])
+
+    def test_top_cheapest_always_picked(self):
+        a, b, c = (("ICN", x, 2, self.MON) for x in ("FUK", "KIX", "NRT"))
+        got = self.pick({a: {"price": 500000, "partial": True}, b: {"price": 400000, "partial": True},
+                         c: {"price": 600000, "partial": True}}, top=2)
+        self.assertEqual(got, [b, a])
+
+    def test_complete_or_full_wait_or_no_price_skipped(self):
+        a, b, c = (("ICN", x, 2, self.MON) for x in ("FUK", "KIX", "NRT"))
+        got = self.pick({a: {"price": 100000}, b: {"price": 100000, "partial": True, "full_wait": True},
+                         c: {"price": None}}, top=5)
+        self.assertEqual(got, [])
+
+
 class SearchOneDateTests(unittest.TestCase):
     def setUp(self):
         self._sleep = nf.time.sleep
@@ -235,7 +299,25 @@ class SearchOneDateTests(unittest.TestCase):
         self.assertTrue(called)
         self.assertIs(entry["partial"], True)
         self.assertEqual(entry["out_flight"], "TW207")
-        self.assertTrue(nf.is_stale(entry, stale_after_days=3))
+        self.assertTrue(entry["full_wait"])  # 끝까지 기다렸지만 끊긴 것: 2단계 후보에서 빠짐
+
+    def test_quick_result_is_partial_without_full_wait(self):
+        first = event([fare_mapping("O1", "I1", 150000)], ITINS)
+        lines = sse_lines(first) + sse_lines(event([fare_mapping("O2", "I2", 99000)], ITINS, completed=True))
+        clock = iter(range(0, 1000, 10))  # 호출될 때마다 10초씩 지난 것처럼
+        orig = nf.time.monotonic
+        nf.time.monotonic = lambda: next(clock)
+        try:
+            progress = {}
+            d = date.today() + timedelta(days=30)
+            price, _ = nf.search_one_date(FakeSession(FakeResponse(lines)), "ICN", "FUK", 2, d, progress,
+                                          quick_seconds=5)
+        finally:
+            nf.time.monotonic = orig
+        entry = progress[nf.task_key("ICN", "FUK", 2, d)]
+        self.assertEqual(price, 150000)  # 두 번째(더 싼) 이벤트 전에 끊음
+        self.assertIs(entry["partial"], True)
+        self.assertNotIn("full_wait", entry)
 
     def test_complete_result_has_no_partial_mark(self):
         done = event([fare_mapping("O2", "I2", 99000)], ITINS, completed=True)
@@ -265,7 +347,8 @@ class ProgressTests(unittest.TestCase):
         fresh = datetime.now().isoformat(timespec="seconds")
         old = (datetime.now() - timedelta(days=5)).isoformat(timespec="seconds")
         self.assertFalse(nf.is_stale({"price": 1, "out_flight": "", "scanned_at": fresh}, 3))
-        self.assertTrue(nf.is_stale({"price": 1, "out_flight": "", "scanned_at": fresh, "partial": True}, 3))
+        # 부분 결과도 날짜로만 판단 (기준 근처는 2단계에서 따로 끝까지 다시 받음)
+        self.assertFalse(nf.is_stale({"price": 1, "out_flight": "", "scanned_at": fresh, "partial": True}, 3))
         self.assertTrue(nf.is_stale({"price": 1, "out_flight": "", "scanned_at": old}, 3))
         self.assertTrue(nf.is_stale({"price": 1, "scanned_at": fresh}, 3))  # 편명 항목 없는 예전 저장분
         self.assertTrue(nf.is_stale({"price": None, "scanned_at": "nonsense"}, 3))
@@ -327,6 +410,7 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual((d["request_delay_sec"], d["backoff_on_error_sec"], d["max_retries_per_call"]), (1.8, 30, 3))
         self.assertEqual((d["workers"], d["max_calls_per_run"], d["refresh_days"]), (3, 200, 3))
         self.assertEqual((d["coarse_step"], d["refine_top"], d["smart_top"], d["retry_passes"]), (4, 15, 10, 1))
+        self.assertEqual((d["quick_seconds"], d["exact_margin"], d["exact_top"]), (15, 1.15, 5))
         self.assertEqual((d["connect_timeout_sec"], d["read_timeout_sec"]), (10, 45))
         self.assertEqual(list(d["domestic_airports"]), ["ICN", "GMP", "PUS", "TAE", "CJJ"])
         self.assertEqual(d["trip_nights"], [2, 3])

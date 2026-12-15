@@ -63,6 +63,11 @@ DEFAULTS = {
     "refine_top": 15,               # (전체 검색이 아닐 때) 2차로 촘촘히 볼 싼 날짜 수
     "smart_top": 10,                # (전체 검색일 때) 다른 숙박일수를 볼 싼 날짜 수, 0이면 끔
     "retry_passes": 1,              # 실패한 건을 마지막에 다시 시도하는 횟수
+    # 2단계 검색: 1단계는 건당 quick_seconds 초만 받고 끊고(대부분 최저가는 몇 초 안에 나옴),
+    # 2단계는 1단계 값이 기준 금액 x exact_margin 이하이거나 가장 싼 exact_top 건만 끝까지 기다려 정확한 값을 받는다.
+    "quick_seconds": 15,            # 1단계 건당 대기(초). 0이면 2단계 없이 예전처럼 매번 끝까지 기다림
+    "exact_margin": 1.15,           # 기준 금액의 몇 배 이하면 2단계로 정확히 다시 볼지
+    "exact_top": 5,                 # 기준과 상관없이 2단계로 정확히 다시 볼 가장 싼 건 수
     # 검색 화면(flight_ui.py)을 처음 열 때 고른 상태
     "ui_defaults": {
         "airports": ["ICN"],
@@ -94,8 +99,11 @@ _MIN = {
     "refine_top": 0,
     "smart_top": 0,
     "retry_passes": 0,
+    "quick_seconds": 0,
+    "exact_margin": 1,
+    "exact_top": 0,
 }
-_FLOAT_KEYS = {"request_delay_sec", "backoff_on_error_sec", "connect_timeout_sec", "read_timeout_sec"}
+_FLOAT_KEYS = {"quick_seconds", "exact_margin", "request_delay_sec", "backoff_on_error_sec", "connect_timeout_sec", "read_timeout_sec"}
 _AIRPORT_RE = re.compile(r"[A-Z]{3}")
 
 

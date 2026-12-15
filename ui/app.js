@@ -161,7 +161,7 @@
       if (r.partial) {
         // 연결이 끊겨 중간까지만 받은 가격: 늦게 오는 더 싼 요금이 빠졌을 수 있어 다음 검색 때 다시 확인한다
         const pt = document.createElement("small"); pt.className = "f-partial";
-        pt.textContent = "중간에 끊긴 결과예요. 더 싼 요금이 빠졌을 수 있어 다음 검색 때 다시 확인해요.";
+        pt.textContent = "여행사 응답을 다 받기 전 값이에요. 실제로는 조금 더 쌀 수 있어요.";
         rt.appendChild(pt);
       }
 

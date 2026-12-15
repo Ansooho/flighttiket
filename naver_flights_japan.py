@@ -91,6 +91,9 @@ COARSE_STEP_DEFAULT = SETTINGS["coarse_step"]
 REFINE_TOP_DEFAULT = SETTINGS["refine_top"]
 SMART_TOP_DEFAULT = SETTINGS["smart_top"]
 RETRY_PASSES_DEFAULT = SETTINGS["retry_passes"]
+QUICK_SECONDS_DEFAULT = SETTINGS["quick_seconds"]  # 1단계: 건당 이 시간만 받고 끊기 (0이면 끔)
+EXACT_MARGIN_DEFAULT = SETTINGS["exact_margin"]  # 2단계: 기준 금액 x 이 값 이하인 건만 끝까지 다시
+EXACT_TOP_DEFAULT = SETTINGS["exact_top"]  # 2단계: 기준과 상관없이 가장 싼 이 수만큼은 끝까지 다시
 MAX_CALLS_PER_RUN_DEFAULT = SETTINGS["max_calls_per_run"]  # 하루치 조합(약 160개)을 한 번에 다 커버할 수 있도록
 STALE_AFTER_DAYS_DEFAULT = SETTINGS["refresh_days"]  # 이보다 오래된 스캔 결과는 다시 스캔 대상으로 봄
 
@@ -152,9 +155,8 @@ def save_progress(progress: dict):
 
 
 def is_stale(entry: dict, stale_after_days: int) -> bool:
-    # 연결이 끊겨 중간까지만 받은 결과는 더 싼 요금이 빠졌을 수 있으니 다음 실행에서 다시 검색한다.
-    if entry.get("partial"):
-        return True
+    # 중간까지만 받은 결과(partial)도 날짜 기준으로만 오래됨을 판단한다. 기준 금액 근처나 가장 싼 건은
+    # 2단계(정밀 확인)에서 끝까지 다시 받으므로, 기준과 먼 건을 실행할 때마다 다시 검색하느라 시간을 쓰지 않는다.
     # 가격은 있는데 편명 항목이 아예 없는 예전 저장분은 다시 검색해서 편명을 채운다.
     if entry.get("price") is not None and "out_flight" not in entry:
         return True
@@ -275,10 +277,16 @@ class RetryableError(Exception):
     pass
 
 
-def call_naver_flight_api(session: requests.Session, payload: dict, referer: str):
+def call_naver_flight_api(session: requests.Session, payload: dict, referer: str, quick_seconds: float = 0):
     """네이버 항공권 SSE 응답을 받아 (events, raw_lines, partial) 을 돌려준다.
-    partial 이 True 면 연결이 중간에 끊겨 받은 데까지만 쓴 것이라, 늦게 오는 더 싼 요금이 빠졌을 수 있다."""
+    partial 이 True 면 끝까지 받지 못한 것이라(연결 끊김 또는 quick_seconds 로 일찍 끊음),
+    늦게 오는 여행사의 더 싼 요금이 빠졌을 수 있다.
+
+    네이버는 여행사 20곳의 답을 다 모을 때까지 스트림을 열어 두는데, 마지막 몇 곳 때문에
+    1건에 1~3분이 걸린다. 최저가는 보통 처음 몇 초 안에 나오므로, quick_seconds 가 0보다 크면
+    그 시간이 지난 뒤 가격이 하나라도 있으면 바로 끊고 부분 결과로 돌려준다."""
     events = []
+    started = time.monotonic()
     raw_lines: list[str] = []
     data_buffer: list[str] = []
 
@@ -312,6 +320,9 @@ def call_naver_flight_api(session: requests.Session, payload: dict, referer: str
                     if events and events[-1].get("status", {}).get("isCompleted"):
                         # 이미 완전한 데이터를 받았으므로 더 기다릴 필요 없음
                         break
+                    if (quick_seconds and events and time.monotonic() - started >= quick_seconds
+                            and _extract_best_price(events)):
+                        return events, raw_lines, True  # 1단계: 충분히 받았으니 일찍 끊음
                     continue
                 if raw_line.startswith(":"):
                     continue
@@ -443,7 +454,7 @@ def _extract_best_price(events: list):
 # 단일 날짜 검색 (재시도/백오프 포함) + progress 기록
 # ------------------------------------------------------------------------------
 
-def search_one_date(session, dep, arr, nights, dep_date, progress, debug_flag=False):
+def search_one_date(session, dep, arr, nights, dep_date, progress, debug_flag=False, quick_seconds: float = 0):
     """
     이미 progress에 신선한(stale 아닌) 결과가 있으면 API 호출 없이 그걸 반환.
     아니면 API를 호출하고 결과를 progress에 기록한다.
@@ -452,13 +463,14 @@ def search_one_date(session, dep, arr, nights, dep_date, progress, debug_flag=Fa
     key = task_key(dep, arr, nights, dep_date)
 
     ret_date = dep_date + timedelta(days=nights)
-    log.info(f"  🔍 {dep}->{arr} {nights}박 | {dep_date} 검색 중... (응답 대기, 최대 {REQUEST_TIMEOUT[1]:g}초)")
+    mode = f"빠른 확인 {quick_seconds:g}초" if quick_seconds else "끝까지 받기"
+    log.info(f"  🔍 {dep}->{arr} {nights}박 | {dep_date} 검색 중... ({mode})")
 
     for attempt in range(MAX_RETRIES_PER_CALL + 1):
         try:
             payload = build_payload(dep, arr, dep_date, ret_date)
             referer = build_referer(dep, arr, dep_date, ret_date)
-            events, raw_lines, partial = call_naver_flight_api(session, payload, referer)
+            events, raw_lines, partial = call_naver_flight_api(session, payload, referer, quick_seconds)
             break
         except RetryableError as e:
             log.warning(f"  차단/과부하 응답({e}), {BACKOFF_ON_ERROR_SEC}초 대기 후 재시도...")
@@ -487,13 +499,15 @@ def search_one_date(session, dep, arr, nights, dep_date, progress, debug_flag=Fa
 
     if best:
         flights = f" ({best.get('out_flight') or '?'} / {best.get('in_flight') or '?'})" if best.get("out_flight") or best.get("in_flight") else ""
-        note = " [부분 결과: 다음 실행 때 다시 검색]" if partial else ""
+        note = " [빠른 확인 값]" if partial else ""
         log.info(f"      -> {best['price']:,}원{flights}{note}")
     else:
         log.info("      -> 결과 없음 (해당 날짜 직항 없음/파싱 실패)")
 
     with PROGRESS_LOCK:
         progress[key] = make_progress_entry(best, partial)
+        if not quick_seconds:
+            progress[key]["full_wait"] = True  # 끝까지 기다려 봤음 (그래도 끊겼으면 partial 이 남음)
     return (best["price"] if best else None), True
 
 
@@ -552,6 +566,31 @@ def print_cheapest(progress: dict, top_n: int = 5):
         )
 
 
+def price_limit_for(dep_date: date, nights: int, weekend_max: int, weekday_max: int) -> int:
+    """출발일 또는 귀국일이 금·토·일이면 주말 기준, 아니면 평일 기준 금액."""
+    ret_date = dep_date + timedelta(days=nights)
+    is_weekend = dep_date.weekday() in WEEKEND_WEEKDAYS or ret_date.weekday() in WEEKEND_WEEKDAYS
+    return weekend_max if is_weekend else weekday_max
+
+
+def pick_exact_tasks(tasks, progress: dict, weekend_max: int, weekday_max: int, margin: float, top: int) -> list:
+    """2단계(끝까지 받기)로 다시 볼 건을 고른다: 1단계에서 일찍 끊은 값(partial)이고, 아직 끝까지 받아 본 적이
+    없으며(full_wait 없음), 기준 금액 x margin 이하이거나 그중 가장 싼 top 건."""
+    cands = []
+    for t in dict.fromkeys(tasks):  # 중복 제거, 순서 유지
+        e = progress.get(task_key(*t))
+        if not e or not e.get("partial") or e.get("full_wait") or e.get("price") is None:
+            continue
+        cands.append((e["price"], t))
+    cands.sort(key=lambda x: x[0])
+    picked = {t for _, t in cands[:top]}
+    for price, t in cands:
+        dep, arr, nights, d = t
+        if price <= price_limit_for(d, nights, weekend_max, weekday_max) * margin:
+            picked.add(t)
+    return [t for _, t in cands if t in picked]
+
+
 def build_results_from_progress(progress: dict, weekend_max: int = None, weekday_max: int = None) -> list:
     weekend_max = WEEKEND_MAX_PRICE if weekend_max is None else weekend_max
     weekday_max = WEEKDAY_MAX_PRICE if weekday_max is None else weekday_max
@@ -571,7 +610,7 @@ def build_results_from_progress(progress: dict, weekend_max: int = None, weekday
         is_weekend = (
             dep_date.weekday() in WEEKEND_WEEKDAYS or ret_date.weekday() in WEEKEND_WEEKDAYS
         )
-        price_limit = weekend_max if is_weekend else weekday_max
+        price_limit = price_limit_for(dep_date, nights, weekend_max, weekday_max)
 
         if price <= price_limit:
             results.append(
@@ -648,6 +687,18 @@ def parse_args():
     parser.add_argument(
         "--retry-passes", type=int, default=RETRY_PASSES_DEFAULT,
         help=f"연결 끊김 등으로 실패한 건을 마지막에 다시 시도하는 횟수 (기본 {RETRY_PASSES_DEFAULT})",
+    )
+    parser.add_argument(
+        "--quick-seconds", type=float, default=QUICK_SECONDS_DEFAULT,
+        help=f"1단계에서 건당 이 시간(초)만 받고 끊습니다 (기본 {QUICK_SECONDS_DEFAULT}, 0이면 예전처럼 매번 끝까지 기다림).",
+    )
+    parser.add_argument(
+        "--exact-margin", type=float, default=EXACT_MARGIN_DEFAULT,
+        help=f"2단계에서 기준 금액 x 이 값 이하인 건을 끝까지 다시 받습니다 (기본 {EXACT_MARGIN_DEFAULT}).",
+    )
+    parser.add_argument(
+        "--exact-top", type=int, default=EXACT_TOP_DEFAULT,
+        help=f"2단계에서 기준과 상관없이 가장 싼 이 수만큼은 끝까지 다시 받습니다 (기본 {EXACT_TOP_DEFAULT}).",
     )
     parser.add_argument(
         "--workers", type=int, default=WORKERS_DEFAULT,
@@ -771,11 +822,16 @@ def main():
             mark_done()
 
     def worker_inner(task):
-        dep, arr, nights, d = task
+        if len(task) == 5:  # 2단계: 캐시 무시하고 끝까지 받기
+            dep, arr, nights, d, _ = task
+            exact = True
+        else:
+            dep, arr, nights, d = task
+            exact = False
         key = task_key(dep, arr, nights, d)
         with lock:
             existing = progress.get(key)
-            if existing and not is_stale(existing, args.refresh_days):
+            if not exact and existing and not is_stale(existing, args.refresh_days):
                 return existing.get("price")  # 캐시된 결과 사용, API 호출 없음
             if stop_flag.is_set() or state["calls"] >= args.max_calls:
                 stop_flag.set()
@@ -787,7 +843,8 @@ def main():
                 state["debug_saved"] = True
         time.sleep(random.uniform(0, 1.5))  # 동시에 몰려서 나가지 않도록 살짝 분산
         session = get_session()
-        price, _ = search_one_date(session, dep, arr, nights, d, progress, debug_flag=debug)
+        quick = 0 if exact else args.quick_seconds
+        price, _ = search_one_date(session, dep, arr, nights, d, progress, debug_flag=debug, quick_seconds=quick)
         save_progress(progress)  # 건마다 저장 (화면에서 중지/종료해도 결과가 남도록)
         return price
 
@@ -835,6 +892,12 @@ def main():
         entry = progress.get(task_key(dep, arr, n, d))
         return entry.get("price") if entry else None
 
+    scanned = []  # 이번 실행에서 다룬 (dep, arr, nights, date) 전부, 2단계 후보를 고를 때 씀
+
+    def scan_and_remember(tasks, label):
+        scanned.extend(tasks)
+        scan(tasks, label)
+
     interrupted = False
     try:
         if smart:
@@ -843,7 +906,7 @@ def main():
             log.info(
                 f"스마트 모드: {primary}박은 전 날짜, 그 외 숙박({others})은 {primary}박이 싼 상위 {args.smart_top}개 날짜만 검색"
             )
-            scan([(dep, arr, primary, d) for dep in airports for arr in destinations for d in coarse_dates],
+            scan_and_remember([(dep, arr, primary, d) for dep in airports for arr in destinations for d in coarse_dates],
                  f"1차 스캔({primary}박, 전체 날짜)")
             if not stop_flag.is_set():
                 second = []
@@ -854,10 +917,10 @@ def main():
                         for d, _ in priced[: args.smart_top]:
                             second += [(dep, arr, n, d) for n in others]
                 if second:
-                    scan(second, "2차 스캔(그 외 숙박, 싼 날짜만)")
+                    scan_and_remember(second, "2차 스캔(그 외 숙박, 싼 날짜만)")
         else:
             first_label = "전체 날짜" if args.full_scan else f"{args.coarse_step}일 간격"
-            scan([(dep, arr, n, d) for (dep, arr, n) in combos for d in coarse_dates],
+            scan_and_remember([(dep, arr, n, d) for (dep, arr, n) in combos for d in coarse_dates],
                  f"1차 스캔({first_label})")
 
             if not args.full_scan and not stop_flag.is_set():
@@ -881,7 +944,17 @@ def main():
                                 targets.add(d)
                     refine_tasks += [(dep, arr, n, d) for d in sorted(targets)]
                 if refine_tasks:
-                    scan(refine_tasks, "2차 정밀 스캔")
+                    scan_and_remember(refine_tasks, "2차 정밀 스캔")
+
+        if args.quick_seconds and not stop_flag.is_set():
+            exact = pick_exact_tasks(scanned, progress, args.weekend_max, args.weekday_max,
+                                     args.exact_margin, args.exact_top)
+            if exact:
+                log.info(
+                    f"2단계 정밀 확인: {len(exact)}건 (기준 금액의 {args.exact_margin:g}배 이하이거나 가장 싼 "
+                    f"{args.exact_top}건)을 끝까지 다시 받습니다"
+                )
+                price_map.update(run_tasks([t + ("exact",) for t in exact]))
 
         if stop_flag.is_set():
             log.warning(
@@ -898,7 +971,8 @@ def main():
     print_cheapest(progress)
     partial_count = sum(1 for e in progress.values() if e.get("partial"))
     if partial_count:
-        log.info(f"연결이 끊겨 중간까지만 받은 부분 결과 {partial_count}건은 다음 실행 때 다시 검색합니다.")
+        log.info(f"여행사 응답을 다 받기 전 값(부분 결과)이 {partial_count}건 있습니다. "
+                 "기준 금액 근처와 가장 싼 건은 2단계에서 끝까지 다시 확인합니다.")
 
     results = build_results_from_progress(progress, args.weekend_max, args.weekday_max)
     if not results:

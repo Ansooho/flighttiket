@@ -220,7 +220,7 @@ def read_results() -> dict:
             "dep_wd": WEEKDAY_KR[dep_date.weekday()], "ret_wd": WEEKDAY_KR[ret_date.weekday()],
             "weekend": weekend, "price": price,
             "scanned_at": entry.get("scanned_at"),
-            "partial": bool(entry.get("partial")),  # 연결이 끊겨 중간까지만 받은 가격
+            "partial": bool(entry.get("partial")),  # 여행사 응답을 다 받기 전 값(빠른 확인 또는 연결 끊김)
             "link": search.build_referer(dep, arr, dep_date, ret_date),
         })
     return {"rows": rows}
