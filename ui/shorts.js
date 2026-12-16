@@ -6,9 +6,9 @@
 //   hooks.history(row)  -> 같은 노선·날짜의 이전 가격 [{price, scanned_at}]  (없어도 됨)
 //   hooks.tts(text, voice) -> SHORTS.readTts(fetch 응답) 의 결과 {audio, align, note, voice}  (ArrayBuffer 도 받음)
 //                         voice 는 영상 창에서 고른 목소리("", "edge:이름", "xi:ID"). 서버에 그대로 넘겨 주세요.
-//   hooks.photos(query) -> [{url, by, link}]  Pexels 사진 목록 (없거나 실패하면 그림 배경)
+//   hooks.photos(query) -> [{url, by, link}]  Pexels 사진 목록 (없거나 실패하면 위키미디어 공용 사진, 그것도 안 되면 그림 배경)
 //   hooks.before        -> 녹화 전에 기다릴 Promise (유튜브 로그인)
-//   hooks.done(blob, {silent, missing}) -> 완성된 영상과 빠진 나레이션 수
+//   hooks.done(blob, {silent, missing, cover}) -> 완성된 영상, 빠진 나레이션 수, 표지 JPEG(썸네일용, 없으면 null)
 //   hooks.again()       -> "이 목소리로 다시 만들기"를 눌렀을 때 (없으면 같은 hooks로 다시 만들어요)
 //
 // window.ytMake(row, hooks): 위 SHORTS.make 에 유튜브 업로드를 붙인 것 (파일 아래쪽). 두 화면은 이걸 불러요.
@@ -235,24 +235,58 @@ window.SHORTS = (() => {
     },
   ];
 
+  // ---------- 표지 (영상 첫 화면 = 유튜브가 고르는 대표 장면, 썸네일 사진) ----------
+  // 처음부터 모든 글자가 다 보이는 한 장. 첫 장면처럼 글자가 떠오르기 전의 빈 화면이 대표 사진이 되지 않게 해요.
+  const COVER = 0.7; // 영상 맨 앞 표지 길이(초)
+  function topBar(c) { rr(c, 340, 118, 400, 76, 38, "#0a0e2acc", "#f8e3a3aa"); T(c, "✈ 일본 항공권 특가", W / 2, 156, 36, G1, { w: 700 }); }
+  function cover(c, r, I, media) {
+    const ph = media && media.photos && media.photos[0];
+    if (ph) photoBg(c, ph.img, 0, 0, 0); else drawnBg(c, r, 0);
+    topBar(c);
+    T(c, `${r.dn} 출발 왕복 ✈`, W / 2, 380, 56, "#fff", { w: 800, sh: "#000", blur: 24 });
+    T(c, r.an, W / 2, 560, r.an.length > 4 ? 170 : 220, "#fff", { w: 900, sh: "#000c", blur: 40 });
+    glass(c, 110, 720, 860, 340);
+    T(c, "왕복 총액", W / 2, 790, 48, G1, { w: 700 });
+    priceLine(c, I.price, 935, 200, { a: 1, dy: 0 });
+    if (I.tag) sticker(c, I.tag.text, 760, 1110, -0.09, I.tag.bg, I.tag.fg, 1);
+    c.save(); c.font = `900 60px ${FONT}`; const txt = `${I.od} ~ ${I.rd} · ${r.nights}박${r.nights + 1}일`;
+    const raw = c.measureText(txt).width, k = Math.min(1, 860 / raw), w = raw * k + 90; c.restore(); // 길면 글자를 줄여요
+    rr(c, W / 2 - w / 2, 1210, w, 120, 60, gold(c, 1270, 120), null, true);
+    T(c, txt, W / 2, 1272, 60 * k, NAVY, { w: 900 });
+    if (media && media.credit) T(c, media.credit, W / 2, 1880, 24, "#ffffff88", { w: 500 });
+  }
+
   function draw(c, r, I, t, durs, media) {
-    const TOT = durs.reduce((a, b) => a + b, 0);
+    if (t < COVER) return cover(c, r, I, media);
+    const TOT = COVER + durs.reduce((a, b) => a + b, 0), t0 = t;
+    t -= COVER;
     let i = 0, st = 0; while (i < durs.length - 1 && t >= st + durs[i]) { st += durs[i]; i++; }
     const s = t - st, last = i === durs.length - 1;
     const photos = (media && media.photos) || [];
     if (photos.length) photoBg(c, photos[i % photos.length].img, clamp(s / durs[i]), i, i ? 1 - ease(s / 0.5) : 0);
     else drawnBg(c, r, t);
     // 위쪽 고정 표시
-    c.fillStyle = gold(c, 0, 8); c.fillRect(0, 0, (W * t) / TOT, 10);
-    rr(c, 340, 118, 400, 76, 38, "#0a0e2acc", "#f8e3a3aa"); T(c, "✈ 일본 항공권 특가", W / 2, 156, 36, G1, { w: 700 });
+    c.fillStyle = gold(c, 0, 8); c.fillRect(0, 0, (W * t0) / TOT, 10);
+    topBar(c);
     // 장면 내용 (끝날 때 살짝 흐려짐)
     c.save(); c.globalAlpha = last ? 1 : clamp((durs[i] - s) / 0.25);
     SCENES[i](c, r, I, (d) => { const p = ease((s - d) / 0.5); return { a: p, dy: (1 - p) * 60 }; }, s, durs[i]); c.restore();
     // 자막
     const cap = media && media.caps && media.caps[i]; if (cap) caption(c, cap, s - LEAD);
-    // 장면 바뀔 때 번쩍
-    if (i && s < 0.22) { c.fillStyle = `rgba(255,255,255,${0.45 * (1 - s / 0.22)})`; c.fillRect(0, 0, W, H); }
+    // 장면 바뀔 때 번쩍 (표지 → 첫 장면 포함)
+    if (s < 0.22) { c.fillStyle = `rgba(255,255,255,${0.45 * (1 - s / 0.22)})`; c.fillRect(0, 0, W, H); }
     if (media && media.credit) T(c, media.credit, W / 2, 1880, 24, "#ffffff88", { w: 500 });
+  }
+  // 표지를 JPEG 로 (유튜브 썸네일 올리기·내려받기용). 실패하면 null
+  async function coverJpeg(r, I, media) {
+    try {
+      const cv = document.createElement("canvas"); cv.width = W; cv.height = H; cover(cv.getContext("2d"), r, I, media);
+      for (const q of [0.88, 0.75, 0.6]) { // 유튜브 썸네일은 2MB 까지
+        const b = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", q));
+        if (b && b.size < 2e6) return b;
+      }
+    } catch {}
+    return null;
   }
 
   // ---------- 글/숫자 ----------
@@ -310,20 +344,96 @@ window.SHORTS = (() => {
     im.src = url;
   });
   const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  async function getPhotos(r, hook, want) {
-    if (!hook) return { photos: [], err: "" };
-    const qs = PHOTO_Q[r.arr] || [r.an_en || "Japan travel", "Japan street"];
-    const lists = await Promise.allSettled(qs.map((q) => hook(q)));
-    const err = lists.find((x) => x.status === "rejected");
-    // 검색어별로 번갈아 고르기 (같은 분위기 사진이 연달아 나오지 않게)
-    const pools = lists.map((x) => (x.status === "fulfilled" ? shuffle([...(x.value || [])]) : []));
-    const picked = [], seen = new Set();
-    for (let k = 0; picked.length < want + 3 && pools.some((p) => p.length); k++) {
+  // 사진 목록에서 검색어별로 번갈아 고르기 (같은 분위기 사진이 연달아 나오지 않게)
+  function interleave(lists, n) {
+    const pools = lists.map((l) => shuffle([...(l || [])])), picked = [], seen = new Set();
+    for (let k = 0; picked.length < n && pools.some((p) => p.length); k++) {
       const p = pools[k % pools.length].shift(); if (p && !seen.has(p.url)) { seen.add(p.url); picked.push(p); }
     }
-    const imgs = await Promise.allSettled(picked.map((p) => loadImg(p.url).then((img) => ({ ...p, img }))));
-    const photos = imgs.filter((x) => x.status === "fulfilled").map((x) => x.value).slice(0, want);
-    return { photos, err: photos.length ? "" : (err && err.reason && err.reason.message) || (picked.length ? "사진을 불러오지 못했어요" : "") };
+    return picked;
+  }
+  async function loadAll(list, want) {
+    const imgs = await Promise.allSettled(list.map((p) => loadImg(p.url).then((img) => ({ ...p, img }))));
+    return imgs.filter((x) => x.status === "fulfilled").map((x) => x.value).slice(0, want);
+  }
+
+  // ---------- 키 없이 쓰는 사진: 위키미디어 공용 (Wikimedia Commons) ----------
+  // Pexels 키가 없거나 Pexels 가 실패하면 브라우저에서 바로 찾아요(키 필요 없음, origin=* 로 CORS 허용).
+  // 자유 이용 라이선스(CC0·퍼블릭 도메인·CC BY·CC BY-SA)이고 큰 사진만 쓰고, 작가·라이선스는 영상 아래와 유튜브 설명란에 적어요.
+  const WIKI_Q = {
+    KIX: ["Dotonbori night", "Osaka Castle", "Shinsekai Osaka"], FUK: ["Nakasu Fukuoka night", "Fukuoka Tower", "Ohori Park Fukuoka"],
+    NRT: ["Shibuya crossing", "Tokyo Tower night", "Sensoji Asakusa"], HND: ["Shibuya crossing", "Tokyo Tower night", "Sensoji Asakusa"],
+    CTS: ["Odori Park Sapporo", "Otaru canal", "Susukino night"], OKA: ["Okinawa beach", "Kokusai-dori Naha", "Kouri bridge Okinawa"],
+    NGO: ["Nagoya Castle", "Nagoya TV Tower", "Osu Kannon Nagoya"], OIT: ["Beppu onsen", "Yufuin", "Beppu hells"],
+    KMJ: ["Kumamoto Castle", "Suizenji Kumamoto", "Mount Aso"],
+  };
+  const FREE_LIC = /^(cc0|public domain|pd[- ]|cc[- ]by(-sa)?[- ]\d)/i;
+  const plain = (h) => String(h || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&[a-z#0-9]+;/gi, "").replace(/\s+/g, " ").trim();
+  // Commons API 응답(query.pages) -> [{url, by, link, lic, src:"commons", tall}] (쓸 수 없는 사진은 뺌)
+  function commonsPick(j) {
+    const pages = Object.values(((j && j.query) || {}).pages || {});
+    const out = [];
+    for (const p of pages) {
+      const ii = p && p.imageinfo && p.imageinfo[0], m = (ii && ii.extmetadata) || {};
+      if (!ii || !/^image\/jpe?g$/i.test(ii.mime || "") || Math.max(ii.width || 0, ii.height || 0) < 1500) continue;
+      const lic = plain(m.LicenseShortName && m.LicenseShortName.value);
+      if (!FREE_LIC.test(lic)) continue;
+      const yr = /(19|20)\d\d/.exec(plain(m.DateTimeOriginal && m.DateTimeOriginal.value)); // 너무 옛날 사진(엽서 등)은 빼요
+      if (yr && +yr[0] < 2005) continue;
+      out.push({ url: ii.thumburl || ii.url, by: plain(m.Artist && m.Artist.value).slice(0, 40) || "작가 미상", link: ii.descriptionurl || "", lic, src: "commons", tall: (ii.height || 0) >= (ii.width || 0) });
+    }
+    return out.sort((a, b) => b.tall - a.tall); // 세로 사진 먼저 (쇼츠 화면에 덜 잘려요)
+  }
+  async function commonsSearch(q) {
+    const u = "https://commons.wikimedia.org/w/api.php?" + new URLSearchParams({
+      action: "query", format: "json", origin: "*", generator: "search", gsrnamespace: "6", gsrlimit: "40",
+      gsrsearch: q + " filetype:bitmap", prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1920",
+      iiextmetadatafilter: "LicenseShortName|Artist|DateTimeOriginal",
+    });
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 12000);
+    try {
+      const res = await fetch(u, { signal: ctl.signal });
+      if (!res.ok) throw new Error("위키미디어 사진 검색 오류 " + res.status);
+      return commonsPick(await res.json());
+    } finally { clearTimeout(tm); }
+  }
+  // 사진 고르기: 1) hooks.photos(Pexels)  2) 모자라면 위키미디어 공용으로 채우기  3) 그래도 없으면 그림 배경
+  // 돌려주는 값: {photos, err(Pexels 를 못 쓴 이유), src("pexels" | "commons" | "both" | ""), cerr(위키미디어도 실패한 이유)}
+  async function getPhotos(r, hook, want, fetchCommons = commonsSearch) {
+    let photos = [], err = "";
+    if (hook) {
+      const qs = PHOTO_Q[r.arr] || [r.an_en || "Japan travel", "Japan street"];
+      const lists = await Promise.allSettled(qs.map((q) => hook(q)));
+      const bad = lists.find((x) => x.status === "rejected");
+      const picked = interleave(lists.map((x) => (x.status === "fulfilled" ? (x.value || []).map((p) => ({ ...p, src: "pexels" })) : [])), want + 3);
+      photos = await loadAll(picked, want);
+      if (!photos.length) err = (bad && bad.reason && bad.reason.message) || (picked.length ? "Pexels 사진을 불러오지 못했어요" : "Pexels 검색 결과가 없어요");
+    } else err = "사진 서버가 연결돼 있지 않아요";
+    let cerr = "";
+    if (photos.length < want) {
+      try {
+        const qs = WIKI_Q[r.arr] || ["Japan city night", "Japan street"];
+        const lists = await Promise.allSettled(qs.map((q) => fetchCommons(q)));
+        const seen = new Set(photos.map((p) => p.url));
+        const picked = interleave(lists.map((x) => (x.status === "fulfilled" ? x.value.filter((p) => !seen.has(p.url)) : [])), want - photos.length + 3);
+        const more = await loadAll(picked, want - photos.length);
+        if (!more.length) { const b = lists.find((x) => x.status === "rejected"); cerr = (b && b.reason && b.reason.message) || "위키미디어에서 쓸 만한 사진을 못 찾았어요"; }
+        photos = photos.concat(more);
+      } catch (e) { cerr = e.message; }
+    }
+    const kinds = new Set(photos.map((p) => p.src));
+    return { photos, err, cerr, src: kinds.size > 1 ? "both" : [...kinds][0] || "" };
+  }
+  // 사진 출처: 영상 맨 아래 한 줄(short)과 유튜브 설명란(long)
+  function credits(photos) {
+    const px = [...new Set(photos.filter((p) => p.src !== "commons").map((p) => p.by).filter(Boolean))];
+    const wm = photos.filter((p) => p.src === "commons");
+    const short = [px.length ? `Pexels: ${px.join(", ")}` : "", wm.length ? `Wikimedia Commons: ${[...new Set(wm.map((p) => p.by))].join(", ")}` : ""].filter(Boolean).join(" · ");
+    const long = [
+      ...(px.length ? [`사진: ${px.join(", ")} / Pexels`] : []),
+      ...(wm.length ? ["사진 출처 (Wikimedia Commons):", ...[...new Map(wm.map((p) => [p.by + "|" + p.lic + "|" + p.link, p])).values()].map((p) => `- ${p.by} · ${p.lic}${p.link ? " · " + p.link : ""}`)] : []),
+    ].join("\n");
+    return { short: short ? "Photos · " + (short.length > 70 ? short.slice(0, 69) + "…" : short) : "", long };
   }
 
   // ---------- 나레이션 목소리 ----------
@@ -392,11 +502,16 @@ window.SHORTS = (() => {
     finally { b.disabled = false; }
   }
 
-  let vUrl = null;
+  let vUrl = null, cvUrl = null;
+  (function coverLink() { // 영상 받기 링크 옆에 "표지 사진 받기" (유튜브 앱에서 썸네일로 고를 때 쓰세요)
+    const dl = vEl("vdl"); if (!dl || vEl("vcover")) return;
+    const a = document.createElement("a"); a.id = "vcover"; a.hidden = true; a.textContent = "표지 사진 받기"; a.style.marginLeft = "10px";
+    dl.after(a);
+  })();
   async function make(row, hooks) {
     const g = (id) => document.getElementById(id), dlg = g("vd"), cv = g("vc"), st = g("vs"), vid = g("vv"), dl = g("vdl");
     if (vUrl) { URL.revokeObjectURL(vUrl); vUrl = null; }
-    vid.hidden = true; dl.hidden = true; cv.hidden = false; vid.removeAttribute("src"); if (!dlg.open) dlg.showModal();
+    vid.hidden = true; dl.hidden = true; if (vEl("vcover")) vEl("vcover").hidden = true; cv.hidden = false; vid.removeAttribute("src"); if (!dlg.open) dlg.showModal();
     last = { tts: hooks.tts, again: hooks.again || (() => make(row, hooks)) }; busy = true;
     vEl("v-redo").hidden = true; vEl("v-try").disabled = true; vEl("v-voice-msg").textContent = ""; st.style.whiteSpace = "pre-line";
     const want = chosenVoice();
@@ -405,7 +520,7 @@ window.SHORTS = (() => {
     try {
       if (hooks.before) { st.textContent = "유튜브 로그인 확인 중..."; await hooks.before; }
       st.textContent = "가격 이력 조회 · 여행지 사진 받는 중...";
-      const photoP = getPhotos(row, hooks.photos, SCENES.length).catch((e) => ({ photos: [], err: e.message }));
+      const photoP = getPhotos(row, hooks.photos, SCENES.length).catch((e) => ({ photos: [], err: e.message, cerr: "", src: "" }));
       let delta = null; try { delta = deltaFrom(hooks.history ? await hooks.history(row) : [], row); } catch {}
       const I = info(row, delta), texts = script(row, I);
       st.textContent = "나레이션 만드는 중..." + (want ? ` (${voiceName(want)})` : "");
@@ -422,21 +537,21 @@ window.SHORTS = (() => {
       }
       const narr = clips.some(Boolean), MIN = [3.4, 3.6, 3.8, 3.4];
       const durs = texts.map((_, i) => Math.max(MIN[i], clips[i] ? LEAD + clips[i].duration + TAIL : MIN[i]));
-      const TOT = durs.reduce((a, b) => a + b, 0);
+      const TOT = COVER + durs.reduce((a, b) => a + b, 0);
       const caps = texts.map((t, i) => chunksOf(wordsOf(t, aligns[i], clips[i] ? clips[i].duration : durs[i] - LEAD - TAIL)));
       st.textContent = "여행지 사진 받는 중...";
       const ph = await photoP;
-      const by = [...new Set(ph.photos.map((p) => p.by).filter(Boolean))];
-      const media = { photos: ph.photos, caps, credit: by.length ? `Photos: ${by.join(", ")} / Pexels` : "" };
-      row.credits = media.credit; // 유튜브 설명란에 같이 적어요
+      const cr = credits(ph.photos);
+      const media = { photos: ph.photos, caps, credit: cr.short };
+      row.credits = cr.long; // 유튜브 설명란에 같이 적어요
 
       cv.width = W; cv.height = H; const c = cv.getContext("2d"); draw(c, row, I, 0, durs, media);
-      const dest = actx.createMediaStreamDestination(), base = actx.currentTime + 0.2; let acc = 0; const speech = [];
+      const dest = actx.createMediaStreamDestination(), base = actx.currentTime + 0.2; let acc = COVER; const speech = [];
       clips.forEach((b, i) => {
         if (b) { const s = actx.createBufferSource(); s.buffer = b; s.connect(dest); s.start(base + acc + LEAD); speech.push([acc + LEAD, acc + LEAD + b.duration]); }
         acc += durs[i];
       });
-      bgm(actx, dest, base, durs, speech, I.tag ? [1.65] : []);
+      bgm(actx, dest, base, [COVER, ...durs], speech, I.tag ? [COVER + 1.65] : []);
       const stream = new MediaStream([...cv.captureStream(FPS).getVideoTracks(), ...dest.stream.getAudioTracks()]);
       const mt = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
       const rec = new MediaRecorder(stream, { mimeType: mt, videoBitsPerSecond: 8e6, audioBitsPerSecond: 128000 });
@@ -461,9 +576,15 @@ window.SHORTS = (() => {
       else if (narr && want && used.has("")) warn.push(`⚠ 음성 서버가 예전 버전이라 고른 목소리(${voiceName(want)})를 못 썼을 수 있어요. 폰 대시보드라면 Supabase의 tts 함수를 다시 배포해 주세요`);
       else notes.forEach((n) => extra.push(n));
       if (narr) extra.unshift("목소리: " + (got.length ? [...new Set(got)].map(voiceName).join(", ") : engine === "elevenlabs" ? "ElevenLabs" : "기본 음성"));
-      if (!ph.photos.length) extra.push("사진 없이 그림 배경" + (ph.err ? ": " + ph.err : ""));
+      // 사진: 그림 배경으로 대신했으면 맨 앞 ⚠ 로, 위키미디어로 대신했으면 이유와 함께 알려요
+      if (!ph.photos.length) warn.push("⚠ 여행지 사진을 못 받아서 그림 배경으로 만들었어요. " + [ph.err && "Pexels: " + ph.err, ph.cerr && "위키미디어: " + ph.cerr].filter(Boolean).join(" / "));
+      else if (ph.src === "commons") extra.push("사진: 위키미디어 공용" + (ph.err ? ` (Pexels 대신: ${ph.err})` : ""));
+      else if (ph.src === "both") extra.push("사진: Pexels + 위키미디어 공용");
+      else extra.push("사진: Pexels");
+      const coverBlob = await coverJpeg(row, I, media);
+      const ca = vEl("vcover"); if (ca) { if (cvUrl) URL.revokeObjectURL(cvUrl); cvUrl = coverBlob ? URL.createObjectURL(coverBlob) : null; ca.hidden = !cvUrl; if (cvUrl) { ca.href = cvUrl; ca.download = dl.download.replace(/\.(mp4|webm)$/, "_cover.jpg"); } }
       st.textContent = (warn.length ? warn.join("\n") + "\n" : "") + `완성! (${ext.toUpperCase()}, ${TOT.toFixed(0)}초) · ` + extra.join(" · ");
-      if (hooks.done) hooks.done(blob, { silent: !narr, missing });
+      if (hooks.done) hooks.done(blob, { silent: !narr, missing, cover: coverBlob });
     } catch (e) { st.textContent = "영상 생성 실패: " + e.message; }
     finally { try { actx && actx.close(); } catch {} busy = false; vEl("v-try").disabled = false; vEl("v-redo").hidden = false; }
   }
@@ -528,7 +649,7 @@ window.SHORTS = (() => {
   document.getElementById("vclose").addEventListener("click", () => document.getElementById("vd").close());
   document.getElementById("vd").addEventListener("close", () => document.getElementById("vv").pause());
   // _draw/_info/_script/_caps 는 미리보기·점검용
-  return { make, readTts, voice: chosenVoice, VOICES, _draw: draw, _info: info, _script: script, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _getPhotos: getPhotos };
+  return { make, readTts, voice: chosenVoice, VOICES, _draw: draw, _info: info, _script: script, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, COVER };
 })();
 
 // ===== 유튜브 쇼츠 업로드 (YouTube Data API v3, 브라우저에서 구글 로그인) =====
@@ -666,7 +787,7 @@ window.SHORTS = (() => {
         `${r.dn}(${r.dep}) ↔ ${r.an}(${r.arr}) 직항 왕복 ${price}원`,
         `가는 날 ${r.dep_date}(${r.dwk}) · 오는 날 ${r.ret_date}(${r.rwk}) · ${r.nights}박 ${r.nights + 1}일`,
         `성인 1명 · 일반석 · 왕복 총액 기준. 가격은 수집 시점 기준이며 바뀔 수 있어요.`,
-        "", "네이버 항공권에서 확인: " + link, ...(r.credits ? ["", r.credits.replace("Photos:", "사진:")] : []), "", "#Shorts #일본여행 #항공권특가 #" + r.an + "여행",
+        "", "네이버 항공권에서 확인: " + link, ...(r.credits ? ["", r.credits] : []), "", "#Shorts #일본여행 #항공권특가 #" + r.an + "여행",
       ].join("\n");
       return { snippet: { title, description, tags: ["일본여행", "항공권", "특가", r.dn, r.an, "Shorts"], categoryId: "19", defaultLanguage: "ko", defaultAudioLanguage: "ko" },
         status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false } };
@@ -752,6 +873,15 @@ window.SHORTS = (() => {
       return new Error(`업로드 실패 (${x.status}) ${m}`);
     }
 
+    // 표지 사진을 유튜브 썸네일로 (실패해도 영상 업로드는 그대로). 채널 휴대폰 인증이 안 돼 있으면 유튜브가 거절해요.
+    async function setThumb(tok, id, jpg) {
+      try {
+        const x = await xhr("POST", "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?uploadType=media&videoId=" + encodeURIComponent(id), tok, { "Content-Type": "image/jpeg" }, jpg);
+        if (x.status === 200) return "표지 사진도 썸네일로 올렸어요";
+        let why = ""; try { const e = JSON.parse(x.responseText).error; why = (e.errors && e.errors[0] && e.errors[0].reason) || e.message || ""; } catch {}
+        return "⚠ 표지 사진은 썸네일로 못 올렸어요" + (x.status === 403 ? " (유튜브 채널 휴대폰 인증이 필요할 수 있어요)" : "") + (why ? ` · ${why}` : ` · ${x.status}`) + ". '표지 사진 받기'로 받아 유튜브 앱에서 넣을 수 있어요";
+      } catch (e) { return "⚠ 표지 사진은 썸네일로 못 올렸어요 · " + e.message; }
+    }
     async function send(tokP) {
       const job = cur; // 업로드 도중 새 영상을 만들어도 이 영상 기록은 섞이지 않게
       if (!job || !job.blob || job.busy) return;
@@ -764,7 +894,9 @@ window.SHORTS = (() => {
         const ch = v.snippet && v.snippet.channelTitle ? { id: v.snippet.channelId, title: v.snippet.channelTitle } : null;
         if (ch) chKeep(ch);
         const priv = { private: "비공개", unlisted: "일부 공개", public: "공개" }[(v.status && v.status.privacyStatus) || g("yt-priv").value] || "";
-        if (job === cur) { msg(`✅ ${ch ? esc(chName(ch)) + " 채널에 " : ""}업로드 완료 (${priv}) · ${link(v.id)}`, true); b.hidden = true; }
+        const done = `✅ ${ch ? esc(chName(ch)) + " 채널에 " : ""}업로드 완료 (${priv}) · ${link(v.id)}`;
+        if (job === cur) { msg(done + (job.cover ? " · 썸네일 올리는 중..." : ""), true); b.hidden = true; }
+        if (job.cover) { const t = await setThumb(tok, v.id, job.cover); if (job === cur) msg(done + " · " + esc(t), true); }
         job.done = true;
       } catch (e) {
         if (job !== cur) return;
@@ -800,7 +932,7 @@ window.SHORTS = (() => {
       },
       _uploads: { find: upFind, add: upAdd, load: upLoad }, _upload: upload, _retry: RETRY, // 점검용
       finished(blob, info = {}) {
-        if (!cur) return; cur.blob = blob;
+        if (!cur) return; cur.blob = blob; cur.cover = info.cover || null;
         if (cur.tok && (info.silent || info.missing)) { // 목소리가 빠진 영상이 저절로 올라가지 않게
           msg(`⚠ ${info.silent ? "목소리가 없는" : "목소리가 일부 빠진"} 영상이라 자동 업로드는 하지 않았어요. 확인하고 올리려면 버튼을 누르세요`);
           return upBtn(cur.dupe && cur.dupe.same);

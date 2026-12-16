@@ -8,6 +8,8 @@
 
 import io
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -208,7 +210,7 @@ class ShortsFileTest(unittest.TestCase):
     def test_bgm_ducks_under_narration(self):
         shared = self.read("ui/shorts.js")
         self.assertIn("function bgm(a, dest, t0, durs, speech = [], dings = [])", shared)
-        self.assertIn("bgm(actx, dest, base, durs, speech,", shared)
+        self.assertIn("bgm(actx, dest, base, [COVER, ...durs], speech,", shared)
 
     def test_upload_resumes(self):
         shared = self.read("ui/shorts.js")
@@ -233,6 +235,24 @@ class ShortsFileTest(unittest.TestCase):
         fn = self.read("supabase/functions/tts/index.ts")
         self.assertIn("parseVoice(voice)", fn)
         self.assertIn("X-TTS-Voice", fn)
+
+    def test_cover_photo_and_thumbnail(self):
+        shared = self.read("ui/shorts.js")
+        self.assertIn("if (t < COVER) return cover(c, r, I, media);", shared)  # 첫 화면은 다 보이는 표지
+        self.assertIn("youtube/v3/thumbnails/set", shared)  # 업로드 뒤 표지를 썸네일로
+        self.assertIn("cover: coverBlob", shared)
+
+
+@unittest.skipUnless(shutil.which("node"), "node 가 없어서 건너뜀")
+class ShortsJsTest(unittest.TestCase):
+    """ui/shorts.js 를 node 에서 가짜 화면(캔버스·이미지)으로 실제로 돌려 봅니다. 네트워크는 쓰지 않아요."""
+
+    def test_js(self):
+        r = subprocess.run(["node", str(ROOT / "tests" / "shorts_js_test.js"), str(ROOT / "ui" / "shorts.js")],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ALL OK", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
