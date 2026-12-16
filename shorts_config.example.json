@@ -1,0 +1,8 @@
+{
+  "_설명": "이 파일을 shorts_config.json 으로 복사한 뒤 키를 넣으세요. shorts_config.json 은 GitHub에 올라가지 않습니다. 자세한 내용은 README의 '쇼츠 음성·사진 키'를 보세요.",
+  "elevenlabs_api_key": "",
+  "elevenlabs_voice_id": "",
+  "elevenlabs_model": "eleven_multilingual_v2",
+  "elevenlabs_speed": 1.05,
+  "pexels_api_key": ""
+}

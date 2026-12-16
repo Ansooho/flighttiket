@@ -260,6 +260,7 @@ pre.logbox {
 dialog#vd { border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-width: 340px; background: var(--panel); color: var(--ink); }
 dialog#vd::backdrop { background: #0008; }
 #vc, #vv { display: block; width: 270px; max-width: 100%; margin: 8px auto; border-radius: 8px; background: #000; }
+#vc[hidden], #vv[hidden] { display: none; }
 #vs { min-height: 2.8em; font-size: 13px; color: var(--muted); }
 .f-open:hover { border-color: var(--sign); color: var(--sign); }
 

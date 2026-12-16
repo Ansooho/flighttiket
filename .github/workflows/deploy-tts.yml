@@ -1,4 +1,4 @@
-name: Deploy Supabase tts function
+name: Deploy Supabase functions (tts, photos)
 
 on:
   push:
@@ -22,3 +22,4 @@ jobs:
             echo "::error::저장소 Secrets에 SUPABASE_ACCESS_TOKEN 을 넣어 주세요."; exit 1
           fi
           supabase functions deploy tts --remote=ozulxvkzgczfkibqvznr --use-api --yes
+          supabase functions deploy photos --remote=ozulxvkzgczfkibqvznr --use-api --yes

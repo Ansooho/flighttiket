@@ -1,0 +1,398 @@
+// ===== 쇼츠 영상 만들기 (Canvas 녹화 + 나레이션 + 여행지 사진) =====
+// PC 검색 화면(ui/index.html)과 폰 대시보드(index.html)가 이 파일 하나를 같이 씁니다.
+// 페이지에 id가 vd, vc, vv, vs, vdl, vclose 인 영상 창(dialog)이 먼저 있어야 해요.
+//
+// SHORTS.make(row, hooks)
+//   hooks.history(row)  -> 같은 노선·날짜의 이전 가격 [{price, scanned_at}]  (없어도 됨)
+//   hooks.tts(text)     -> SHORTS.readTts(fetch 응답) 의 결과 {audio, align, note}  (ArrayBuffer 도 받음)
+//   hooks.photos(query) -> [{url, by, link}]  Pexels 사진 목록 (없거나 실패하면 그림 배경)
+//   hooks.before        -> 녹화 전에 기다릴 Promise (유튜브 로그인)
+//   hooks.done(blob)    -> 완성된 영상
+window.SHORTS = (() => {
+  const W = 1080, H = 1920, FPS = 30, BASE = 1700;
+  const FONT = '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif';
+  const G1 = "#f8e3a3", G2 = "#c99a3d", NAVY = "#12163a", HL = "#ffe14d";
+  const LEAD = 0.3, TAIL = 0.45; // 장면 시작 뒤 말 시작까지, 말 끝난 뒤 다음 장면까지 (초)
+  const clamp = (x) => Math.min(1, Math.max(0, x)), ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
+  const back = (x) => { x = clamp(x); return 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2); };
+  const AIR = { MM: "피치항공", LJ: "진에어", ZE: "이스타항공", "7C": "제주항공", BX: "에어부산", TW: "티웨이항공", RS: "에어서울", OZ: "아시아나항공", KE: "대한항공", RF: "에어로케이", JL: "일본항공", NH: "ANA", GK: "젯스타재팬", BC: "스카이마크" };
+  const LM = { KIX: "castle+tower", NGO: "castle", OKA: "castle", FUK: "tower", NRT: "tower" };
+  // Pexels 검색어 (도착 공항별로 두 가지를 섞어서 장면마다 다른 분위기)
+  const PHOTO_Q = {
+    KIX: ["Osaka Dotonbori", "Osaka castle"], FUK: ["Fukuoka", "Fukuoka city night"], NRT: ["Tokyo street", "Tokyo night"], HND: ["Tokyo street", "Tokyo night"],
+    CTS: ["Sapporo", "Hokkaido"], OKA: ["Okinawa beach", "Okinawa"], NGO: ["Nagoya castle", "Nagoya"], OIT: ["Beppu onsen", "Oita Japan"],
+    KMJ: ["Kumamoto castle", "Kumamoto"],
+  };
+  const STARS = Array.from({ length: 90 }, (_, i) => ({ x: (i * 197) % W, y: (i * 89) % 1250, r: 1 + (i % 3) * 0.7, p: i * 1.7 }));
+
+  // ---------- 그리기 도구 ----------
+  function T(c, t, x, y, size, fill, o = {}) {
+    c.save(); c.globalAlpha *= o.a ?? 1; c.font = `${o.w || 800} ${size}px ${FONT}`;
+    c.fillStyle = fill; c.textAlign = o.al || "center"; c.textBaseline = "middle";
+    if (o.sh) { c.shadowColor = o.sh; c.shadowBlur = o.blur || 30; }
+    c.fillText(t, x, y + (o.dy || 0)); c.restore();
+  }
+  const gold = (c, y, s) => { const g = c.createLinearGradient(0, y - s / 2, 0, y + s / 2); g.addColorStop(0, G1); g.addColorStop(1, G2); return g; };
+  function rr(c, x, y, w, h, r, fill, stroke, sh) {
+    c.save(); c.beginPath(); c.roundRect(x, y, w, h, r);
+    if (fill) { if (sh) { c.shadowColor = "#0009"; c.shadowBlur = 40; c.shadowOffsetY = 12; } c.fillStyle = fill; c.fill(); }
+    if (stroke) { c.shadowColor = "transparent"; c.strokeStyle = stroke; c.lineWidth = 2.5; c.stroke(); }
+    c.restore();
+  }
+  const glass = (c, x, y, w, h, a = 1) => { c.save(); c.globalAlpha *= a; rr(c, x, y, w, h, 40, "rgba(8,10,30,0.58)", "rgba(248,227,163,0.35)"); c.restore(); };
+  function priceLine(c, str, y, size, o) {
+    c.save(); c.globalAlpha *= o.a; c.font = `900 ${size}px ${FONT}`;
+    const w1 = c.measureText(str).width; c.font = `900 ${size * 0.48}px ${FONT}`; const w2 = c.measureText("원").width;
+    const x = W / 2 - (w1 + w2 + 10) / 2; c.textBaseline = "middle"; c.textAlign = "left"; c.fillStyle = gold(c, y, size);
+    c.font = `900 ${size}px ${FONT}`; c.shadowColor = "#f6c76a88"; c.shadowBlur = 40; c.fillText(str, x, y + o.dy);
+    c.font = `900 ${size * 0.48}px ${FONT}`; c.fillText("원", x + w1 + 10, y + size * 0.14 + o.dy); c.restore();
+  }
+  const notePill = (c, txt, y, a) => {
+    c.save(); c.globalAlpha *= a; c.font = `600 32px ${FONT}`; const w = c.measureText(txt).width + 70; c.restore();
+    c.save(); c.globalAlpha *= a; rr(c, W / 2 - w / 2, y - 36, w, 72, 36, "#0a0e2acc"); c.restore();
+    T(c, txt, W / 2, y, 32, "#e6d6ad", { w: 600, a });
+  };
+  // 비스듬히 툭 튀어나오는 스티커 (p: 0→1)
+  function sticker(c, txt, x, y, rot, bg, fg, p) {
+    if (p <= 0) return;
+    c.save(); c.translate(x, y); c.rotate(rot); const k = back(p); c.scale(k, k); c.globalAlpha *= clamp(p * 4);
+    c.font = `900 50px ${FONT}`; const w = c.measureText(txt).width + 64;
+    rr(c, -w / 2, -46, w, 92, 22, bg, null, true); T(c, txt, 0, 3, 50, fg, { w: 900 }); c.restore();
+  }
+  // 왼쪽(-1) 또는 오른쪽(+1)에서 미끄러져 들어오는 탑승권 카드
+  function ticket(c, y, label, sub, value, from, p) {
+    const k = ease(p); if (k <= 0) return;
+    c.save(); c.globalAlpha *= clamp(p * 3); c.translate(from * (1 - k) * 700, 0);
+    const g = c.createLinearGradient(0, y, 0, y + 210); g.addColorStop(0, "#fffaf0"); g.addColorStop(1, "#efe0bd");
+    rr(c, 100, y, 880, 210, 36, g, null, true);
+    c.save(); c.setLineDash([10, 12]); c.strokeStyle = "#c9a96188"; c.lineWidth = 3; c.beginPath(); c.moveTo(400, y + 24); c.lineTo(400, y + 186); c.stroke(); c.restore();
+    T(c, label, 250, y + 80, 46, "#8a6a2c", { w: 800 }); T(c, sub, 250, y + 142, 32, "#a8894a", { w: 600 });
+    T(c, value, 690, y + 105, 92, NAVY, { w: 900 }); c.restore();
+  }
+  function check(c, x, y, p) { // 초록 동그라미 체크
+    if (p <= 0) return; const k = back(p);
+    c.save(); c.translate(x, y); c.scale(k, k); c.fillStyle = "#22c55e"; c.beginPath(); c.arc(0, 0, 34, 0, 7); c.fill();
+    c.strokeStyle = "#fff"; c.lineWidth = 9; c.lineCap = "round"; c.lineJoin = "round";
+    c.beginPath(); c.moveTo(-15, 1); c.lineTo(-4, 13); c.lineTo(17, -11); c.stroke(); c.restore();
+  }
+  function plane(c, x, y, ang, s = 1.05) {
+    c.save(); c.translate(x, y); c.rotate(ang); c.fillStyle = G1; c.shadowColor = "#f6c76a"; c.shadowBlur = 24; c.scale(s, s);
+    c.beginPath(); [[30, 0], [8, -6], [-6, -36], [-16, -36], [-10, -6], [-26, -4], [-30, -14], [-36, -14], [-32, 0], [-36, 14], [-30, 14], [-26, 4], [-10, 6], [-16, 36], [-6, 36], [8, 6]].forEach(([px, py], i) => i ? c.lineTo(px, py) : c.moveTo(px, py)); c.fill(); c.restore();
+  }
+  function route(c, r, p, y0) {
+    const x0 = 150, x1 = 930, cx = 540, cy = y0 - 190;
+    c.save(); c.setLineDash([2, 13]); c.strokeStyle = "#f8e3a3cc"; c.lineWidth = 4; c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(cx, cy, x1, y0); c.stroke(); c.restore();
+    [[x0, r.dep], [x1, r.arr]].forEach(([x, code]) => { c.fillStyle = G1; c.beginPath(); c.arc(x, y0, 10, 0, 7); c.fill(); T(c, code, x, y0 + 50, 34, "#fff", { w: 800, sh: "#000" }); });
+    const u = 1 - p, px = u * u * x0 + 2 * u * p * cx + p * p * x1, py = u * u * y0 + 2 * u * p * cy + p * p * y0;
+    plane(c, px, py, Math.atan2(2 * u * (cy - y0) + 2 * p * (y0 - cy), 2 * u * (cx - x0) + 2 * p * (x1 - cx)));
+  }
+
+  // ---------- 배경 ----------
+  function skyline(c, lm) {
+    c.fillStyle = "#0b0d28";
+    [[0, 90, 230], [90, 70, 140], [170, 110, 290], [260, 60, 170], [820, 70, 150], [900, 90, 250], [990, 90, 170]].forEach(([x, w, h]) => c.fillRect(x, BASE - h, w, h));
+    if (lm.includes("castle")) {
+      const cx = 540; c.save(); c.translate(cx, BASE); c.scale(0.58, 0.58); c.translate(-cx, -BASE); c.fillRect(cx - 200, BASE - 70, 400, 70); let y = BASE - 70;
+      [[300, 80], [230, 70], [170, 62], [110, 56]].forEach(([w, h]) => {
+        c.fillRect(cx - w / 2, y - h, w, h);
+        c.beginPath(); c.moveTo(cx - w / 2 - 50, y - h + 4); c.lineTo(cx - w / 2 + 14, y - h - 26); c.lineTo(cx + w / 2 - 14, y - h - 26); c.lineTo(cx + w / 2 + 50, y - h + 4); c.fill();
+        c.save(); c.fillStyle = "#f6c76a"; for (let k = -2; k <= 2; k++) c.fillRect(cx + k * (w / 6) - 4, y - h + 22, 8, 14); c.restore();
+        y -= h + 26;
+      });
+      c.save(); c.fillStyle = "#e9b84e"; c.fillRect(cx - 5, y - 40, 10, 44); c.restore(); c.restore();
+    }
+    if (lm.includes("tower")) {
+      const cx = lm === "tower" ? 540 : 800, top = BASE - 520; c.save(); c.translate(cx, BASE); c.scale(0.58, 0.58); c.translate(-cx, -BASE);
+      c.beginPath(); c.moveTo(cx - 48, BASE); c.lineTo(cx - 8, top + 110); c.lineTo(cx + 8, top + 110); c.lineTo(cx + 48, BASE); c.fill();
+      c.beginPath(); c.ellipse(cx, top + 100, 60, 18, 0, 0, 7); c.fill(); c.fillRect(cx - 40, top + 40, 80, 60); c.fillRect(cx - 3, top - 40, 6, 90);
+      c.save(); c.fillStyle = "#f6c76a"; c.fillRect(cx - 30, top + 60, 60, 8); c.restore(); c.restore();
+    } else if (!lm.includes("castle")) {
+      [[380, 90, 300], [470, 80, 380], [560, 100, 330], [660, 70, 270]].forEach(([x, w, h]) => c.fillRect(x, BASE - h, w, h));
+    }
+    c.save(); c.fillStyle = "#f6c76a66";
+    for (let i = 0; i < 46; i++) { const x = (i * 97) % W, h = ((i * 53) % 190) + 24; if (x > 330 && x < 760 && lm.includes("castle")) continue; c.fillRect(x, BASE - h, 6, 9); } c.restore();
+    const wg = c.createLinearGradient(0, BASE, 0, H); wg.addColorStop(0, "#1a1740"); wg.addColorStop(1, "#080a22"); c.fillStyle = wg; c.fillRect(0, BASE, W, H - BASE);
+  }
+  function drawnBg(c, r, t) { // 사진이 없을 때 쓰는 그림 배경
+    const g = c.createLinearGradient(0, 0, 0, BASE); g.addColorStop(0, "#050818"); g.addColorStop(0.5, "#161b4d"); g.addColorStop(0.8, "#4a3070"); g.addColorStop(1, "#c8685a");
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    STARS.forEach((s) => { c.fillStyle = `rgba(255,240,200,${0.35 + 0.35 * Math.sin(t * 2 + s.p)})`; c.beginPath(); c.arc(s.x, s.y, s.r, 0, 7); c.fill(); });
+    skyline(c, LM[r.arr] || "city");
+  }
+  // 사진을 화면에 꽉 채우고 천천히 확대/이동 (켄 번스). punch: 장면 시작 때 살짝 더 확대됐다 풀림
+  function photoBg(c, img, p, dir, punch) {
+    const z = (1.05 + 0.12 * (dir % 2 ? p : 1 - p)) * (1 + 0.1 * punch);
+    const s = Math.max(W / img.width, H / img.height) * z, w = img.width * s, h = img.height * s;
+    const px = (W - w) / 2 + (dir % 2 ? -1 : 1) * (p - 0.5) * (w - W) * 0.6, py = (H - h) / 2 + (dir % 3 === 1 ? 1 : -1) * (p - 0.5) * (h - H) * 0.4;
+    c.drawImage(img, px, py, w, h);
+    const ov = c.createLinearGradient(0, 0, 0, H);
+    ov.addColorStop(0, "rgba(5,8,24,0.72)"); ov.addColorStop(0.2, "rgba(5,8,24,0.35)"); ov.addColorStop(0.5, "rgba(5,8,24,0.40)");
+    ov.addColorStop(0.72, "rgba(5,8,24,0.70)"); ov.addColorStop(1, "rgba(5,8,24,0.92)");
+    c.fillStyle = ov; c.fillRect(0, 0, W, H);
+  }
+
+  // ---------- 자막 (말하는 단어를 노랗게) ----------
+  // ElevenLabs 정렬 정보가 있으면 글자별 시간으로, 없으면 글자 수 비율로 단어 시간을 정해요.
+  function wordsOf(text, align, dur) {
+    const out = [];
+    if (align && align.characters && align.character_start_times_seconds) {
+      const ch = align.characters, st = align.character_start_times_seconds, en = align.character_end_times_seconds || st;
+      let cur = null;
+      ch.forEach((x, i) => {
+        if (/\s/.test(x)) { cur = null; return; }
+        if (!cur) { cur = { w: "", s: st[i], e: en[i] }; out.push(cur); }
+        cur.w += x; cur.e = en[i];
+      });
+      if (out.length) return out;
+    }
+    const toks = text.split(/\s+/).filter(Boolean), n = toks.reduce((a, w) => a + w.length + 1, 0), span = Math.max(1, dur) * 0.95;
+    let acc = 0;
+    for (const w of toks) { const s = (acc / n) * span; acc += w.length + 1; out.push({ w, s, e: (acc / n) * span }); }
+    return out;
+  }
+  function chunksOf(words) { // 한 화면에 보여 줄 덩어리 (12자 안팎, 문장부호에서 끊기)
+    const out = []; let cur = [], len = 0;
+    for (const w of words) {
+      if (cur.length && len + w.w.length > 12) { out.push(cur); cur = []; len = 0; }
+      cur.push(w); len += w.w.length + 1;
+      if (/[.!?,]$/.test(w.w)) { out.push(cur); cur = []; len = 0; }
+    }
+    if (cur.length) out.push(cur);
+    return out.map((ws, i, all) => ({ ws, s: ws[0].s, e: i + 1 < all.length ? all[i + 1][0].s : ws[ws.length - 1].e + 0.6 }));
+  }
+  function caption(c, chunks, t) { // t: 말 시작 기준 시간
+    const ch = chunks.find((k) => t >= k.s - 0.05 && t < k.e); if (!ch) return;
+    let size = 76; c.save(); c.font = `900 ${size}px ${FONT}`;
+    const sp = c.measureText(" ").width, ws = ch.ws.map((w) => c.measureText(w.w).width);
+    let total = ws.reduce((a, b) => a + b, 0) + sp * (ws.length - 1);
+    const k = Math.min(1, 940 / total); size *= k; total *= k;
+    const pop = 0.88 + 0.12 * back((t - ch.s) / 0.16), y = 1455;
+    c.translate(W / 2, y); c.scale(pop, pop); c.font = `900 ${size}px ${FONT}`; c.textBaseline = "middle"; c.textAlign = "left";
+    c.lineJoin = "round"; c.lineWidth = 16 * k; c.strokeStyle = "rgba(0,0,0,0.85)";
+    let x = -total / 2;
+    ch.ws.forEach((w, i) => {
+      const on = t >= w.s && t < w.e + 0.05;
+      c.strokeText(w.w, x, 0); c.fillStyle = on ? HL : "#fff"; c.fillText(w.w, x, 0);
+      x += ws[i] * k + sp * k;
+    });
+    c.restore();
+  }
+
+  // ---------- 장면 ----------
+  // 각 장면: (c, row, I, A, s, dur)  A(d) = d초부터 아래에서 떠오르는 {a, dy}
+  const SCENES = [
+    (c, r, I, A, s) => { // 1. 훅: 도시 이름 도장 + 가격이 떨어지는 카운트다운 + 스티커
+      T(c, `${r.dn} 출발 ✈`, W / 2, 400, 52, "#ffffffdd", { ...A(0), w: 700, sh: "#000" });
+      const k = back(s / 0.5), a = clamp(s / 0.15);
+      c.save(); c.globalAlpha *= a; c.translate(W / 2, 560); c.scale(1.7 - 0.7 * k, 1.7 - 0.7 * k);
+      T(c, r.an, 0, 0, r.an.length > 4 ? 150 : 190, "#fff", { w: 900, sh: "#000c", blur: 40 }); c.restore();
+      const pa = A(0.45); glass(c, 120, 720, 840, 330, pa.a);
+      T(c, "왕복 총액", W / 2, 790, 48, G1, { ...A(0.45), w: 700 });
+      const q = ease((s - 0.55) / 1.0), shown = Math.round((r.price * (1 + 0.35 * (1 - q))) / 100) * 100;
+      const bump = 1 + 0.09 * Math.max(0, 1 - Math.abs((s - 1.6) / 0.16));
+      priceLine(c, shown.toLocaleString("ko-KR"), 930, 190 * bump, pa);
+      if (I.tag) sticker(c, I.tag.text, 760, 1100, -0.09, I.tag.bg, I.tag.fg, (s - 1.7) / 0.35);
+      notePill(c, `${I.scan} 수집 · 가격 변동 가능`, 1230, A(1.1).a);
+    },
+    (c, r, I, A, s) => { // 2. 일정: 탑승권 두 장이 양옆에서 들어옴
+      T(c, "언제 떠나요?", W / 2, 470, 84, "#fff", { ...A(0), w: 900, sh: "#000c" });
+      ticket(c, 590, "가는 날", `${r.dep} → ${r.arr}`, I.od, -1, (s - 0.2) / 0.5);
+      ticket(c, 840, "오는 날", `${r.arr} → ${r.dep}`, I.rd, 1, (s - 0.5) / 0.5);
+      const p = (s - 0.9) / 0.4; if (p > 0) {
+        c.save(); c.translate(W / 2, 1170); const k = back(p); c.scale(k, k); c.globalAlpha *= clamp(p * 3);
+        rr(c, -210, -62, 420, 124, 62, gold(c, 0, 124), null, true); T(c, `${r.nights}박 ${r.nights + 1}일`, 0, 2, 66, NAVY, { w: 900 }); c.restore();
+      }
+      if (I.weekend) sticker(c, "주말 여행 가능", 790, 1290, 0.07, "#ff4d6d", "#fff", (s - 1.4) / 0.35);
+    },
+    (c, r, I, A, s) => { // 3. 체크리스트: 하나씩 체크
+      T(c, "예약 전 체크!", W / 2, 470, 84, "#fff", { ...A(0), w: 900, sh: "#000c" });
+      const k = A(0.15); c.save(); c.globalAlpha *= k.a;
+      const g = c.createLinearGradient(0, 600, 0, 1240); g.addColorStop(0, "#fffaf0f2"); g.addColorStop(1, "#efe0bdf2");
+      rr(c, 110, 590 + k.dy, 860, 630, 40, g, null, true); c.restore();
+      const rows = [["직항 왕복", I.air || "항공사는 링크에서 확인"], ["성인 1명 · 일반석", "수하물 규정은 항공사별 확인"], [`총 ${I.price}원`, "성인 1명 왕복 총액 기준"]];
+      rows.forEach(([main, sub], i) => {
+        const y = 700 + i * 200, p = (s - 0.4 - i * 0.45) / 0.35, a = clamp(p * 2);
+        check(c, 210, y + 8, p);
+        T(c, main, 280, y - 12, main.length > 12 ? 52 : 60, NAVY, { al: "left", w: 900, a });
+        T(c, sub, 280, y + 52, 34, "#8a6a2c", { al: "left", w: 600, a });
+        if (i) { c.save(); c.globalAlpha *= k.a; c.fillStyle = "#c9a96144"; c.fillRect(170, y - 95, 740, 2); c.restore(); }
+      });
+    },
+    (c, r, I, A, s, dur) => { // 4. 마무리: 경로를 나는 비행기 + 버튼
+      T(c, `${r.dn} ↔ ${r.an}`, W / 2, 430, 76, "#fff", { ...A(0), w: 900, sh: "#000c" });
+      T(c, `${r.nights}박 ${r.nights + 1}일 · ${I.od} 출발`, W / 2, 520, 44, G1, { ...A(0.1), w: 700, sh: "#000" });
+      const pa = A(0.2); glass(c, 140, 600, 800, 220, pa.a); priceLine(c, I.price, 712, 160, pa);
+      route(c, r, ease(s / Math.max(1.5, dur - 0.4)), 1030);
+      const b = A(0.6), pulse = 1 + 0.035 * Math.sin(s * 6);
+      c.save(); c.globalAlpha *= b.a; c.translate(W / 2, 1200 + b.dy); c.scale(pulse, pulse);
+      c.shadowColor = "#f6c76a"; c.shadowBlur = 30; rr(c, -330, -62, 660, 124, 62, gold(c, 0, 124)); c.restore();
+      T(c, "네이버 항공권에서 확인 ›", W / 2, 1200, 48, NAVY, { ...b, w: 900 });
+      notePill(c, `${I.scan} 수집 · 가격은 수시로 바뀌어요`, 1320, A(0.9).a);
+    },
+  ];
+
+  function draw(c, r, I, t, durs, media) {
+    const TOT = durs.reduce((a, b) => a + b, 0);
+    let i = 0, st = 0; while (i < durs.length - 1 && t >= st + durs[i]) { st += durs[i]; i++; }
+    const s = t - st, last = i === durs.length - 1;
+    const photos = (media && media.photos) || [];
+    if (photos.length) photoBg(c, photos[i % photos.length].img, clamp(s / durs[i]), i, i ? 1 - ease(s / 0.5) : 0);
+    else drawnBg(c, r, t);
+    // 위쪽 고정 표시
+    c.fillStyle = gold(c, 0, 8); c.fillRect(0, 0, (W * t) / TOT, 10);
+    rr(c, 340, 118, 400, 76, 38, "#0a0e2acc", "#f8e3a3aa"); T(c, "✈ 일본 항공권 특가", W / 2, 156, 36, G1, { w: 700 });
+    // 장면 내용 (끝날 때 살짝 흐려짐)
+    c.save(); c.globalAlpha = last ? 1 : clamp((durs[i] - s) / 0.25);
+    SCENES[i](c, r, I, (d) => { const p = ease((s - d) / 0.5); return { a: p, dy: (1 - p) * 60 }; }, s, durs[i]); c.restore();
+    // 자막
+    const cap = media && media.caps && media.caps[i]; if (cap) caption(c, cap, s - LEAD);
+    // 장면 바뀔 때 번쩍
+    if (i && s < 0.22) { c.fillStyle = `rgba(255,255,255,${0.45 * (1 - s / 0.22)})`; c.fillRect(0, 0, W, H); }
+    if (media && media.credit) T(c, media.credit, W / 2, 1880, 24, "#ffffff88", { w: 500 });
+  }
+
+  // ---------- 글/숫자 ----------
+  const fmtScan = (iso) => { const m = /(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso || ""); return m ? `${+m[2]}. ${+m[3]}. ${m[4]}:${m[5]}` : "최근"; };
+  const won = (n) => n.toLocaleString("ko-KR");
+  // 198000 -> "19만 8천 원", 198500 -> "19만 8천5백 원" (읽기 좋게)
+  function pSpeech(n) {
+    const m = Math.floor(n / 10000), r = n % 10000, th = Math.floor(r / 1000), hu = Math.floor((r % 1000) / 100), rest = r % 100;
+    const low = (th ? th + "천" : "") + (hu ? hu + "백" : "") + (rest ? rest : "");
+    return [m ? m + "만" : "", low].filter(Boolean).join(" ") + " 원";
+  }
+  const dSpeech = (d, w) => { const [, m, dd] = d.split("-"); return `${+m}월 ${+dd}일 ${w}요일`; };
+  const md = (d) => d.slice(5).replace("-", ".");
+  function deltaFrom(rows, r) {
+    const prev = (rows || []).find((x) => x.scanned_at < r.scanned_at && x.price !== r.price);
+    if (!prev) return null; const d = r.price - prev.price;
+    return { abs: Math.abs(d), up: d > 0 };
+  }
+  function airline(r) {
+    const n = [r.out_flight, r.in_flight].map((f) => AIR[((f || "").match(/^[A-Z0-9]{2}/) || [])[0]]).filter(Boolean);
+    return [...new Set(n)].join(" · ");
+  }
+  const isWeekend = (r) => ["금", "토", "일"].includes(r.dwk) || ["토", "일"].includes(r.rwk);
+  function info(r, delta) {
+    const drop = delta && !delta.up ? delta : null;
+    const tag = drop ? { text: `▼ ${won(drop.abs)}원 내림`, bg: "#22c55e", fg: "#06240f" } : r.ok ? { text: "기준가 이하 특가", bg: "#ff4d5e", fg: "#fff" } : null;
+    return { scan: fmtScan(r.scanned_at), price: won(r.price), od: `${md(r.dep_date)}(${r.dwk})`, rd: `${md(r.ret_date)}(${r.rwk})`, drop, tag, air: airline(r), weekend: isWeekend(r) };
+  }
+  function script(r, I) {
+    const pr = pSpeech(r.price), n = r.nights;
+    return [
+      `${r.an} 왕복이 ${pr}? ` + (I.drop ? `지난번보다 ${pSpeech(I.drop.abs)} 더 내렸어요!` : r.ok ? "기준가 아래로 떨어진 특가예요!" : "지금 이 가격이에요!"),
+      `${dSpeech(r.dep_date, r.dwk)}에 떠나서 ${dSpeech(r.ret_date, r.rwk)}에 돌아오는 ${n}박 ${n + 1}일.` + (I.weekend ? " 주말 끼고 다녀오기 딱 좋아요." : ""),
+      `${I.air ? I.air + " " : ""}직항이고요, 성인 한 명 일반석 왕복 총액 기준이에요.`,
+      "특가는 금방 사라져요. 지금 바로 네이버 항공권에서 확인해 보세요!",
+    ];
+  }
+
+  // ---------- 미디어 준비 ----------
+  // 서버 응답 -> {audio: ArrayBuffer, align, note}. JSON(ElevenLabs)이면 정렬 정보도 같이 와요.
+  async function readTts(res) {
+    if (!res.ok) { let m = ""; try { m = (await res.json()).error; } catch {} throw new Error(m || "나레이션 서버 오류 " + res.status); }
+    let note = ""; try { note = decodeURIComponent(res.headers.get("X-TTS-Note") || ""); } catch {}
+    if ((res.headers.get("Content-Type") || "").includes("json")) {
+      const j = await res.json(), bin = atob(j.audio_base64 || ""), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return { audio: u8.buffer, align: j.alignment || null, engine: j.engine || "", note };
+    }
+    return { audio: await res.arrayBuffer(), align: null, engine: "", note };
+  }
+  const loadImg = (url) => new Promise((ok, no) => {
+    const im = new Image(); im.crossOrigin = "anonymous"; im.decoding = "async";
+    const t = setTimeout(() => no(new Error("사진 시간 초과")), 12000);
+    im.onload = () => { clearTimeout(t); ok(im); }; im.onerror = () => { clearTimeout(t); no(new Error("사진을 못 받았어요")); };
+    im.src = url;
+  });
+  const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  async function getPhotos(r, hook, want) {
+    if (!hook) return { photos: [], err: "" };
+    const qs = PHOTO_Q[r.arr] || [r.an_en || "Japan travel", "Japan street"];
+    const lists = await Promise.allSettled(qs.map((q) => hook(q)));
+    const err = lists.find((x) => x.status === "rejected");
+    // 검색어별로 번갈아 고르기 (같은 분위기 사진이 연달아 나오지 않게)
+    const pools = lists.map((x) => (x.status === "fulfilled" ? shuffle([...(x.value || [])]) : []));
+    const picked = [], seen = new Set();
+    for (let k = 0; picked.length < want + 3 && pools.some((p) => p.length); k++) {
+      const p = pools[k % pools.length].shift(); if (p && !seen.has(p.url)) { seen.add(p.url); picked.push(p); }
+    }
+    const imgs = await Promise.allSettled(picked.map((p) => loadImg(p.url).then((img) => ({ ...p, img }))));
+    const photos = imgs.filter((x) => x.status === "fulfilled").map((x) => x.value).slice(0, want);
+    return { photos, err: photos.length ? "" : (err && err.reason && err.reason.message) || (picked.length ? "사진을 불러오지 못했어요" : "") };
+  }
+
+  let vUrl = null;
+  async function make(row, hooks) {
+    const g = (id) => document.getElementById(id), dlg = g("vd"), cv = g("vc"), st = g("vs"), vid = g("vv"), dl = g("vdl");
+    if (vUrl) { URL.revokeObjectURL(vUrl); vUrl = null; }
+    vid.hidden = true; dl.hidden = true; cv.hidden = false; vid.removeAttribute("src"); dlg.showModal();
+    if (typeof MediaRecorder === "undefined" || !cv.captureStream) { st.textContent = "이 브라우저는 영상 녹화를 지원하지 않아요. Chrome/Edge를 사용하세요."; return; }
+    let actx;
+    try {
+      if (hooks.before) { st.textContent = "유튜브 로그인 확인 중..."; await hooks.before; }
+      st.textContent = "가격 이력 조회 · 여행지 사진 받는 중...";
+      const photoP = getPhotos(row, hooks.photos, SCENES.length).catch((e) => ({ photos: [], err: e.message }));
+      let delta = null; try { delta = deltaFrom(hooks.history ? await hooks.history(row) : [], row); } catch {}
+      const I = info(row, delta), texts = script(row, I);
+      st.textContent = "나레이션 만드는 중...";
+      const AC = window.AudioContext || window.webkitAudioContext; actx = new AC(); await actx.resume();
+      const clips = [], aligns = [], notes = new Set(); let ttsErr = "", engine = "";
+      for (const t of texts) {
+        try {
+          let v = await hooks.tts(t); if (v instanceof ArrayBuffer) v = { audio: v };
+          clips.push(v && v.audio ? await actx.decodeAudioData(v.audio) : null); aligns.push(v && v.align);
+          if (v && v.note) notes.add(v.note); if (v && v.engine) engine = v.engine;
+        } catch (e) { clips.push(null); aligns.push(null); ttsErr = ttsErr || e.message; }
+      }
+      const narr = clips.some(Boolean), MIN = [3.4, 3.6, 3.8, 3.4];
+      const durs = texts.map((_, i) => Math.max(MIN[i], clips[i] ? LEAD + clips[i].duration + TAIL : MIN[i]));
+      const TOT = durs.reduce((a, b) => a + b, 0);
+      const caps = texts.map((t, i) => chunksOf(wordsOf(t, aligns[i], clips[i] ? clips[i].duration : durs[i] - LEAD - TAIL)));
+      st.textContent = "여행지 사진 받는 중...";
+      const ph = await photoP;
+      const by = [...new Set(ph.photos.map((p) => p.by).filter(Boolean))];
+      const media = { photos: ph.photos, caps, credit: by.length ? `Photos: ${by.join(", ")} / Pexels` : "" };
+      row.credits = media.credit; // 유튜브 설명란에 같이 적어요
+
+      cv.width = W; cv.height = H; const c = cv.getContext("2d"); draw(c, row, I, 0, durs, media);
+      const dest = actx.createMediaStreamDestination(), base = actx.currentTime + 0.2; let acc = 0;
+      clips.forEach((b, i) => { if (b) { const s = actx.createBufferSource(); s.buffer = b; s.connect(dest); s.start(base + acc + LEAD); } acc += durs[i]; });
+      bgm(actx, dest, base, TOT);
+      const stream = new MediaStream([...cv.captureStream(FPS).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+      const mt = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
+      const rec = new MediaRecorder(stream, { mimeType: mt, videoBitsPerSecond: 8e6, audioBitsPerSecond: 128000 });
+      const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      await new Promise((done) => {
+        rec.onstop = done; rec.start(); const t0 = performance.now() + 200;
+        (function loop() {
+          const t = (performance.now() - t0) / 1000; draw(c, row, I, Math.max(0, Math.min(t, TOT - 0.001)), durs, media);
+          st.textContent = `영상 녹화 중... ${Math.max(0, Math.min(TOT, t)).toFixed(0)}/${TOT.toFixed(0)}초 (창을 닫거나 탭을 전환하지 마세요)`;
+          if (t < TOT + 0.3) requestAnimationFrame(loop); else rec.stop();
+        })();
+      });
+      const ext = mt.startsWith("video/mp4") ? "mp4" : "webm";
+      const blob = new Blob(chunks, { type: mt.split(";")[0] }); vUrl = URL.createObjectURL(blob);
+      vid.src = vUrl; vid.hidden = false; cv.hidden = true; dl.href = vUrl; dl.hidden = false;
+      dl.download = `shorts_${row.dep}-${row.arr}_${row.dep_date.replaceAll("-", "")}.${ext}`;
+      const extra = [];
+      if (!narr) extra.push("음성 없이 만들었어요: " + (ttsErr || "나레이션을 받지 못했어요"));
+      else extra.push(engine === "elevenlabs" ? "ElevenLabs 음성" : "기본 음성");
+      notes.forEach((n) => extra.push(n));
+      if (!ph.photos.length) extra.push("사진 없이 그림 배경" + (ph.err ? ": " + ph.err : ""));
+      st.textContent = `완성! (${ext.toUpperCase()}, ${TOT.toFixed(0)}초) · ` + extra.join(" · ");
+      if (hooks.done) hooks.done(blob);
+    } catch (e) { st.textContent = "영상 생성 실패: " + e.message; }
+    finally { try { actx && actx.close(); } catch {} }
+  }
+  function bgm(a, dest, t0, total) {
+    const g = a.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.045, t0 + 1.5);
+    g.gain.setValueAtTime(0.045, t0 + total - 1.5); g.gain.linearRampToValueAtTime(0, t0 + total); g.connect(dest);
+    [220, 261.63, 329.63, 392, 130.81].forEach((f) => { const o = a.createOscillator(), og = a.createGain(); o.type = "sine"; o.frequency.value = f; og.gain.value = 0.22; o.connect(og); og.connect(g); o.start(t0); o.stop(t0 + total + 0.1); });
+  }
+
+  document.getElementById("vclose").addEventListener("click", () => document.getElementById("vd").close());
+  document.getElementById("vd").addEventListener("close", () => document.getElementById("vv").pause());
+  // _draw/_info/_script/_caps 는 미리보기·점검용
+  return { make, readTts, _draw: draw, _info: info, _script: script, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _getPhotos: getPhotos };
+})();

@@ -255,6 +255,113 @@ def config() -> dict:
 _TTS_CACHE = {}
 _TTS_ERR = ""
 
+# 쇼츠용 API 키 (ElevenLabs 나레이션, Pexels 여행지 사진). shorts_config.example.json 을 복사해 만드세요.
+SHORTS_CONFIG = BASE / "shorts_config.json"
+ELEVEN_VOICE = "cgSgspJ2msm6clMCkdW9"   # 기본 목소리 (ElevenLabs 기본 제공 'Jessica'). shorts_config.json 에서 바꿀 수 있어요.
+ELEVEN_MODEL = "eleven_multilingual_v2"
+TTS_CACHE_DIR = BASE / "data" / "tts_cache"  # 같은 문장은 다시 만들지 않아요 (ElevenLabs 글자 수 절약)
+
+
+def shorts_config() -> dict:
+    try:
+        cfg = json.loads(SHORTS_CONFIG.read_text(encoding="utf-8-sig"))
+        return cfg if isinstance(cfg, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        print(f"[쇼츠 설정] shorts_config.json 을 읽지 못했어요: {e}")
+        return {}
+
+
+def _http_error(e, name: str) -> RuntimeError:
+    """HTTPError 를 사람이 읽을 수 있는 한 줄로 (키 값은 넣지 않음)."""
+    msg = ""
+    try:
+        j = json.loads(e.read()[:2000].decode("utf-8", "replace"))
+        d = j.get("detail", j.get("error", j)) if isinstance(j, dict) else j
+        msg = d.get("message") or d.get("status") or json.dumps(d, ensure_ascii=False) if isinstance(d, dict) else str(d)
+    except Exception:
+        pass
+    hint = {401: "API 키를 확인하세요", 402: "요금제 한도를 넘었어요", 429: "요청이 너무 많아요(잠시 뒤 다시)"}.get(e.code, "")
+    return RuntimeError(f"{name} {e.code} " + " · ".join(x for x in (hint, msg[:160]) if x))
+
+
+def tts_eleven(text: str):
+    """ElevenLabs 나레이션 + 글자별 시간(자막용). 키가 없으면 None.
+    돌려주는 값: {"engine": "elevenlabs", "audio_base64": mp3, "alignment": {characters, character_start_times_seconds, ...}}"""
+    import hashlib
+    import urllib.error
+
+    cfg = shorts_config()
+    key = str(cfg.get("elevenlabs_api_key") or "").strip()
+    if not key:
+        return None
+    voice = str(cfg.get("elevenlabs_voice_id") or ELEVEN_VOICE).strip()
+    model = str(cfg.get("elevenlabs_model") or ELEVEN_MODEL).strip()
+    speed = float(cfg.get("elevenlabs_speed") or 1.05)
+    cache = TTS_CACHE_DIR / (hashlib.sha1(f"{voice}|{model}|{speed}|{text}".encode("utf-8")).hexdigest() + ".json")
+    try:
+        return json.loads(cache.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    body = {
+        "text": text, "model_id": model,
+        # 조금 더 생동감 있게: 안정성 낮추고 스타일 올림
+        "voice_settings": {"stability": 0.38, "similarity_boost": 0.8, "style": 0.35, "use_speaker_boost": True, "speed": speed},
+    }
+    req = urllib.request.Request(
+        f"https://api.elevenlabs.io/v1/text-to-speech/{urllib.parse.quote(voice, safe='')}/with-timestamps?output_format=mp3_44100_128",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"xi-api-key": key, "Content-Type": "application/json", "Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            j = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise _http_error(e, "ElevenLabs") from None
+    if not j.get("audio_base64"):
+        raise RuntimeError("ElevenLabs 응답에 음성이 없어요")
+    out = {"engine": "elevenlabs", "audio_base64": j["audio_base64"], "alignment": j.get("alignment")}
+    try:
+        TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(out), encoding="utf-8")
+    except OSError:
+        pass
+    return out
+
+
+_PHOTO_CACHE = {}
+
+
+def pexels_photos(q: str) -> list:
+    """Pexels 세로 사진 검색. [{url(1080x1920로 자른 주소), by(작가), link(사진 페이지)}]"""
+    import urllib.error
+
+    q = " ".join(re.sub(r"[^\w\s-]", " ", q or "").split())[:60]
+    if not q:
+        raise ValueError("검색어가 비어 있어요")
+    key = str(shorts_config().get("pexels_api_key") or "").strip()
+    if not key:
+        raise LookupError("Pexels 키가 없어요 (shorts_config.json 의 pexels_api_key)")
+    hit = _PHOTO_CACHE.get(q)
+    if hit and hit[0] > time.time() - 6 * 3600:
+        return hit[1]
+    req = urllib.request.Request(
+        "https://api.pexels.com/v1/search?" + urllib.parse.urlencode({"query": q, "orientation": "portrait", "per_page": 30}),
+        headers={"Authorization": key, "User-Agent": "flight-shorts/1.0"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            j = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise _http_error(e, "Pexels") from None
+    out = [
+        {"url": p["src"]["original"] + "?auto=compress&cs=tinysrgb&fit=crop&w=1080&h=1920", "by": p.get("photographer", ""), "link": p.get("url", "")}
+        for p in j.get("photos", []) if p.get("src", {}).get("original")
+    ]
+    _PHOTO_CACHE[q] = (time.time(), out)
+    return out
+
 
 def _tts_edge(text: str) -> bytes:
     import asyncio
@@ -362,18 +469,20 @@ class Handler(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").lower()
         return host in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
 
-    def _send(self, code, body, ctype="application/json; charset=utf-8"):
+    def _send(self, code, body, ctype="application/json; charset=utf-8", headers=None):
         data = body if isinstance(body, bytes) else body.encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)
 
-    def _json(self, code, obj):
-        self._send(code, json.dumps(obj, ensure_ascii=False))
+    def _json(self, code, obj, headers=None):
+        self._send(code, json.dumps(obj, ensure_ascii=False), headers=headers)
 
     def do_GET(self):
         if not self._host_ok():
@@ -393,17 +502,31 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, RUNNER.status(int(m.group(1)) if m else 0))
         if path == "/api/results":
             return self._json(200, read_results())
+        # index.html(폰 대시보드를 PC에서 열 때)은 다른 주소라서 CORS 를 열어 둡니다.
+        cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "X-TTS-Note"}
         if path == "/api/tts":
-            data = tts_mp3((urllib.parse.parse_qs(query).get("text") or [""])[0][:300])
+            text = (urllib.parse.parse_qs(query).get("text") or [""])[0][:300].strip()
+            note = ""
+            try:
+                j = tts_eleven(text) if text else None
+                if j:
+                    return self._json(200, j, cors)
+            except Exception as e:
+                print("[TTS] ElevenLabs 실패:", e)
+                note = f"ElevenLabs 실패해서 기본 음성 사용 ({str(e)[:150]})"
+            data = tts_mp3(text)
             if not data:
-                return self._json(501, {"error": _TTS_ERR or "나레이션을 만들 수 없어요."})
-            self.send_response(200)
-            self.send_header("Content-Type", "audio/wav" if data[:4] == b"RIFF" else "audio/mpeg")
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Access-Control-Allow-Origin", "*")  # index.html(다른 포트)에서도 쓸 수 있게
-            self.end_headers()
-            self.wfile.write(data)
-            return
+                return self._json(501, {"error": " / ".join(x for x in (note, _TTS_ERR) if x) or "나레이션을 만들 수 없어요."}, cors)
+            ctype = "audio/wav" if data[:4] == b"RIFF" else "audio/mpeg"
+            return self._send(200, data, ctype, {**cors, "X-TTS-Note": urllib.parse.quote(note)} if note else cors)
+        if path == "/api/photos":
+            try:
+                return self._json(200, {"photos": pexels_photos((urllib.parse.parse_qs(query).get("q") or [""])[0])}, cors)
+            except (ValueError, LookupError) as e:
+                return self._json(400 if isinstance(e, ValueError) else 501, {"error": str(e)}, cors)
+            except Exception as e:
+                print("[사진] Pexels 실패:", e)
+                return self._json(502, {"error": str(e)[:200]}, cors)
         if path == "/api/history":
             return self._json(200, {"rows": history(urllib.parse.parse_qs(query))})
         self._json(404, {"error": "not found"})
@@ -450,6 +573,7 @@ STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/shorts.js": ("shorts.js", "text/javascript; charset=utf-8"),
 }
 
 

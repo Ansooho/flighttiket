@@ -1,0 +1,120 @@
+# -*- coding: utf-8 -*-
+"""
+쇼츠용 서버 기능(ElevenLabs 나레이션, Pexels 사진) 테스트. 네트워크 없이 urlopen 을 가짜로 바꿔서 돕니다.
+
+실행 (저장소 폴더에서):
+    python -m unittest discover -s tests -v
+"""
+
+import io
+import json
+import sys
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import flight_ui  # noqa: E402
+
+
+class FakeResp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class ShortsServerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = Path(self.tmp.name)
+        self.cfg = d / "shorts_config.json"
+        self.patches = [
+            mock.patch.object(flight_ui, "SHORTS_CONFIG", self.cfg),
+            mock.patch.object(flight_ui, "TTS_CACHE_DIR", d / "tts_cache"),
+        ]
+        for p in self.patches:
+            p.start()
+        flight_ui._PHOTO_CACHE.clear()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def write_cfg(self, **kw):
+        self.cfg.write_text(json.dumps(kw), encoding="utf-8")
+
+    def test_no_key_means_no_elevenlabs(self):
+        self.assertIsNone(flight_ui.tts_eleven("안녕하세요"))
+
+    def test_elevenlabs_request_and_cache(self):
+        self.write_cfg(elevenlabs_api_key="k-123", elevenlabs_voice_id="voice1")
+        body = {"audio_base64": "QUJD", "alignment": {"characters": ["가"], "character_start_times_seconds": [0.0], "character_end_times_seconds": [0.2]}}
+        seen = []
+
+        def fake(req, timeout=None):
+            seen.append(req)
+            return FakeResp(json.dumps(body).encode())
+
+        with mock.patch("urllib.request.urlopen", fake):
+            a = flight_ui.tts_eleven("가")
+            b = flight_ui.tts_eleven("가")  # 두 번째는 캐시에서
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(a, b)
+        self.assertEqual(a["engine"], "elevenlabs")
+        self.assertEqual(a["audio_base64"], "QUJD")
+        req = seen[0]
+        self.assertIn("/v1/text-to-speech/voice1/with-timestamps", req.full_url)
+        self.assertEqual(req.get_header("Xi-api-key"), "k-123")
+        sent = json.loads(req.data)
+        self.assertEqual(sent["text"], "가")
+        self.assertEqual(sent["model_id"], flight_ui.ELEVEN_MODEL)
+
+    def test_elevenlabs_error_is_readable_and_hides_key(self):
+        self.write_cfg(elevenlabs_api_key="secret-key")
+        err = urllib.error.HTTPError("u", 401, "x", {}, io.BytesIO(b'{"detail":{"status":"invalid_api_key","message":"Invalid API key"}}'))
+        with mock.patch("urllib.request.urlopen", side_effect=err):
+            with self.assertRaises(RuntimeError) as cm:
+                flight_ui.tts_eleven("가")
+        msg = str(cm.exception)
+        self.assertIn("401", msg)
+        self.assertIn("Invalid API key", msg)
+        self.assertNotIn("secret-key", msg)
+
+    def test_pexels_needs_key(self):
+        with self.assertRaises(LookupError):
+            flight_ui.pexels_photos("Osaka")
+        with self.assertRaises(ValueError):
+            flight_ui.pexels_photos("  ")
+
+    def test_pexels_maps_photos(self):
+        self.write_cfg(pexels_api_key="p-1")
+        body = {"photos": [
+            {"src": {"original": "https://images.pexels.com/photos/1/a.jpeg"}, "photographer": "Kim", "url": "https://www.pexels.com/photo/1/"},
+            {"src": {}},  # 주소 없는 건 빼기
+        ]}
+        seen = []
+
+        def fake(req, timeout=None):
+            seen.append(req)
+            return FakeResp(json.dumps(body).encode())
+
+        with mock.patch("urllib.request.urlopen", fake):
+            out = flight_ui.pexels_photos("Osaka <castle>")
+            flight_ui.pexels_photos("Osaka <castle>")  # 캐시
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0].get_header("Authorization"), "p-1")
+        self.assertIn("query=Osaka+castle", seen[0].full_url)
+        self.assertIn("orientation=portrait", seen[0].full_url)
+        self.assertEqual(out, [{"url": "https://images.pexels.com/photos/1/a.jpeg?auto=compress&cs=tinysrgb&fit=crop&w=1080&h=1920",
+                                "by": "Kim", "link": "https://www.pexels.com/photo/1/"}])
+
+
+if __name__ == "__main__":
+    unittest.main()
