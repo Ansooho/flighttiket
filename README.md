@@ -37,7 +37,7 @@
 
 ## 준비물
 
-- **Python 3.9 이상** (윈도우에서 설치할 때 "Add python.exe to PATH"를 켜 주세요. bat 파일은 `python`, 없으면 `py`를 씁니다.)
+- **Python 3.9 이상** (윈도우에서 설치할 때 "Add python.exe to PATH"를 켜 주세요. 실행기와 bat 파일은 검색 모듈과 edge-tts가 실제로 불러와지는 파이썬(예: 3.11)을 골라 씁니다. 3.9.0은 edge-tts가 깨지므로 3.10 이상을 권장합니다.)
 - **Git for Windows** (https://git-scm.com/download/win): 자동 업데이트에 필요합니다. 없어도 실행은 되지만 업데이트 없이 지금 코드로 돕니다.
 - **인터넷 연결**
 
@@ -321,4 +321,4 @@ python -m unittest discover -s tests -v
 - **429/503이 자주 나거나 연결이 끊김:** `--workers`를 줄이고 `--max-calls`를 낮춰 나눠서 실행하세요.
 - **업데이트가 안 됨:** bat 창의 `[업데이트]` 줄을 보세요. 직접 고친 파일이 있으면 `git checkout -- .` 로 되돌린 뒤 다시 실행하면 최신으로 받습니다(고친 내용은 사라집니다).
 - **나레이션이 안 나옴:** edge-tts가 막혔을 수 있습니다. PC에서는 윈도우 내장 한국어 음성으로 자동 대체되며, 설정 > 시간 및 언어 > 음성에서 한국어 음성을 설치해 두면 됩니다. ElevenLabs 키를 넣으면 이쪽을 먼저 씁니다.
-- **edge-tts가 `TypeError: unhashable type: 'list'`로 실패:** Python 3.9.0의 버그입니다. Python 3.9.1 이상(가능하면 3.11 이상)으로 올리세요.
+- **edge-tts가 `TypeError: unhashable type: 'list'`로 실패:** Python 3.9.0의 버그입니다. Python 3.10 이상을 설치하고 그 파이썬에 `py -3.11 -m pip install -r requirements.txt`처럼 패키지를 넣으세요. 실행기가 다음부터 그 파이썬을 골라 씁니다.
