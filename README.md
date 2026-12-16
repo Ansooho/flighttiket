@@ -21,21 +21,23 @@
 | `settings.example.json` | 설정 예시. `settings.json`으로 복사해서 바꾸고 싶은 값만 고칩니다(아래 "설정 바꾸기"). |
 | `tests/` | 네트워크 없이 도는 테스트. 가격 추출과 부분 결과 표시가 제대로 되는지 확인합니다. |
 | `flight_ui.py` | 내 PC에서만 열리는 검색 화면(http://localhost:8765)의 서버. 검색 실행, 결과·가격 이력 전달, 나레이션 음성을 맡고, 화면은 `ui/` 폴더의 파일을 보여 줍니다. |
-| `ui/index.html`, `ui/style.css`, `ui/app.js` | 위 검색 화면의 모양(HTML), 디자인(CSS), 동작(JS). 결과 표, 검색 실행, PC용 나레이션 연결이 여기 있습니다. 고친 뒤 브라우저에서 새로고침만 하면 바로 반영됩니다. |
-| `ui/shorts.js` | 쇼츠 영상 만들기와 유튜브 업로드. PC 검색 화면과 폰 대시보드(`index.html`)가 이 파일 하나를 같이 씁니다. 여기만 고치면 두 화면에 함께 반영됩니다. |
+| `ui/index.html`, `ui/style.css`, `ui/app.js` | 위 검색 화면의 모양(HTML), 디자인(CSS), 동작(JS). 결과 표, 유튜브 업로드가 여기 있습니다. 고친 뒤 브라우저에서 새로고침만 하면 바로 반영됩니다. |
+| `ui/shorts.js` | 쇼츠 영상(장면, 자막, 사진 배경, 나레이션)을 만드는 코드. PC 검색 화면과 폰 대시보드가 이 파일 하나를 같이 씁니다. |
+| `shorts_config.example.json` | 쇼츠용 ElevenLabs·Pexels 키 설정 예시. `shorts_config.json`으로 복사해서 씁니다. |
 | `start_flight_ui.vbs` | 검은 cmd 창 없이 화면을 켜는 실행 파일 (평소엔 이것). 하는 일은 bat 과 같고, 실제 작업은 `launch_flight_ui.pyw` 가 합니다. |
 | `stop_flight_ui.vbs` | 창 없이 켠 화면을 끕니다. 화면의 [프로그램 끄기] 버튼과 같습니다. |
 | `start_flight_ui.bat` | 윈도우용 실행 파일 (cmd 창에 진행 기록이 보여서 문제 생겼을 때 확인용). 예전 화면을 끄고, GitHub에서 최신 코드를 받고, edge-tts를 설치·업데이트한 뒤 화면을 엽니다. |
 | `update_from_github.py` | 위 bat 파일이 부르는 업데이트 도우미. `git pull`을 앞으로 감기(fast-forward)로만 합니다. |
 | `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 검색이 끝나면 자동으로 불리고, 직접 실행해 다시 올릴 수도 있습니다. |
 | `ntfy_notify.py`, `ntfy_setup.bat` | 검색이 끝나면 휴대폰으로 조회 완료 알림(ntfy)을 보냅니다. 처음 한 번 `ntfy_setup.bat`으로 토픽을 만들고 폰 앱에서 구독하세요. |
-| `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). 위 `ui/index.html`(PC 검색 화면)과는 다른 파일입니다. 쇼츠 영상은 `ui/shorts.js`를 불러와 만듭니다. |
+| `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). 위 `ui/index.html`(PC 검색 화면)과는 다른 파일입니다. |
 | `supabase/functions/tts` | 폰 대시보드용 나레이션 음성을 만드는 Supabase Edge Function. |
-| `.github/workflows/deploy-tts.yml` | `supabase/functions/` 가 바뀌어 main에 올라가면 위 함수를 자동 배포합니다. |
+| `supabase/functions/photos` | 폰 대시보드용 쇼츠 배경 사진(Pexels)을 찾는 Supabase Edge Function. |
+| `.github/workflows/deploy-tts.yml` | `supabase/functions/` 가 바뀌어 main에 올라가면 위 두 함수를 자동 배포합니다. |
 
 ## 준비물
 
-- **Python 3.9 이상** (윈도우에서 설치할 때 "Add python.exe to PATH"를 켜 주세요. bat 파일은 `python`, 없으면 `py`를 씁니다.)
+- **Python 3.9 이상** (윈도우에서 설치할 때 "Add python.exe to PATH"를 켜 주세요. 실행기와 bat 파일은 검색 모듈과 edge-tts가 실제로 불러와지는 파이썬(예: 3.11)을 골라 씁니다. 3.9.0은 edge-tts가 깨지므로 3.10 이상을 권장합니다.)
 - **Git for Windows** (https://git-scm.com/download/win): 자동 업데이트에 필요합니다. 없어도 실행은 되지만 업데이트 없이 지금 코드로 돕니다.
 - **인터넷 연결**
 
@@ -205,6 +207,32 @@ python db_sync.py
 토픽 이름을 아는 사람은 누구나 알림을 보고 보낼 수 있으니 `ntfy_config.json`은 GitHub에 올리지 마세요(`.gitignore`에 들어 있습니다).
 알림을 끄려면 `--no-notify`를 붙이거나 `ntfy_config.json`을 지우세요. 설정이 없거나 전송이 실패해도 검색에는 영향이 없습니다.
 
+### 쇼츠 음성·사진 키 (ElevenLabs, Pexels)
+
+결과 표의 **동영상 만들기**로 만드는 쇼츠는 키가 있으면 더 좋아집니다. 키가 없어도 예전처럼 만들어집니다.
+
+- **ElevenLabs**: 자연스러운 나레이션 음성, 그리고 말하는 단어에 맞춰 노랗게 바뀌는 자막. 없으면 기본 음성(edge-tts, 그것도 안 되면 윈도우 음성)을 쓰고 자막은 글자 수로 시간을 어림합니다.
+- **Pexels**: 장면마다 바뀌는 도착 도시 사진 배경. 없으면 그림(밤하늘과 도시 실루엣) 배경을 씁니다.
+
+**PC (검색 화면)**: `shorts_config.example.json`을 `shorts_config.json`으로 복사하고 키를 넣으세요. 이 파일은 `.gitignore`에 들어 있어서 GitHub에 올라가지 않습니다. 서버를 다시 켤 필요 없이 다음 영상부터 적용됩니다.
+
+| 항목 | 설명 |
+|---|---|
+| `elevenlabs_api_key` | https://elevenlabs.io 로그인 → 프로필 메뉴 → API Keys 에서 만든 키. Text to Speech 권한만 있으면 됩니다. |
+| `elevenlabs_voice_id` | 목소리 ID. 비워 두면 기본 제공 목소리 'Jessica'(`cgSgspJ2msm6clMCkdW9`). Voices 화면에서 목소리를 골라 ID를 복사해 넣으세요. 한국어 목소리는 Voice Library에서 언어를 Korean으로 걸러 찾을 수 있습니다(요금제에 따라 API로 못 쓰는 목소리가 있을 수 있습니다). |
+| `elevenlabs_model` | 기본 `eleven_multilingual_v2`. |
+| `elevenlabs_speed` | 말 빠르기. 기본 1.05 (0.7~1.2). |
+| `pexels_api_key` | https://www.pexels.com/api 에서 무료로 받은 키. |
+
+- 영상 하나에 나레이션이 약 150~200자라서, ElevenLabs 무료 요금제(월 1만 자)로 대략 50개 정도 만들 수 있습니다. 같은 문장은 `data/tts_cache/`에 저장해 두고 다시 쓰므로 같은 영상을 다시 만들 때는 글자 수가 들지 않습니다.
+- 사진 작가 이름은 영상 맨 아래와 유튜브 설명란에 자동으로 들어갑니다.
+- 키가 틀리거나 한도를 넘으면 영상 창 아래에 사유가 나오고, 기본 음성·그림 배경으로 대신 만듭니다.
+
+**폰 대시보드**: Supabase 대시보드 → Edge Functions → **Secrets**에 아래 이름으로 넣으세요. 값을 넣으면 바로 적용됩니다.
+
+- `ELEVENLABS_API_KEY` (선택: `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL`, `ELEVENLABS_SPEED`)
+- `PEXELS_API_KEY`
+
 ## Supabase 설정
 
 아래 내용은 코드가 읽고 쓰는 방식에서 거꾸로 짐작한 것입니다. 실제 프로젝트 설정과 다르면 실제 설정이 맞습니다.
@@ -268,9 +296,10 @@ create policy "logged-in users can read"
 alter view public.latest_prices set (security_invoker = true);
 ```
 
-### 나레이션 Edge Function (`tts`)
+### 쇼츠 Edge Function (`tts`, `photos`)
 
-- 폰 대시보드에서 쇼츠 나레이션을 만들 때 부릅니다. Supabase 기본 JWT 검증을 쓰므로 로그인한 사용자만 부를 수 있습니다. 함수에는 비밀 키가 필요 없습니다.
+- 폰 대시보드에서 쇼츠 나레이션(`tts`)과 배경 사진(`photos`)을 만들 때 부릅니다. Supabase 기본 JWT 검증을 쓰므로 로그인한 사용자만 부를 수 있습니다.
+- 키(`ELEVENLABS_API_KEY`, `PEXELS_API_KEY`)는 함수 Secrets에 넣습니다. 위 '쇼츠 음성·사진 키'를 보세요. `tts`는 키가 없으면 기본 음성을 만듭니다.
 - `supabase/functions/` 아래가 바뀌어 main에 푸시되면 GitHub Actions가 자동으로 배포합니다. 저장소 **Settings > Secrets and variables > Actions**에 `SUPABASE_ACCESS_TOKEN`(Supabase 계정의 개인 액세스 토큰)을 넣어 두어야 합니다. Actions 탭에서 손으로 다시 실행할 수도 있습니다.
 - 배포 대상 프로젝트 ID는 `.github/workflows/deploy-tts.yml`에 적혀 있습니다. 다른 Supabase 프로젝트를 쓰면 그 값과 `index.html`의 `SUPABASE_URL`, `SUPABASE_ANON_KEY`(publishable 키)를 함께 바꾸세요.
 
@@ -291,4 +320,5 @@ python -m unittest discover -s tests -v
 - **`CERTIFICATE_VERIFY_FAILED`:** 회사망이나 백신이 HTTPS를 가로채는 경우입니다. 명령줄에서는 `--insecure-ssl`을 붙여 실행하세요.
 - **429/503이 자주 나거나 연결이 끊김:** `--workers`를 줄이고 `--max-calls`를 낮춰 나눠서 실행하세요.
 - **업데이트가 안 됨:** bat 창의 `[업데이트]` 줄을 보세요. 직접 고친 파일이 있으면 `git checkout -- .` 로 되돌린 뒤 다시 실행하면 최신으로 받습니다(고친 내용은 사라집니다).
-- **나레이션이 안 나옴:** edge-tts가 막혔을 수 있습니다. PC에서는 윈도우 내장 한국어 음성으로 자동 대체되며, 설정 > 시간 및 언어 > 음성에서 한국어 음성을 설치해 두면 됩니다.
+- **나레이션이 안 나옴:** edge-tts가 막혔을 수 있습니다. PC에서는 윈도우 내장 한국어 음성으로 자동 대체되며, 설정 > 시간 및 언어 > 음성에서 한국어 음성을 설치해 두면 됩니다. ElevenLabs 키를 넣으면 이쪽을 먼저 씁니다.
+- **edge-tts가 `TypeError: unhashable type: 'list'`로 실패:** Python 3.9.0의 버그입니다. Python 3.10 이상을 설치하고 그 파이썬에 `py -3.11 -m pip install -r requirements.txt`처럼 패키지를 넣으세요. 실행기가 다음부터 그 파이썬을 골라 씁니다.

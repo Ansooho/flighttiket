@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 # naver_flights_japan.py (검색)와 db_sync.py (Supabase 업로드)
 requests
 pandas

@@ -1,7 +1,9 @@
 // 나레이션 음성(TTS) — Supabase Edge Function
-// PC의 flight_ui.py 와 같은 Microsoft Edge "소리내어 읽기" 음성(ko-KR-SunHiNeural)을 클라우드에서 만들어요.
-// 비밀 키가 필요 없고, 로그인한 사용자만 부를 수 있어요(Supabase 기본 JWT 검증).
-// 요청: POST { "text": "..." }  → 응답: audio/mpeg
+// 1) 함수 Secrets 에 ELEVENLABS_API_KEY 가 있으면 ElevenLabs 음성 + 글자별 시간(자막용)을 JSON 으로 돌려줘요.
+// 2) 없거나 실패하면 PC의 flight_ui.py 와 같은 Microsoft Edge "소리내어 읽기" 음성(ko-KR-SunHiNeural)을 만들어요.
+// 로그인한 사용자만 부를 수 있어요(Supabase 기본 JWT 검증).
+// 요청: POST { "text": "..." }
+// 응답: application/json {engine, audio_base64, alignment}  또는  audio/mpeg (실패 사유는 X-TTS-Note 헤더)
 
 const TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
 const CHROMIUM = "143.0.3650.75";
@@ -15,7 +17,34 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Expose-Headers": "X-TTS-Note",
 };
+
+// ---- ElevenLabs (선택) ----
+const XI_KEY = (Deno.env.get("ELEVENLABS_API_KEY") || "").trim();
+const XI_VOICE = (Deno.env.get("ELEVENLABS_VOICE_ID") || "cgSgspJ2msm6clMCkdW9").trim(); // 기본: 'Jessica'
+const XI_MODEL = (Deno.env.get("ELEVENLABS_MODEL") || "eleven_multilingual_v2").trim();
+const XI_SPEED = Number(Deno.env.get("ELEVENLABS_SPEED") || "1.05");
+async function eleven(text: string) {
+  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(XI_VOICE)}/with-timestamps?output_format=mp3_44100_128`, {
+    method: "POST",
+    headers: { "xi-api-key": XI_KEY, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      text, model_id: XI_MODEL,
+      voice_settings: { stability: 0.38, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true, speed: XI_SPEED },
+    }),
+    signal: AbortSignal.timeout(50000),
+  });
+  if (!r.ok) {
+    let m = "";
+    try { const j = await r.json(); const d = j.detail ?? j; m = typeof d === "string" ? d : d.message || d.status || JSON.stringify(d); } catch { /* */ }
+    const hint = ({ 401: "API 키를 확인하세요", 402: "요금제 한도를 넘었어요", 429: "요청이 너무 많아요" } as Record<number, string>)[r.status] || "";
+    throw new Error(`ElevenLabs ${r.status} ${[hint, m.slice(0, 160)].filter(Boolean).join(" · ")}`.trim());
+  }
+  const j = await r.json();
+  if (!j.audio_base64) throw new Error("ElevenLabs 응답에 음성이 없어요");
+  return { engine: "elevenlabs", audio_base64: j.audio_base64, alignment: j.alignment ?? null };
+}
 
 const uuid = () => crypto.randomUUID().replaceAll("-", "");
 
@@ -263,8 +292,15 @@ Deno.serve(async (req) => {
     const { text } = await req.json().catch(() => ({ text: "" }));
     const t = String(text || "").trim().slice(0, 300);
     if (!t) return json(400, { error: "text 가 비어 있어요" });
+    let note = "";
+    if (XI_KEY) {
+      try { return json(200, await eleven(t)); }
+      catch (e) { note = `ElevenLabs 실패해서 기본 음성 사용 (${(e as Error).message.slice(0, 150)})`; }
+    }
     const audio = await synth(t);
-    return new Response(audio, { headers: { ...CORS, "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } });
+    const h: Record<string, string> = { ...CORS, "Content-Type": "audio/mpeg", "Cache-Control": "no-store" };
+    if (note) h["X-TTS-Note"] = encodeURIComponent(note);
+    return new Response(audio, { headers: h });
   } catch (e) {
     return json(502, { error: (e as Error).message });
   }

@@ -19,6 +19,7 @@ start_flight_ui.bat 과 하는 일은 같습니다.
 import ctypes
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -42,8 +43,11 @@ def pythonw():
     cands = []
     out = run(["where", "python"], 10)
     cands += [l.strip() for l in out.splitlines() if l.strip().lower().endswith("python.exe")]
+    # py 런처가 아는 파이썬(PATH 에 없는 3.11 등)도 후보에 넣는다
+    out = run(["py", "-0p"], 10)
+    cands += [m.group(0) for m in re.finditer(r"[A-Za-z]:\\.*?python\.exe", out, re.I)]
     cands.append(sys.executable)
-    seen = set()
+    seen, usable = set(), []
     for exe in cands:
         exe = Path(exe)
         if "windowsapps" in str(exe).lower():  # 스토어 바로가기(설치 안내용)는 건너뜀
@@ -54,8 +58,14 @@ def pythonw():
         if key in seen or not w.exists():
             continue
         seen.add(key)
-        if "OK" in run([str(w), "-c", "import requests, pandas; print('OK')"], 60):
-            return str(w)
+        if "ready" in run([str(w), "-c", "import requests, pandas; print('READY'.lower())"], 60):
+            # 쇼츠 음성(edge-tts)까지 되는 파이썬을 먼저 쓴다.
+            # 예: Python 3.9.0 은 edge-tts 를 불러오다 오류가 나서 윈도우 기계 음성으로 떨어진다.
+            if "ready" in run([str(w), "-c", "import edge_tts; print('READY'.lower())"], 60):
+                return str(w)
+            usable.append(str(w))
+    if usable:
+        return usable[0]
     raise RuntimeError(
         "requests, pandas 가 설치된 파이썬을 찾지 못했어요.\n"
         "명령 프롬프트에서  python -m pip install -r requirements.txt  를 실행한 뒤 다시 켜 주세요."

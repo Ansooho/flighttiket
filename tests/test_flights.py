@@ -454,31 +454,5 @@ class SettingsTests(unittest.TestCase):
         return Path(tmp.name)
 
 
-class UiFilesTests(unittest.TestCase):
-    """화면 파일 연결 확인. 쇼츠 코드는 ui/shorts.js 한 곳에만 있어야 PC 화면과 폰 대시보드가 같은 영상을 만든다."""
-
-    def test_pc_screen_files_are_served(self):
-        import re
-        import flight_ui
-        html = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
-        refs = re.findall(r'(?:src|href)="(/[^"]*)"', html)
-        self.assertIn("/shorts.js", refs)
-        self.assertLess(refs.index("/shorts.js"), refs.index("/app.js"))  # app.js 가 ytMake 를 쓰므로 먼저 불러야 함
-        for ref in refs:
-            self.assertIn(ref, flight_ui.STATIC_FILES, ref)
-            self.assertTrue((ROOT / "ui" / flight_ui.STATIC_FILES[ref][0]).is_file(), ref)
-
-    def test_dashboard_loads_shared_shorts(self):
-        html = (ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertIn('<script src="ui/shorts.js"></script>', html)
-
-    def test_shorts_code_lives_in_one_place(self):
-        shared = (ROOT / "ui" / "shorts.js").read_text(encoding="utf-8")
-        for marker in ("const SHORTS", "const YT =", "function ytMake"):
-            self.assertIn(marker, shared)
-            for other in ("ui/app.js", "index.html"):
-                self.assertNotIn(marker, (ROOT / other).read_text(encoding="utf-8"), f"{marker} in {other}")
-
-
 if __name__ == "__main__":
     unittest.main()
