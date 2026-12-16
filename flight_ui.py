@@ -10,6 +10,7 @@
   같은 폴더의 naver_flights_japan.py 를 실행해서 진행 상황과 결과를 보여줍니다.
 - 이 화면은 127.0.0.1(내 컴퓨터)에서만 접속됩니다. 외부에서는 열리지 않습니다.
 - 화면 모양(HTML/CSS/JS)은 ui/ 폴더의 index.html, style.css, app.js 에 있습니다.
+  쇼츠 영상·유튜브 업로드는 ui/shorts.js 에 있고, 루트 index.html(폰 대시보드)도 같은 파일을 씁니다.
   고친 뒤 브라우저에서 새로고침만 하면 바로 반영됩니다.
 - 표준 라이브러리만 사용합니다 (search 스크립트가 쓰는 requests, pandas 외에 설치할 것 없음).
 """
@@ -450,6 +451,7 @@ STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/shorts.js": ("shorts.js", "text/javascript; charset=utf-8"),  # 폰 대시보드(index.html)와 같이 씀
 }
 
 
