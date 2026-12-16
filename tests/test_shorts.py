@@ -216,6 +216,14 @@ class ShortsFileTest(unittest.TestCase):
         self.assertIn("bytes ${from}-${size - 1}/${size}", shared)  # 나머지만 보내요
         self.assertIn("이어서 올리기", shared)
 
+    def test_youtube_account_is_chosen_and_shown(self):
+        shared = self.read("ui/shorts.js")
+        self.assertIn('"select_account consent"', shared)  # 처음이거나 바꾸기를 누르면 계정·채널 고르는 창
+        self.assertIn('id="yt-switch"', shared)
+        self.assertIn("youtube/v3/channels?part=snippet&mine=true", shared)  # 올리기 전에 채널 이름 보여 주기
+        self.assertIn("v.snippet.channelTitle", shared)  # 올린 뒤에도 어느 채널인지
+        self.assertIn("자동 업로드는 하지 않아요", shared)  # 지난번과 다른 채널이면 자동 업로드 멈춤
+
     def test_voice_choice_reaches_both_servers(self):
         self.assertIn("hooks.tts(t, want)", self.read("ui/shorts.js"))
         self.assertIn("voice: voice || \"\"", self.read("ui/app.js"))

@@ -539,10 +539,13 @@ window.SHORTS = (() => {
   const YT_CLIENT_ID = "939562985224-a6mp3pp37f65dvfqndbvs55r075783va.apps.googleusercontent.com";
   const YT = (() => {
     const SCOPE = "https://www.googleapis.com/auth/youtube.upload";
+    // 어느 채널에 올라가는지 보여 주려고 채널 이름 읽기 권한도 같이 물어봐요. 거절해도 업로드는 돼요.
+    const RO = "https://www.googleapis.com/auth/youtube.readonly";
     const g = (id) => document.getElementById(id);
     const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
     const cid = () => (g("yt-cid").value || YT_CLIENT_ID).trim();
     let gis = null, client = null, clientFor = "", pending = null, token = null, cur = null;
+    let pick = false; // true면 다음 로그인 때 구글 계정·채널을 고르는 창을 띄워요
     try { const t = JSON.parse(sessionStorage.getItem("yt_tok")); if (t && t.exp > Date.now()) token = t; } catch {}
 
     g("yt-cid").value = ls.get("yt_cid") || "";
@@ -551,6 +554,32 @@ window.SHORTS = (() => {
     g("yt-cid").addEventListener("change", () => { ls.set("yt_cid", g("yt-cid").value.trim()); client = null; loadGis(); });
     g("yt-auto").addEventListener("change", () => { ls.set("yt_auto", g("yt-auto").checked ? "1" : "0"); loadGis(); });
     g("yt-priv").addEventListener("change", () => ls.set("yt_priv", g("yt-priv").value));
+    // ---------- 올릴 채널 ----------
+    // 마지막으로 고르거나 올린 채널을 이 브라우저의 localStorage "yt_channel" 에 남겨서, 영상 창에 늘 보여 줘요.
+    const CH_KEY = "yt_channel";
+    const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    const chSaved = () => { try { const c = JSON.parse(ls.get(CH_KEY) || "null"); return c && c.title ? c : null; } catch { return null; } };
+    const chNow = () => (token && token.ch) || chSaved();
+    const chName = (c) => (c && c.title ? `「${c.title}」` : "");
+    function chKeep(c) { if (c && c.title) ls.set(CH_KEY, JSON.stringify({ id: c.id || "", title: c.title })); chShow(); }
+    (() => { // 영상 창의 유튜브 칸 안, 메시지 줄 위에 "올릴 채널" 줄을 넣어요 (PC 화면과 폰 대시보드 둘 다)
+      const m = g("yt-msg"); if (!m || g("yt-acct")) return;
+      const d = document.createElement("div"); d.id = "yt-acct"; d.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap";
+      d.innerHTML = '<span id="yt-acct-txt"></span><button type="button" id="yt-switch">계정·채널 바꾸기</button>';
+      m.before(d);
+    })();
+    function chShow() {
+      const el = g("yt-acct-txt"); if (!el) return;
+      const c = chNow();
+      el.textContent = c ? `올릴 채널: ${chName(c)}` + (token && token.ch ? "" : " (지난번 기준)") : "올릴 채널: 처음 올릴 때 구글 계정과 채널을 골라요";
+    }
+    async function myChannel(t) { // youtube.readonly 권한이 있을 때만 불러요
+      try {
+        const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", { headers: { Authorization: "Bearer " + t } });
+        const it = r.ok && (await r.json()).items; const c = it && it[0];
+        return c && c.snippet ? { id: c.id, title: c.snippet.title } : null;
+      } catch { return null; }
+    }
     const msg = (t, html) => { const m = g("yt-msg"); if (html) m.innerHTML = t; else m.textContent = t; };
     const upBtn = (dupe, resume) => { const b = g("yt-up"); b.textContent = resume ? "▶ 이어서 올리기" : dupe ? "▶ 그래도 유튜브에 올리기" : "▶ 유튜브 업로드"; b.hidden = false; };
 
@@ -573,7 +602,7 @@ window.SHORTS = (() => {
     }
     function upAdd(r, v) {
       const list = upLoad();
-      list.push({ key: upKey(r), id: v.id, price: r.price, ret: r.ret_date, at: new Date().toISOString(), priv: (v.status && v.status.privacyStatus) || g("yt-priv").value });
+      list.push({ key: upKey(r), id: v.id, price: r.price, ret: r.ret_date, at: new Date().toISOString(), priv: (v.status && v.status.privacyStatus) || g("yt-priv").value, ch: (v.snippet && v.snippet.channelTitle) || "" });
       upSave(list);
     }
     const shortUrl = (id) => "https://youtube.com/shorts/" + encodeURIComponent(id);
@@ -598,20 +627,34 @@ window.SHORTS = (() => {
       if (!client || clientFor !== cid()) {
         clientFor = cid();
         client = google.accounts.oauth2.initTokenClient({
-          client_id: clientFor, scope: SCOPE,
-          callback: (r) => {
+          client_id: clientFor, scope: SCOPE + " " + RO,
+          callback: async (r) => {
             const p = pending; pending = null; if (!p) return;
             if (r.error || !r.access_token) return p.no(new Error("구글 로그인 실패: " + (r.error_description || r.error || "토큰 없음")));
             if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return p.no(new Error("유튜브 업로드 권한에 체크해 주세요."));
-            token = { t: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000 };
+            const t = { t: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000, ch: null };
+            if (google.accounts.oauth2.hasGrantedAnyScope(r, RO)) t.ch = await myChannel(t.t);
+            const was = chSaved(); // 바꾸기를 누르지 않았는데 지난번과 다른 채널이면 표시해 둬요 (자동 업로드 멈춤)
+            if (!pick && was && was.id && t.ch && t.ch.id !== was.id) t.other = was.title;
+            token = t; pick = false;
             try { sessionStorage.setItem("yt_tok", JSON.stringify(token)); } catch {}
+            if (t.ch) chKeep(t.ch); else chShow();
             p.ok(token.t);
           },
           error_callback: (e) => { const p = pending; pending = null; p && p.no(new Error(e && e.type === "popup_closed" ? "구글 로그인 창이 닫혔어요." : "구글 로그인 창을 열지 못했어요 (팝업 차단 확인).")); },
         });
       }
-      return new Promise((ok, no) => { pending = { ok, no }; client.requestAccessToken({ prompt: "" }); });
+      return new Promise((ok, no) => { pending = { ok, no }; client.requestAccessToken({ prompt: pick || !chSaved() ? "select_account consent" : "" }); });
     }
+    // "계정·채널 바꾸기": 지금 로그인을 버리고 계정·채널 고르는 창을 바로 띄워요 (버튼 누른 순간이라 팝업이 막히지 않아요)
+    g("yt-switch").addEventListener("click", () => {
+      if (cur && cur.busy) return msg("⚠ 업로드가 끝난 뒤에 바꿔 주세요.");
+      token = null; pick = true; try { sessionStorage.removeItem("yt_tok"); } catch {}
+      chShow();
+      let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); }
+      p.then(() => msg(token && token.ch ? `이제 ${chName(token.ch)} 채널에 올려요.` : "계정을 바꿨어요. 채널 이름은 첫 업로드 뒤에 보여 드려요."),
+        (e) => msg("⚠ " + e.message));
+    });
 
     function meta(r) {
       const price = r.price.toLocaleString("ko-KR"), md = (d) => d.slice(5).replace("-", "/");
@@ -718,8 +761,10 @@ window.SHORTS = (() => {
         const tok = await tokP;
         const v = await upload(tok, job);
         job.loc = null; upAdd(job.row, v);
+        const ch = v.snippet && v.snippet.channelTitle ? { id: v.snippet.channelId, title: v.snippet.channelTitle } : null;
+        if (ch) chKeep(ch);
         const priv = { private: "비공개", unlisted: "일부 공개", public: "공개" }[(v.status && v.status.privacyStatus) || g("yt-priv").value] || "";
-        if (job === cur) { msg(`✅ 업로드 완료 (${priv}) · ${link(v.id)}`, true); b.hidden = true; }
+        if (job === cur) { msg(`✅ ${ch ? esc(chName(ch)) + " 채널에 " : ""}업로드 완료 (${priv}) · ${link(v.id)}`, true); b.hidden = true; }
         job.done = true;
       } catch (e) {
         if (job !== cur) return;
@@ -730,6 +775,7 @@ window.SHORTS = (() => {
     }
     g("yt-up").addEventListener("click", () => { let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); } send(p); });
     if (cid() && g("yt-auto").checked) loadGis().catch(() => {});
+    chShow();
 
     return {
       // "동영상 만들기"를 누른 순간 호출: 자동 업로드가 켜져 있으면 녹화 전에 로그인을 끝내 둬요(녹화 중 화면 전환 방지).
@@ -744,7 +790,13 @@ window.SHORTS = (() => {
         if (!g("yt-auto").checked) return null;
         let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); }
         cur.tok = p; p.catch(() => {});
-        return p.then(() => {}, (e) => { msg("⚠ 자동 업로드 준비 실패: " + e.message + " (영상이 완성되면 업로드 버튼으로 올릴 수 있어요)"); cur.tok = null; });
+        return p.then(() => {
+          if (token && token.other) { // 지난번과 다른 채널로 로그인됨: 저절로 엉뚱한 채널에 올라가지 않게
+            msg(`⚠ 지난번(「${token.other}」)과 다른 ${chName(token.ch)} 채널로 로그인됐어요. 자동 업로드는 하지 않아요. 맞으면 완성 뒤 버튼으로 올리고, 아니면 "계정·채널 바꾸기"를 누르세요.`);
+            cur.tok = null; return;
+          }
+          if (!d && token && token.ch) msg(`완성되면 ${chName(token.ch)} 채널에 자동으로 올려요.`);
+        }, (e) => { msg("⚠ 자동 업로드 준비 실패: " + e.message + " (영상이 완성되면 업로드 버튼으로 올릴 수 있어요)"); cur.tok = null; });
       },
       _uploads: { find: upFind, add: upAdd, load: upLoad }, _upload: upload, _retry: RETRY, // 점검용
       finished(blob, info = {}) {
