@@ -76,6 +76,13 @@ DEFAULTS = {
         "days_ahead": 1,
         "days": 30,
     },
+    # 하루 한 번 자동 검색(daily_search.py): 출발 공항마다 도착 공항을 하나씩 돌아가며 검색
+    "daily_search": {
+        "time": "09:00",            # 작업 스케줄러에 등록할 시각 (daily_search_setup.bat 이 씀)
+        "days_ahead": 1,            # 오늘부터 며칠 뒤를 검색 시작일로 할지
+        "days": 30,                 # 시작일부터 며칠치를 검색할지
+        "max_calls": 300,           # 하루 실행의 최대 호출 수
+    },
     # Supabase price_history 에 partial(boolean) 열을 직접 만들었을 때만 true 로 바꾸세요.
     # false 면 부분 결과 표시는 올리지 않습니다(열이 없는 테이블에 보내면 업로드가 실패하므로).
     "db_upload_partial": False,
@@ -146,7 +153,7 @@ def _check(key, value):
         return _check_int_list(value, 1, 7)
     if key == "db_upload_partial":
         return value if isinstance(value, bool) else None
-    if key == "ui_defaults":
+    if key in ("ui_defaults", "daily_search"):
         return value if isinstance(value, dict) else None
     if key in _MIN:
         if not _is_number(value) or value < _MIN[key]:
@@ -178,6 +185,30 @@ def _check_ui_defaults(raw, base):
     return out
 
 
+_TIME_RE = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
+
+
+def _check_daily_search(raw, base):
+    out = copy.deepcopy(base)
+    checks = {
+        "time": lambda v: (lambda m: f"{int(m.group(1)):02d}:{m.group(2)}" if m else None)(
+            _TIME_RE.fullmatch(v.strip()) if isinstance(v, str) else None),
+        "days_ahead": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 300 else None,
+        "days": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 90 else None,
+        "max_calls": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 5000 else None,
+    }
+    for k, v in raw.items():
+        if k not in checks:
+            log.warning(f"settings.json: daily_search 안의 '{k}' 는 모르는 항목이라 무시합니다.")
+            continue
+        ok = checks[k](v)
+        if ok is None:
+            log.warning(f"settings.json: daily_search.{k} 값({v!r})이 올바르지 않아 기본값을 씁니다.")
+        else:
+            out[k] = ok
+    return out
+
+
 def load_settings(path=None) -> dict:
     """기본값에 settings.json 의 값을 덮어쓴 설정을 돌려준다. 파일이 없거나 깨졌으면 기본값."""
     path = Path(path) if path else SETTINGS_FILE
@@ -201,6 +232,9 @@ def load_settings(path=None) -> dict:
             continue
         if key == "ui_defaults" and isinstance(value, dict):
             settings[key] = _check_ui_defaults(value, DEFAULTS["ui_defaults"])
+            continue
+        if key == "daily_search" and isinstance(value, dict):
+            settings[key] = _check_daily_search(value, DEFAULTS["daily_search"])
             continue
         ok = _check(key, value)
         if ok is None:

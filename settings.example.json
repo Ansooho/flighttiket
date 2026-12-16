@@ -44,5 +44,11 @@
     "days_ahead": 1,
     "days": 30
   },
+  "daily_search": {
+    "time": "09:00",
+    "days_ahead": 1,
+    "days": 30,
+    "max_calls": 300
+  },
   "db_upload_partial": false
 }

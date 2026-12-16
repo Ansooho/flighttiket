@@ -28,6 +28,8 @@
 | `stop_flight_ui.vbs` | 창 없이 켠 화면을 끕니다. 화면의 [프로그램 끄기] 버튼과 같습니다. |
 | `start_flight_ui.bat` | 윈도우용 실행 파일 (cmd 창에 진행 기록이 보여서 문제 생겼을 때 확인용). 예전 화면을 끄고, GitHub에서 최신 코드를 받고, edge-tts를 설치·업데이트한 뒤 화면을 엽니다. |
 | `update_from_github.py` | 위 bat 파일이 부르는 업데이트 도우미. `git pull`을 앞으로 감기(fast-forward)로만 합니다. |
+| `daily_search.py` | 하루 한 번 자동 검색. 출발 공항마다 도착 공항을 하나씩 돌아가며 검색합니다(아래 "하루 한 번 자동 검색"). |
+| `daily_search_setup.bat`, `daily_search_off.bat` | 위 자동 검색을 윈도우 작업 스케줄러에 등록하거나 지웁니다. |
 | `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 검색이 끝나면 자동으로 불리고, 직접 실행해 다시 올릴 수도 있습니다. |
 | `ntfy_notify.py`, `ntfy_setup.bat` | 검색이 끝나면 휴대폰으로 조회 완료 알림(ntfy)을 보냅니다. 처음 한 번 `ntfy_setup.bat`으로 토픽을 만들고 폰 앱에서 구독하세요. |
 | `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). 위 `ui/index.html`(PC 검색 화면)과는 다른 파일입니다. |
@@ -111,6 +113,7 @@ python naver_flights_japan.py --weekend-max 250000 --weekday-max 180000 --max-ca
 | `--days` | 1 | 시작일부터 며칠치를 검색할지 |
 | `--airports` / `--destinations` | 전체 | 쉼표로 구분한 출발·도착 공항 코드 |
 | `--nights` | 2,3 | 숙박일수 |
+| `--pairs` | 없음 | `ICN:FUK,GMP:KIX`처럼 출발:도착 짝만 검색 (주면 `--airports`/`--destinations` 대신 씀) |
 | `--weekend-max` / `--weekday-max` | 200000 / 150000 | 주말·평일 최대 금액(원) |
 | `--max-calls` | 200 | 이번 실행에서 최대 API 호출 수. 남은 건 다음 실행에서 이어서 합니다 |
 | `--workers` | 3 | 동시에 보낼 검색 수. 연결이 자주 끊기면 줄이세요 |
@@ -122,6 +125,48 @@ python naver_flights_japan.py --weekend-max 250000 --weekday-max 180000 --max-ca
 | `--insecure-ssl` | 꺼짐 | 회사망·백신이 SSL을 가로채 `CERTIFICATE_VERIFY_FAILED`가 날 때만 사용 |
 
 이미 검색한 조합은 `data/progress.json`에 저장돼 있어서, 같은 명령을 다시 실행하면 이어서 진행합니다.
+
+### 하루 한 번 자동 검색
+
+출발 공항마다 도착 공항을 **하나씩** 골라 하루에 한 번 저절로 검색합니다. 출발 5곳이면 하루 5개 노선만 보고,
+다음 날은 각 출발 공항이 다음 도착 공항으로 넘어갑니다. 도착 공항이 8곳이면 8일에 모든 노선을 한 바퀴 돕니다.
+
+| 날 | 인천 | 김포 | 부산 | 대구 | 청주 |
+| --- | --- | --- | --- | --- | --- |
+| 1일째 | 후쿠오카 | 오사카 | 도쿄 | 삿포로 | 오키나와 |
+| 2일째 | 오사카 | 도쿄 | 삿포로 | 오키나와 | 나고야 |
+| ... | | | | | |
+
+**켜기:** `daily_search_setup.bat` 을 더블클릭하고 몇 시에 돌릴지 적습니다(그냥 Enter 면 09:00).
+윈도우 **작업 스케줄러**에 `flighttiket daily search` 라는 작업이 생기고, 매일 그 시각에 창 없이 돕니다.
+관리자 권한은 필요 없습니다.
+
+**끄기:** `daily_search_off.bat` 을 더블클릭합니다. 그동안 모은 결과는 그대로 남습니다.
+
+- 노선마다 검색 화면의 기본값처럼 **내일부터 30일**, 2박은 모든 날짜, 3박은 2박이 싼 10개 날짜를 봅니다.
+  날짜 범위와 호출 한도는 `settings.json`의 `daily_search`에서 바꿉니다(아래 "설정 바꾸기").
+- 결과는 평소 검색과 똑같이 `data/progress.json`, 결과 CSV, Supabase(`supabase_config.json`이 있으면),
+  휴대폰 알림(ntfy)으로 갑니다. 검색 전에 GitHub 최신 코드도 받습니다.
+- PC가 켜져 있고 로그인돼 있어야 돕니다. 그 시각에 PC가 꺼져 있었으면 다음에 켜고 로그인했을 때 돕니다.
+  못 돈 날의 노선은 건너뛰지 않고 다음 실행에서 이어서 합니다.
+- 검색 화면에서 검색이 돌고 있으면 끝날 때까지(최대 90분) 기다렸다가 시작하고, 자동 검색이 도는 동안에는
+  검색 화면의 [검색 시작]이 "자동 검색이 돌고 있어요"라고 알려 줍니다(같은 결과 파일을 동시에 쓰지 않도록).
+- 진행 기록은 `data/daily_search.log`, 어느 노선까지 했는지는 `data/daily_search_state.json`에 남습니다.
+
+명령줄에서도 쓸 수 있습니다.
+
+```bat
+:: 다음에 검색할 노선만 보기
+python daily_search.py --dry-run
+:: 지금 바로 오늘 몫 검색 (오늘 이미 돌았으면 --force)
+python daily_search.py
+:: 등록 상태와 마지막 실행 보기
+python daily_search.py --status
+:: 시각을 정해서 등록
+python daily_search.py --install --time 07:30
+```
+
+명령줄 검색에서도 `--pairs ICN:FUK,GMP:KIX` 처럼 출발:도착 짝만 골라 검색할 수 있습니다.
 
 ### 2단계 검색과 부분 결과
 
@@ -176,6 +221,7 @@ python naver_flights_japan.py --weekend-max 250000 --weekday-max 180000 --max-ca
 | `retry_passes` | 1 | 실패한 건을 마지막에 다시 시도하는 횟수 |
 | `quick_seconds` | 15 | 1단계에서 건당 받는 시간(초). 0이면 2단계 없이 매번 끝까지 기다림 |
 | `exact_margin` / `exact_top` | 1.15 / 5 | 2단계에서 끝까지 다시 받을 건: 기준 금액 x 이 배수 이하 / 가장 싼 건 수 |
+| `daily_search` | 09:00, 1일 뒤부터 30일, 300회 | 하루 한 번 자동 검색의 등록 시각(`time`), 시작일(`days_ahead`), 기간(`days`), 호출 한도(`max_calls`). `time`을 바꾸면 `daily_search_setup.bat`을 다시 실행하세요 |
 | `ui_defaults` | ICN→FUK, 2·3박, 1일 뒤부터 30일 | 검색 화면을 처음 열 때 골라 둘 값. 화면에서 한 번 고르면 그 선택이 브라우저에 저장돼 그쪽이 우선합니다 |
 | `db_upload_partial` | false | Supabase에 부분 결과 표시를 올릴지(아래 참고) |
 

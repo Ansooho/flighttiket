@@ -186,6 +186,18 @@ def build_command(body: dict) -> list:
     return cmd
 
 
+DAILY_RUNNING_FILE = BASE / "data" / "daily_search.running"
+
+
+def daily_search_running() -> bool:
+    """daily_search.py 가 검색 중이면 True (같은 결과 파일을 동시에 쓰지 않도록 새 검색을 막는다).
+    3시간이 넘은 표시는 PC가 꺼지는 등으로 남은 것으로 보고 무시한다."""
+    try:
+        return time.time() - DAILY_RUNNING_FILE.stat().st_mtime < 3 * 3600
+    except OSError:
+        return False
+
+
 def read_results() -> dict:
     progress = {}
     if search.PROGRESS_FILE.exists():
@@ -588,6 +600,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": "요청 형식이 올바르지 않습니다."})
 
         if self.path == "/api/start":
+            if daily_search_running():
+                return self._json(409, {"error": "하루 한 번 자동 검색이 돌고 있어요. 끝난 뒤 다시 눌러 주세요 (기록: data/daily_search.log)."})
             try:
                 cmd = build_command(body)
                 RUNNER.start(cmd)

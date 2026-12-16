@@ -637,6 +637,24 @@ def build_results_from_progress(progress: dict, weekend_max: int = None, weekday
 # 메인
 # ------------------------------------------------------------------------------
 
+def parse_pairs(text: str) -> list:
+    """"ICN:FUK,GMP:KIX" -> [("ICN", "FUK"), ("GMP", "KIX")]. 같은 짝은 한 번만, 적은 순서대로."""
+    pairs = []
+    for part in text.split(","):
+        part = part.strip().upper()
+        if not part:
+            continue
+        dep, sep, arr = part.partition(":")
+        dep, arr = dep.strip(), arr.strip()
+        if not sep or len(dep) != 3 or len(arr) != 3 or not (dep + arr).isalpha():
+            raise ValueError(f"--pairs 값 '{part}' 이(가) 올바르지 않습니다. 예: ICN:FUK,GMP:KIX")
+        if (dep, arr) not in pairs:
+            pairs.append((dep, arr))
+    if not pairs:
+        raise ValueError("--pairs 에 출발:도착 짝을 하나 이상 적으세요. 예: ICN:FUK")
+    return pairs
+
+
 def daterange(start: date, days: int):
     for i in range(days):
         yield start + timedelta(days=i)
@@ -670,6 +688,11 @@ def parse_args():
     )
     parser.add_argument(
         "--nights", type=str, default=None, help="쉼표구분 숙박일수만 (예: 2 또는 2,3)"
+    )
+    parser.add_argument(
+        "--pairs", type=str, default=None,
+        help="출발:도착 짝만 검색 (예: ICN:FUK,GMP:KIX). 주면 --airports/--destinations 대신 이 짝들만 봅니다. "
+        "daily_search.py 가 하루에 출발 공항마다 도착 공항 하나씩 고를 때 씁니다.",
     )
     parser.add_argument("--coarse-step", type=int, default=COARSE_STEP_DEFAULT)
     parser.add_argument("--refine-top", type=int, default=REFINE_TOP_DEFAULT)
@@ -787,10 +810,21 @@ def main():
     nights_options = (
         [int(n.strip()) for n in args.nights.split(",")] if args.nights else TRIP_NIGHTS_OPTIONS
     )
+    if args.pairs:
+        try:
+            pairs = parse_pairs(args.pairs)
+        except ValueError as e:
+            log.error(str(e))
+            sys.exit(2)
+    else:
+        pairs = [(dep, arr) for dep in airports for arr in destinations]
 
-    total_combo_days = len(airports) * len(destinations) * len(nights_options) * args.days
-    log.info(f"출발공항: {airports}")
-    log.info(f"도착공항: {destinations}")
+    total_combo_days = len(pairs) * len(nights_options) * args.days
+    if args.pairs:
+        log.info(f"출발:도착 짝: {', '.join(f'{d}→{a}' for d, a in pairs)}")
+    else:
+        log.info(f"출발공항: {airports}")
+        log.info(f"도착공항: {destinations}")
     log.info(f"숙박옵션: {nights_options}")
     log.info(f"검색 시작일: 오늘부터 {args.days_ahead}일 뒤 ({(date.today()+timedelta(days=args.days_ahead)).isoformat()})부터 {args.days}일치")
     log.info(f"이론상 전체 (공항x도시x숙박x날짜) 조합 수: {total_combo_days:,}개")
@@ -871,7 +905,7 @@ def main():
         pool.shutdown(wait=True)
         return out
 
-    combos = [(dep, arr, n) for dep in airports for arr in destinations for n in nights_options]
+    combos = [(dep, arr, n) for (dep, arr) in pairs for n in nights_options]
     coarse_dates = all_dates if args.full_scan else all_dates[:: args.coarse_step]
     price_map = {}
     smart = args.full_scan and args.smart_top > 0 and len(nights_options) > 1
@@ -906,16 +940,15 @@ def main():
             log.info(
                 f"스마트 모드: {primary}박은 전 날짜, 그 외 숙박({others})은 {primary}박이 싼 상위 {args.smart_top}개 날짜만 검색"
             )
-            scan_and_remember([(dep, arr, primary, d) for dep in airports for arr in destinations for d in coarse_dates],
+            scan_and_remember([(dep, arr, primary, d) for (dep, arr) in pairs for d in coarse_dates],
                  f"1차 스캔({primary}박, 전체 날짜)")
             if not stop_flag.is_set():
                 second = []
-                for dep in airports:
-                    for arr in destinations:
-                        priced = [(d, price_of(dep, arr, primary, d)) for d in coarse_dates]
-                        priced = sorted((x for x in priced if x[1]), key=lambda x: x[1])
-                        for d, _ in priced[: args.smart_top]:
-                            second += [(dep, arr, n, d) for n in others]
+                for (dep, arr) in pairs:
+                    priced = [(d, price_of(dep, arr, primary, d)) for d in coarse_dates]
+                    priced = sorted((x for x in priced if x[1]), key=lambda x: x[1])
+                    for d, _ in priced[: args.smart_top]:
+                        second += [(dep, arr, n, d) for n in others]
                 if second:
                     scan_and_remember(second, "2차 스캔(그 외 숙박, 싼 날짜만)")
         else:
