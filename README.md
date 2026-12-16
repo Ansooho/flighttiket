@@ -21,7 +21,7 @@
 | `settings.example.json` | 설정 예시. `settings.json`으로 복사해서 바꾸고 싶은 값만 고칩니다(아래 "설정 바꾸기"). |
 | `tests/` | 네트워크 없이 도는 테스트. 가격 추출과 부분 결과 표시가 제대로 되는지 확인합니다. |
 | `flight_ui.py` | 내 PC에서만 열리는 검색 화면(http://localhost:8765)의 서버. 검색 실행, 결과·가격 이력 전달, 나레이션 음성을 맡고, 화면은 `ui/` 폴더의 파일을 보여 줍니다. |
-| `ui/index.html`, `ui/style.css`, `ui/app.js` | 위 검색 화면의 모양(HTML), 디자인(CSS), 동작(JS). 결과 표, 유튜브 업로드가 여기 있습니다. 고친 뒤 브라우저에서 새로고침만 하면 바로 반영됩니다. |
+| `ui/index.html`, `ui/style.css`, `ui/app.js` | 위 검색 화면의 모양(HTML), 디자인(CSS), 동작(JS). 결과 표가 여기 있습니다. 고친 뒤 브라우저에서 새로고침만 하면 바로 반영됩니다. |
 | `ui/shorts.js` | 쇼츠 영상(장면, 자막, 사진 배경, 나레이션)을 만들고 유튜브에 올리는 코드. PC 검색 화면과 폰 대시보드가 이 파일 하나를 같이 씁니다. |
 | `shorts_config.example.json` | 쇼츠용 ElevenLabs·Pexels 키 설정 예시. `shorts_config.json`으로 복사해서 씁니다. |
 | `start_flight_ui.vbs` | 검은 cmd 창 없이 화면을 켜는 실행 파일 (평소엔 이것). 하는 일은 bat 과 같고, 실제 작업은 `launch_flight_ui.pyw` 가 합니다. |
