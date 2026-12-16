@@ -7,7 +7,9 @@
     다음 날은 각 출발 공항이 다음 도착 공항으로 넘어갑니다. 8일이면 모든 조합을 한 바퀴 돕니다.
 
 - 공항 목록은 settings.json 의 domestic_airports / japan_airports 를 씁니다.
-- 날짜 범위와 호출 한도는 settings.json 의 daily_search 에서 바꿉니다(기본: 내일부터 30일, 2·3박).
+- 날짜: 오늘부터 30일 안쪽은 이미 검색해 둔 것으로 보고, 30일째 되는 날부터 도착 공항 수만큼의 날짜
+  (도착 8곳이면 8일치)만 봅니다. 노선 차례가 8일마다 오므로 다음 차례와 날짜가 이어집니다.
+  그 노선이 그보다 앞에서 끊겨 있으면(첫 바퀴) 빈 날짜부터 채웁니다. settings.json 의 daily_search 에서 바꿉니다.
 - 검색은 naver_flights_japan.py 를 --pairs 로 불러서 하므로, 결과는 평소처럼
   data/progress.json, 결과 CSV, Supabase(supabase_config.json 이 있으면), ntfy 알림으로 갑니다.
 - 어느 공항이 어디까지 했는지는 data/daily_search_state.json 에 남습니다. 검색이 끝까지 돌았을 때만
@@ -49,6 +51,7 @@ LOG_FILE = DATA_DIR / "daily_search.log"
 RUNNING_FILE = DATA_DIR / "daily_search.running"
 RUNNING_STALE_SEC = 3 * 3600  # 이보다 오래된 표시는 꺼진 것으로 본다(작업 스케줄러 제한 3시간)
 SEARCH_FILE = HERE / "naver_flights_japan.py"
+PROGRESS_FILE = DATA_DIR / "progress.json"
 UPDATE_FILE = HERE / "update_from_github.py"
 TASK_NAME = "flighttiket daily search"
 UI_PORT = int(os.environ.get("FLIGHT_UI_PORT", "8765"))
@@ -147,16 +150,68 @@ def is_running(path: Path = None, now: float = None) -> bool:
     return age < RUNNING_STALE_SEC
 
 
-def build_search_command(pairs: list, cfg: dict, nights: list, python: str = None) -> list:
-    return [
+def furthest_scanned(progress_file: Path = None) -> dict:
+    """data/progress.json 에서 노선(출발, 도착)마다 검색해 둔 가장 늦은 출발일."""
+    progress_file = progress_file or PROGRESS_FILE
+    try:
+        progress = json.loads(progress_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    out = {}
+    for key in progress if isinstance(progress, dict) else ():
+        parts = str(key).split("|")
+        if len(parts) != 4:
+            continue
+        try:
+            d = date.fromisoformat(parts[3])
+        except ValueError:
+            continue
+        route = (parts[0], parts[1])
+        if route not in out or d > out[route]:
+            out[route] = d
+    return out
+
+
+def search_window(route, today: date, cfg: dict, n_dests: int, furthest: dict) -> tuple:
+    """한 노선의 오늘 검색 날짜 (시작일, 끝일).
+
+    오늘부터 horizon_days(기본 30)일 안쪽은 이미 검색해 둔 것으로 보고, 그 뒤의 새 날짜만 본다.
+    노선 차례는 도착 공항 수만큼의 날마다 한 번 오므로, 기본으로 그만큼의 날짜(도착 8곳이면 8일치)를 봐서
+    다음 차례와 날짜가 이어지게 한다. 이 노선을 마지막으로 검색한 날짜가 그보다 앞에서 끊겨 있으면
+    (첫 바퀴에서 차례가 늦게 온 노선) 빈 날짜부터 채운다.
+    """
+    horizon = today + timedelta(days=cfg["horizon_days"])
+    days = cfg["days"] or max(1, n_dests)
+    end = horizon + timedelta(days=days - 1)
+    start = horizon
+    last = furthest.get(tuple(route))
+    if last is not None and today < last + timedelta(days=1) < horizon:
+        start = last + timedelta(days=1)
+    return start, end
+
+
+def plan_runs(pairs: list, today: date, cfg: dict, n_dests: int, furthest: dict) -> list:
+    """날짜 범위가 같은 노선끼리 묶어 [(시작일, 끝일, [노선...]), ...] 로 돌려준다(보통 한 묶음)."""
+    groups = {}
+    for route in pairs:
+        groups.setdefault(search_window(route, today, cfg, n_dests, furthest), []).append(route)
+    return [(s, e, routes) for (s, e), routes in sorted(groups.items())]
+
+
+def build_search_command(pairs: list, start: date, end: date, today: date, cfg: dict, nights: list,
+                         notify: bool = True, python: str = None) -> list:
+    cmd = [
         python or sys.executable, "-u", str(SEARCH_FILE),
         "--pairs", ",".join(f"{d}:{a}" for d, a in pairs),
         "--nights", ",".join(str(n) for n in nights),
-        "--days-ahead", str(cfg["days_ahead"]),
-        "--days", str(cfg["days"]),
+        "--days-ahead", str((start - today).days),
+        "--days", str((end - start).days + 1),
         "--full-scan",
         "--max-calls", str(cfg["max_calls"]),
     ]
+    if not notify:
+        cmd.append("--no-notify")
+    return cmd
 
 
 # ------------------------------------------------------------------------------
@@ -196,13 +251,13 @@ def _popen_kwargs():
 
 def run_logged(cmd: list) -> int:
     """명령을 실행하고 출력을 한 줄씩 기록한다. 종료 코드를 돌려준다."""
-    proc = subprocess.Popen(cmd, **_popen_kwargs())
-    for raw in proc.stdout:
-        line = raw.rstrip("\n")
-        if "[PROGRESS]" in line:
-            continue
-        say("  " + line)
-    return proc.wait()
+    with subprocess.Popen(cmd, **_popen_kwargs()) as proc:
+        for raw in proc.stdout:
+            line = raw.rstrip("\n")
+            if "[PROGRESS]" in line:
+                continue
+            say("  " + line)
+        return proc.wait()
 
 
 def run_today(force=False, dry_run=False, update=True, today: date = None) -> int:
@@ -220,9 +275,12 @@ def run_today(force=False, dry_run=False, update=True, today: date = None) -> in
     pairs = pick_pairs(origins, dests, state)
     names = {**settings["domestic_airports"], **settings["japan_airports"]}
     say(("다음 자동 검색 짝: " if dry_run else "오늘 검색할 짝: ") + ", ".join(f"{names.get(d, d)}→{names.get(a, a)}" for d, a in pairs))
-    start = today + timedelta(days=cfg["days_ahead"])
-    say(f"출발일: {start:%m/%d}부터 {cfg['days']}일치, 숙박 {'·'.join(str(n) for n in settings['trip_nights'])}박, "
-        f"호출 한도 {cfg['max_calls']}회")
+    runs = plan_runs(pairs, today, cfg, len(dests), furthest_scanned())
+    for start, end, routes in runs:
+        who = "" if len(runs) == 1 else " (" + ", ".join(f"{names.get(d, d)}→{names.get(a, a)}" for d, a in routes) + ")"
+        say(f"출발일: {start:%m/%d}~{end:%m/%d} ({(end - start).days + 1}일치){who}")
+    say(f"오늘부터 {cfg['horizon_days']}일 안쪽은 이미 검색한 것으로 보고 건너뜁니다. "
+        f"숙박 {'·'.join(str(n) for n in settings['trip_nights'])}박, 호출 한도 {cfg['max_calls']}회")
     if dry_run:
         return 0
 
@@ -238,8 +296,13 @@ def run_today(force=False, dry_run=False, update=True, today: date = None) -> in
     say("검색을 시작합니다.")
     DATA_DIR.mkdir(exist_ok=True)
     RUNNING_FILE.write_text(datetime.now().isoformat(timespec="seconds"), encoding="utf-8")
+    code = 0
     try:
-        code = run_logged(build_search_command(pairs, cfg, settings["trip_nights"]))
+        for i, (start, end, routes) in enumerate(runs):
+            last = i == len(runs) - 1
+            rc = run_logged(build_search_command(routes, start, end, today, cfg, settings["trip_nights"],
+                                                 notify=last))
+            code = code or rc  # 하나라도 실패하면 오늘은 다 못 돈 것으로 (다음에 같은 짝으로 다시, 해 둔 건 캐시로 건너뜀)
     finally:
         try:
             RUNNING_FILE.unlink()

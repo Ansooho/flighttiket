@@ -76,11 +76,12 @@ DEFAULTS = {
         "days_ahead": 1,
         "days": 30,
     },
-    # 하루 한 번 자동 검색(daily_search.py): 출발 공항마다 도착 공항을 하나씩 돌아가며 검색
+    # 하루 한 번 자동 검색(daily_search.py): 출발 공항마다 도착 공항을 하나씩 돌아가며,
+    # 오늘부터 horizon_days 일 안쪽은 이미 검색해 둔 것으로 보고 그 뒤의 새 날짜만 검색
     "daily_search": {
         "time": "09:00",            # 작업 스케줄러에 등록할 시각 (daily_search_setup.bat 이 씀)
-        "days_ahead": 1,            # 오늘부터 며칠 뒤를 검색 시작일로 할지
-        "days": 30,                 # 시작일부터 며칠치를 검색할지
+        "horizon_days": 30,         # 오늘부터 이 날수 뒤부터 검색 (그 안쪽은 이미 검색했다고 봄)
+        "days": 0,                  # 한 노선에서 볼 날수. 0이면 도착 공항 수(다음 차례까지 지나는 날수)
         "max_calls": 300,           # 하루 실행의 최대 호출 수
     },
     # Supabase price_history 에 partial(boolean) 열을 직접 만들었을 때만 true 로 바꾸세요.
@@ -193,8 +194,8 @@ def _check_daily_search(raw, base):
     checks = {
         "time": lambda v: (lambda m: f"{int(m.group(1)):02d}:{m.group(2)}" if m else None)(
             _TIME_RE.fullmatch(v.strip()) if isinstance(v, str) else None),
-        "days_ahead": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 300 else None,
-        "days": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 90 else None,
+        "horizon_days": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 300 else None,
+        "days": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 90 else None,
         "max_calls": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 5000 else None,
     }
     for k, v in raw.items():

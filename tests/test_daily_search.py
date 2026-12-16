@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -74,16 +74,87 @@ class PickPairsTests(unittest.TestCase):
         self.assertFalse(ds.already_ran(state, date(2026, 12, 18)))
 
     def test_search_command(self):
-        cmd = ds.build_search_command([("ICN", "FUK"), ("GMP", "KIX")],
-                                      {"days_ahead": 1, "days": 30, "max_calls": 300}, [2, 3], python="py")
+        today = date(2026, 12, 17)
+        cmd = ds.build_search_command([("ICN", "FUK"), ("GMP", "KIX")], date(2027, 1, 16), date(2027, 1, 23), today,
+                                      {"max_calls": 300}, [2, 3], python="py")
         self.assertEqual(cmd[0], "py")
         self.assertEqual(cmd[cmd.index("--pairs") + 1], "ICN:FUK,GMP:KIX")
         self.assertEqual(cmd[cmd.index("--nights") + 1], "2,3")
-        self.assertEqual(cmd[cmd.index("--days-ahead") + 1], "1")
-        self.assertEqual(cmd[cmd.index("--days") + 1], "30")
+        self.assertEqual(cmd[cmd.index("--days-ahead") + 1], "30")
+        self.assertEqual(cmd[cmd.index("--days") + 1], "8")
         self.assertEqual(cmd[cmd.index("--max-calls") + 1], "300")
         self.assertIn("--full-scan", cmd)
         self.assertNotIn("--no-db-sync", cmd)  # Supabase 자동 업로드는 평소처럼
+        self.assertNotIn("--no-notify", cmd)
+        self.assertIn("--no-notify", ds.build_search_command([("ICN", "FUK")], today, today, today,
+                                                             {"max_calls": 1}, [2], notify=False))
+
+
+CFG = {"time": "09:00", "horizon_days": 30, "days": 0, "max_calls": 300}
+DAY0 = date(2026, 12, 16)  # 이날 모든 노선을 다음 날부터 30일치 검색했다고 가정 (12/17~1/15)
+
+
+def day(n):
+    return DAY0 + timedelta(days=n)
+
+
+class WindowTests(unittest.TestCase):
+    def test_only_dates_past_30_days(self):
+        self.assertEqual(ds.search_window(("ICN", "FUK"), day(1), CFG, 8, {}), (day(31), day(38)))
+
+    def test_fills_gap_after_yesterdays_30_day_search(self):
+        furthest = {("ICN", "FUK"): day(30)}  # 어제 검색: 12/17 ~ 1/15
+        self.assertEqual(ds.search_window(("ICN", "FUK"), day(1), CFG, 8, furthest), (day(31), day(38)))
+        furthest = {("ICN", "OKA"): day(30)}  # 첫 바퀴에서 5일째 차례가 온 노선은 1/16부터
+        self.assertEqual(ds.search_window(("ICN", "OKA"), day(5), CFG, 8, furthest), (day(31), day(42)))
+
+    def test_already_covered_further_starts_at_30_days(self):
+        furthest = {("ICN", "FUK"): day(80)}  # 검색 화면에서 멀리까지 봐 둔 경우: 30일째부터 (최근 것은 캐시로 건너뜀)
+        self.assertEqual(ds.search_window(("ICN", "FUK"), day(1), CFG, 8, furthest), (day(31), day(38)))
+
+    def test_old_data_does_not_pull_in_near_dates(self):
+        furthest = {("ICN", "FUK"): day(-5)}  # 오래전 검색만 있으면 가까운 날짜를 다시 보지 않음
+        self.assertEqual(ds.search_window(("ICN", "FUK"), day(1), CFG, 8, furthest), (day(31), day(38)))
+
+    def test_days_and_horizon_settings(self):
+        cfg = dict(CFG, horizon_days=45, days=3)
+        self.assertEqual(ds.search_window(("ICN", "FUK"), day(1), cfg, 8, {}), (day(46), day(48)))
+
+    def test_rotation_keeps_dates_contiguous_for_every_route(self):
+        """어제 30일치 검색 뒤 매일 돌리면, 어느 노선이든 검색한 날짜가 빈틈 없이 이어진다."""
+        state, furthest, covered = {}, {}, {}
+        for o in ORIGINS:
+            for d in DESTS:
+                furthest[(o, d)] = day(30)
+                covered[(o, d)] = {day(i) for i in range(1, 31)}
+        for n in range(1, 25):  # 3바퀴
+            pairs = ds.pick_pairs(ORIGINS, DESTS, state)
+            for s, e, routes in ds.plan_runs(pairs, day(n), CFG, len(DESTS), furthest):
+                for r in routes:
+                    k = s
+                    while k <= e:
+                        covered[r].add(k)
+                        k += timedelta(days=1)
+                    furthest[r] = max(furthest[r], e)
+            state = ds.advance(state, pairs, day(n), "ok")
+        for r, dates in covered.items():
+            self.assertEqual(len(dates), (max(dates) - min(dates)).days + 1, r)  # 빈 날짜 없음
+            self.assertGreaterEqual(max(dates), day(24 + 30), r)  # 오늘(24일째)+30일까지는 늘 덮여 있음
+
+    def test_plan_runs_groups_same_window(self):
+        pairs = [("ICN", "FUK"), ("GMP", "KIX"), ("PUS", "NRT")]
+        runs = ds.plan_runs(pairs, day(1), CFG, 8, {("PUS", "NRT"): day(28)})
+        self.assertEqual(runs, [(day(29), day(38), [("PUS", "NRT")]),
+                                (day(31), day(38), [("ICN", "FUK"), ("GMP", "KIX")])])
+
+    def test_furthest_scanned_reads_progress(self):
+        tmp = Path(tempfile.mkdtemp()) / "progress.json"
+        tmp.write_text(json.dumps({
+            "ICN|FUK|2|2027-01-15": {"price": 1}, "ICN|FUK|3|2027-01-20": {"price": None},
+            "GMP|KIX|2|2027-01-02": {}, "bad-key": {}, "ICN|FUK|2|not-a-date": {},
+        }), encoding="utf-8")
+        self.assertEqual(ds.furthest_scanned(tmp), {("ICN", "FUK"): date(2027, 1, 20), ("GMP", "KIX"): date(2027, 1, 2)})
+        self.assertEqual(ds.furthest_scanned(tmp.with_name("none.json")), {})
 
 
 class WaitForUiTests(unittest.TestCase):
@@ -137,6 +208,7 @@ class RunTodayTests(unittest.TestCase):
             mock.patch.object(ds, "LOG_FILE", data / "daily.log"),
             mock.patch.object(ds, "RUNNING_FILE", data / "daily_search.running"),
             mock.patch.object(ds, "SEARCH_FILE", fake),
+            mock.patch.object(ds, "PROGRESS_FILE", data / "progress.json"),
             mock.patch.object(ds, "ui_search_running", lambda: False),
             mock.patch.object(ds.flight_settings, "load_settings", lambda: json.loads(json.dumps(flight_settings.DEFAULTS))),
             mock.patch.dict(os.environ, {"FAKE_ARGS_OUT": str(self.args_out), "FAKE_EXIT": "0"}),
@@ -157,6 +229,8 @@ class RunTodayTests(unittest.TestCase):
         calls = self.calls()
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][calls[0].index("--pairs") + 1], "ICN:FUK,GMP:KIX,PUS:NRT,TAE:CTS,CJJ:OKA")
+        self.assertEqual(calls[0][calls[0].index("--days-ahead") + 1], "30")  # 30일 안쪽은 건너뜀
+        self.assertEqual(calls[0][calls[0].index("--days") + 1], "8")
         state = ds.load_state()
         self.assertEqual(state["last_run"], "2026-12-17")
         self.assertEqual(state["last"]["ICN"], "FUK")
@@ -177,6 +251,18 @@ class RunTodayTests(unittest.TestCase):
         ds.run_today(update=False, today=date(2026, 12, 18))
         last = self.calls()[-1]
         self.assertEqual(last[last.index("--pairs") + 1], "ICN:NRT,GMP:CTS,PUS:OKA,TAE:NGO,CJJ:OIT")
+
+    def test_split_windows_run_separately_and_notify_once(self):
+        self.data.mkdir(exist_ok=True)
+        (self.data / "progress.json").write_text(json.dumps({"PUS|NRT|2|2027-01-13": {"price": 1}}), encoding="utf-8")
+        self.assertEqual(ds.run_today(update=False, today=date(2026, 12, 17)), 0)
+        calls = self.calls()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][calls[0].index("--pairs") + 1], "PUS:NRT")
+        self.assertEqual(calls[0][calls[0].index("--days-ahead") + 1], "28")  # 1/14 부터
+        self.assertEqual(calls[0][calls[0].index("--days") + 1], "10")
+        self.assertIn("--no-notify", calls[0])
+        self.assertNotIn("--no-notify", calls[1])  # 휴대폰 알림은 마지막에 한 번
 
     def test_failed_search_does_not_advance(self):
         os.environ["FAKE_EXIT"] = "1"
@@ -267,15 +353,15 @@ class DailySettingsTests(unittest.TestCase):
 
     def test_defaults(self):
         self.assertEqual(flight_settings.DEFAULTS["daily_search"],
-                         {"time": "09:00", "days_ahead": 1, "days": 30, "max_calls": 300})
+                         {"time": "09:00", "horizon_days": 30, "days": 0, "max_calls": 300})
 
     def test_override_and_normalize_time(self):
-        s = self._load('{"daily_search": {"time": "7:05", "days": 14}}')
-        self.assertEqual(s["daily_search"], {"time": "07:05", "days_ahead": 1, "days": 14, "max_calls": 300})
+        s = self._load('{"daily_search": {"time": "7:05", "days": 14, "horizon_days": 45}}')
+        self.assertEqual(s["daily_search"], {"time": "07:05", "horizon_days": 45, "days": 14, "max_calls": 300})
 
     def test_bad_values_fall_back(self):
         with self.assertLogs("flight_settings", level="WARNING"):
-            s = self._load('{"daily_search": {"time": "24:00", "days": 0, "max_calls": "많이", "typo": 1}}')
+            s = self._load('{"daily_search": {"time": "24:00", "days": -1, "horizon_days": 0, "max_calls": "많이", "typo": 1}}')
         self.assertEqual(s["daily_search"], flight_settings.DEFAULTS["daily_search"])
         with self.assertLogs("flight_settings", level="WARNING"):
             s = self._load('{"daily_search": "매일"}')
