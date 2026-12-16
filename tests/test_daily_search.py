@@ -28,133 +28,64 @@ ORIGINS = ["ICN", "GMP", "PUS", "TAE", "CJJ"]
 DESTS = ["FUK", "KIX", "NRT", "CTS", "OKA", "NGO", "OIT", "KMJ"]
 
 
-class PickPairsTests(unittest.TestCase):
-    def test_first_day_one_destination_per_origin_spread_out(self):
-        pairs = ds.pick_pairs(ORIGINS, DESTS, {})
-        self.assertEqual(pairs, [("ICN", "FUK"), ("GMP", "KIX"), ("PUS", "NRT"), ("TAE", "CTS"), ("CJJ", "OKA")])
+CFG = {"time": "09:00", "horizon_days": 30, "max_calls": 300}
 
-    def test_next_day_moves_each_origin_to_next_destination(self):
-        state = ds.advance({}, ds.pick_pairs(ORIGINS, DESTS, {}), date(2026, 12, 17), "ok")
-        self.assertEqual(ds.pick_pairs(ORIGINS, DESTS, state),
-                         [("ICN", "KIX"), ("GMP", "NRT"), ("PUS", "CTS"), ("TAE", "OKA"), ("CJJ", "NGO")])
 
-    def test_full_cycle_covers_every_combination_once(self):
-        state, seen = {}, []
-        for i in range(len(DESTS)):
-            pairs = ds.pick_pairs(ORIGINS, DESTS, state)
-            self.assertEqual([d for d, _ in pairs], ORIGINS)  # 출발 공항마다 정확히 하나
-            seen += pairs
-            state = ds.advance(state, pairs, date(2026, 12, 17 + i), "ok")
-        self.assertEqual(sorted(seen), sorted((o, d) for o in ORIGINS for d in DESTS))
-        self.assertEqual(ds.pick_pairs(ORIGINS, DESTS, state), ds.pick_pairs(ORIGINS, DESTS, {}))  # 한 바퀴 뒤 처음으로
+class PlanTests(unittest.TestCase):
+    def test_all_routes_every_day(self):
+        pairs = ds.all_pairs(ORIGINS, DESTS)
+        self.assertEqual(len(pairs), 40)
+        self.assertEqual(set(pairs), {(o, d) for o in ORIGINS for d in DESTS})
+        self.assertEqual(pairs[:2], [("ICN", "FUK"), ("ICN", "KIX")])
+        self.assertEqual(ds.all_pairs([], DESTS), [])
+        self.assertEqual(ds.all_pairs(ORIGINS, []), [])
 
-    def test_failed_or_skipped_run_keeps_same_pairs(self):
-        pairs = ds.pick_pairs(ORIGINS, DESTS, {})
-        for result in ("error_1", "skipped_ui_busy"):
-            state = ds.advance({}, pairs, date(2026, 12, 17), result)
-            self.assertEqual(ds.pick_pairs(ORIGINS, DESTS, state), pairs)
-            self.assertFalse(ds.already_ran(state, date(2026, 12, 17)))
+    def test_only_the_date_30_days_ahead(self):
+        self.assertEqual(ds.target_date(date(2026, 12, 17), CFG), date(2027, 1, 16))
+        self.assertEqual(ds.target_date(date(2026, 12, 18), CFG), date(2027, 1, 17))  # 다음 날은 하루 뒤로 이어짐
+        self.assertEqual(ds.target_date(date(2026, 12, 17), dict(CFG, horizon_days=45)), date(2027, 1, 31))
 
-    def test_removed_destination_and_new_origin(self):
-        state = {"last": {"ICN": "OIT", "XXX": "FUK"}}
-        pairs = ds.pick_pairs(["ICN", "GMP"], ["FUK", "KIX"], state)
-        self.assertEqual(pairs, [("ICN", "FUK"), ("GMP", "KIX")])  # OIT 가 빠졌으면 순서대로 시작
-
-    def test_more_origins_than_destinations(self):
-        self.assertEqual(ds.pick_pairs(ORIGINS, ["FUK", "KIX"], {}),
-                         [("ICN", "FUK"), ("GMP", "KIX"), ("PUS", "FUK"), ("TAE", "KIX"), ("CJJ", "FUK")])
-
-    def test_empty_lists(self):
-        self.assertEqual(ds.pick_pairs([], DESTS, {}), [])
-        self.assertEqual(ds.pick_pairs(ORIGINS, [], {}), [])
-
-    def test_already_ran(self):
-        state = ds.advance({}, [("ICN", "FUK")], date(2026, 12, 17), "ok")
-        self.assertTrue(ds.already_ran(state, date(2026, 12, 17)))
+    def test_record_ok_and_failures(self):
+        pairs = ds.all_pairs(ORIGINS, DESTS)
+        today = date(2026, 12, 17)
+        old = {"last": {"ICN": "FUK"}, "last_pairs": ["ICN:FUK"]}  # 예전 버전의 순서 기록
+        state = ds.record(old, pairs, date(2027, 1, 16), today, "ok")
+        self.assertTrue(ds.already_ran(state, today))
         self.assertFalse(ds.already_ran(state, date(2026, 12, 18)))
+        self.assertEqual(state["last_date"], "2027-01-16")
+        self.assertEqual(state["routes"], 40)
+        self.assertNotIn("last", state)
+        for result in ("error_1", "skipped_ui_busy"):
+            st = ds.record({}, pairs, date(2027, 1, 16), today, result)
+            self.assertFalse(ds.already_ran(st, today))
+            self.assertEqual(st["last_result"], result)
+        # 실패해도 그 전에 끝까지 돈 날 기록은 남는다
+        st = ds.record(state, pairs, date(2027, 1, 17), date(2026, 12, 18), "error_1")
+        self.assertEqual(st["last_run"], "2026-12-17")
 
     def test_search_command(self):
         today = date(2026, 12, 17)
-        cmd = ds.build_search_command([("ICN", "FUK"), ("GMP", "KIX")], date(2027, 1, 16), date(2027, 1, 23), today,
-                                      {"max_calls": 300}, [2, 3], python="py")
+        pairs = ds.all_pairs(ORIGINS, DESTS)
+        cmd = ds.build_search_command(pairs, date(2027, 1, 16), today, {"max_calls": 300}, [2, 3], python="py")
         self.assertEqual(cmd[0], "py")
-        self.assertEqual(cmd[cmd.index("--pairs") + 1], "ICN:FUK,GMP:KIX")
+        self.assertEqual(cmd[cmd.index("--pairs") + 1].split(","), [f"{o}:{d}" for o, d in pairs])
         self.assertEqual(cmd[cmd.index("--nights") + 1], "2,3")
         self.assertEqual(cmd[cmd.index("--days-ahead") + 1], "30")
-        self.assertEqual(cmd[cmd.index("--days") + 1], "8")
+        self.assertEqual(cmd[cmd.index("--days") + 1], "1")
         self.assertEqual(cmd[cmd.index("--max-calls") + 1], "300")
         self.assertIn("--full-scan", cmd)
         self.assertNotIn("--no-db-sync", cmd)  # Supabase 자동 업로드는 평소처럼
         self.assertNotIn("--no-notify", cmd)
-        self.assertIn("--no-notify", ds.build_search_command([("ICN", "FUK")], today, today, today,
+        self.assertIn("--no-notify", ds.build_search_command([("ICN", "FUK")], today, today,
                                                              {"max_calls": 1}, [2], notify=False))
 
-
-CFG = {"time": "09:00", "horizon_days": 30, "days": 0, "max_calls": 300}
-DAY0 = date(2026, 12, 16)  # 이날 모든 노선을 다음 날부터 30일치 검색했다고 가정 (12/17~1/15)
-
-
-def day(n):
-    return DAY0 + timedelta(days=n)
-
-
-class WindowTests(unittest.TestCase):
-    def test_only_dates_past_30_days(self):
-        self.assertEqual(ds.search_window(("ICN", "FUK"), day(1), CFG, 8, {}), (day(31), day(38)))
-
-    def test_fills_gap_after_yesterdays_30_day_search(self):
-        furthest = {("ICN", "FUK"): day(30)}  # 어제 검색: 12/17 ~ 1/15
-        self.assertEqual(ds.search_window(("ICN", "FUK"), day(1), CFG, 8, furthest), (day(31), day(38)))
-        furthest = {("ICN", "OKA"): day(30)}  # 첫 바퀴에서 5일째 차례가 온 노선은 1/16부터
-        self.assertEqual(ds.search_window(("ICN", "OKA"), day(5), CFG, 8, furthest), (day(31), day(42)))
-
-    def test_already_covered_further_starts_at_30_days(self):
-        furthest = {("ICN", "FUK"): day(80)}  # 검색 화면에서 멀리까지 봐 둔 경우: 30일째부터 (최근 것은 캐시로 건너뜀)
-        self.assertEqual(ds.search_window(("ICN", "FUK"), day(1), CFG, 8, furthest), (day(31), day(38)))
-
-    def test_old_data_does_not_pull_in_near_dates(self):
-        furthest = {("ICN", "FUK"): day(-5)}  # 오래전 검색만 있으면 가까운 날짜를 다시 보지 않음
-        self.assertEqual(ds.search_window(("ICN", "FUK"), day(1), CFG, 8, furthest), (day(31), day(38)))
-
-    def test_days_and_horizon_settings(self):
-        cfg = dict(CFG, horizon_days=45, days=3)
-        self.assertEqual(ds.search_window(("ICN", "FUK"), day(1), cfg, 8, {}), (day(46), day(48)))
-
-    def test_rotation_keeps_dates_contiguous_for_every_route(self):
-        """어제 30일치 검색 뒤 매일 돌리면, 어느 노선이든 검색한 날짜가 빈틈 없이 이어진다."""
-        state, furthest, covered = {}, {}, {}
-        for o in ORIGINS:
-            for d in DESTS:
-                furthest[(o, d)] = day(30)
-                covered[(o, d)] = {day(i) for i in range(1, 31)}
-        for n in range(1, 25):  # 3바퀴
-            pairs = ds.pick_pairs(ORIGINS, DESTS, state)
-            for s, e, routes in ds.plan_runs(pairs, day(n), CFG, len(DESTS), furthest):
-                for r in routes:
-                    k = s
-                    while k <= e:
-                        covered[r].add(k)
-                        k += timedelta(days=1)
-                    furthest[r] = max(furthest[r], e)
-            state = ds.advance(state, pairs, day(n), "ok")
-        for r, dates in covered.items():
-            self.assertEqual(len(dates), (max(dates) - min(dates)).days + 1, r)  # 빈 날짜 없음
-            self.assertGreaterEqual(max(dates), day(24 + 30), r)  # 오늘(24일째)+30일까지는 늘 덮여 있음
-
-    def test_plan_runs_groups_same_window(self):
-        pairs = [("ICN", "FUK"), ("GMP", "KIX"), ("PUS", "NRT")]
-        runs = ds.plan_runs(pairs, day(1), CFG, 8, {("PUS", "NRT"): day(28)})
-        self.assertEqual(runs, [(day(29), day(38), [("PUS", "NRT")]),
-                                (day(31), day(38), [("ICN", "FUK"), ("GMP", "KIX")])])
-
-    def test_furthest_scanned_reads_progress(self):
-        tmp = Path(tempfile.mkdtemp()) / "progress.json"
-        tmp.write_text(json.dumps({
-            "ICN|FUK|2|2027-01-15": {"price": 1}, "ICN|FUK|3|2027-01-20": {"price": None},
-            "GMP|KIX|2|2027-01-02": {}, "bad-key": {}, "ICN|FUK|2|not-a-date": {},
-        }), encoding="utf-8")
-        self.assertEqual(ds.furthest_scanned(tmp), {("ICN", "FUK"): date(2027, 1, 20), ("GMP", "KIX"): date(2027, 1, 2)})
-        self.assertEqual(ds.furthest_scanned(tmp.with_name("none.json")), {})
+    def test_default_call_limit_covers_all_routes(self):
+        """40개 노선 x 2박(전부) + 3박(스마트) = 80회, 재시도와 2단계 확인까지 다 해도 한도 안."""
+        n = len(flight_settings.DEFAULTS["domestic_airports"]) * len(flight_settings.DEFAULTS["japan_airports"])
+        nights = len(flight_settings.DEFAULTS["trip_nights"])
+        first = n * nights                      # 1단계
+        worst = first * (1 + flight_settings.DEFAULTS["retry_passes"]) + first  # 재시도 + 2단계 전부
+        self.assertLessEqual(worst, flight_settings.DEFAULTS["daily_search"]["max_calls"])
 
 
 class WaitForUiTests(unittest.TestCase):
@@ -208,7 +139,6 @@ class RunTodayTests(unittest.TestCase):
             mock.patch.object(ds, "LOG_FILE", data / "daily.log"),
             mock.patch.object(ds, "RUNNING_FILE", data / "daily_search.running"),
             mock.patch.object(ds, "SEARCH_FILE", fake),
-            mock.patch.object(ds, "PROGRESS_FILE", data / "progress.json"),
             mock.patch.object(ds, "ui_search_running", lambda: False),
             mock.patch.object(ds.flight_settings, "load_settings", lambda: json.loads(json.dumps(flight_settings.DEFAULTS))),
             mock.patch.dict(os.environ, {"FAKE_ARGS_OUT": str(self.args_out), "FAKE_EXIT": "0"}),
@@ -223,22 +153,27 @@ class RunTodayTests(unittest.TestCase):
             return []
         return [json.loads(l) for l in self.args_out.read_text(encoding="utf-8").splitlines()]
 
-    def test_runs_once_and_advances(self):
+    def test_runs_once_with_all_routes(self):
         day = date(2026, 12, 17)
         self.assertEqual(ds.run_today(update=False, today=day), 0)
         calls = self.calls()
         self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0][calls[0].index("--pairs") + 1], "ICN:FUK,GMP:KIX,PUS:NRT,TAE:CTS,CJJ:OKA")
-        self.assertEqual(calls[0][calls[0].index("--days-ahead") + 1], "30")  # 30일 안쪽은 건너뜀
-        self.assertEqual(calls[0][calls[0].index("--days") + 1], "8")
+        pairs = calls[0][calls[0].index("--pairs") + 1].split(",")
+        self.assertEqual(len(pairs), 40)
+        self.assertEqual(pairs[0], "ICN:FUK")
+        self.assertEqual(pairs[-1], "CJJ:KMJ")
+        self.assertEqual(calls[0][calls[0].index("--days-ahead") + 1], "30")  # 1/16 출발만
+        self.assertEqual(calls[0][calls[0].index("--days") + 1], "1")
         state = ds.load_state()
         self.assertEqual(state["last_run"], "2026-12-17")
-        self.assertEqual(state["last"]["ICN"], "FUK")
+        self.assertEqual(state["last_date"], "2027-01-16")
         self.assertFalse(ds.RUNNING_FILE.exists())
         log = ds.LOG_FILE.read_text(encoding="utf-8")
+        self.assertIn("2027-01-16(토) 출발", log)
+        self.assertIn("40개 노선", log)
         self.assertIn("가짜 검색 끝", log)
         self.assertNotIn("[PROGRESS]", log)
-        self.assertIn("다음 실행 짝: 인천→오사카", log)
+        self.assertIn("내일은 2027-01-17 출발", log)
 
         # 같은 날 다시 불리면 검색하지 않는다
         self.assertEqual(ds.run_today(update=False, today=day), 0)
@@ -247,24 +182,14 @@ class RunTodayTests(unittest.TestCase):
         ds.run_today(force=True, update=False, today=day)
         self.assertEqual(len(self.calls()), 2)
 
-        # 다음 날은 다음 도착 공항
+        # 다음 날은 하루 뒤 날짜, 노선은 그대로 40개
         ds.run_today(update=False, today=date(2026, 12, 18))
         last = self.calls()[-1]
-        self.assertEqual(last[last.index("--pairs") + 1], "ICN:NRT,GMP:CTS,PUS:OKA,TAE:NGO,CJJ:OIT")
+        self.assertEqual(last[last.index("--days-ahead") + 1], "30")
+        self.assertEqual(len(last[last.index("--pairs") + 1].split(",")), 40)
+        self.assertEqual(ds.load_state()["last_date"], "2027-01-17")
 
-    def test_split_windows_run_separately_and_notify_once(self):
-        self.data.mkdir(exist_ok=True)
-        (self.data / "progress.json").write_text(json.dumps({"PUS|NRT|2|2027-01-13": {"price": 1}}), encoding="utf-8")
-        self.assertEqual(ds.run_today(update=False, today=date(2026, 12, 17)), 0)
-        calls = self.calls()
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[0][calls[0].index("--pairs") + 1], "PUS:NRT")
-        self.assertEqual(calls[0][calls[0].index("--days-ahead") + 1], "28")  # 1/14 부터
-        self.assertEqual(calls[0][calls[0].index("--days") + 1], "10")
-        self.assertIn("--no-notify", calls[0])
-        self.assertNotIn("--no-notify", calls[1])  # 휴대폰 알림은 마지막에 한 번
-
-    def test_failed_search_does_not_advance(self):
+    def test_failed_search_runs_again_same_day(self):
         os.environ["FAKE_EXIT"] = "1"
         self.assertEqual(ds.run_today(update=False, today=date(2026, 12, 17)), 1)
         state = ds.load_state()
@@ -272,20 +197,21 @@ class RunTodayTests(unittest.TestCase):
         self.assertEqual(state["last_result"], "error_1")
         self.assertFalse(ds.RUNNING_FILE.exists())
         os.environ["FAKE_EXIT"] = "0"
-        ds.run_today(update=False, today=date(2026, 12, 17))  # 같은 날 다시 불리면 같은 짝으로 재시도
+        ds.run_today(update=False, today=date(2026, 12, 17))  # 같은 날 다시 불리면 다시 검색
         self.assertEqual(self.calls()[0], self.calls()[1])
+        self.assertEqual(ds.load_state()["last_run"], "2026-12-17")
 
     def test_dry_run_searches_nothing(self):
         self.assertEqual(ds.run_today(dry_run=True, update=False, today=date(2026, 12, 17)), 0)
         self.assertEqual(self.calls(), [])
         self.assertEqual(ds.load_state(), {})
 
-    def test_ui_busy_skips_without_advancing(self):
+    def test_ui_busy_skips_without_marking_done(self):
         with mock.patch.object(ds, "wait_for_ui", lambda: False):
             self.assertEqual(ds.run_today(update=False, today=date(2026, 12, 17)), 3)
         self.assertEqual(self.calls(), [])
         self.assertEqual(ds.load_state()["last_result"], "skipped_ui_busy")
-        self.assertNotIn("last", ds.load_state())
+        self.assertNotIn("last_run", ds.load_state())
 
 
 class RunningMarkTests(unittest.TestCase):
@@ -353,15 +279,20 @@ class DailySettingsTests(unittest.TestCase):
 
     def test_defaults(self):
         self.assertEqual(flight_settings.DEFAULTS["daily_search"],
-                         {"time": "09:00", "horizon_days": 30, "days": 0, "max_calls": 300})
+                         {"time": "09:00", "horizon_days": 30, "max_calls": 300})
 
     def test_override_and_normalize_time(self):
-        s = self._load('{"daily_search": {"time": "7:05", "days": 14, "horizon_days": 45}}')
-        self.assertEqual(s["daily_search"], {"time": "07:05", "horizon_days": 45, "days": 14, "max_calls": 300})
+        s = self._load('{"daily_search": {"time": "7:05", "horizon_days": 45, "max_calls": 500}}')
+        self.assertEqual(s["daily_search"], {"time": "07:05", "horizon_days": 45, "max_calls": 500})
+
+    def test_old_days_item_is_ignored_quietly(self):
+        with self.assertNoLogs("flight_settings", level="WARNING"):
+            s = self._load('{"daily_search": {"days": 0, "max_calls": 400}}')
+        self.assertEqual(s["daily_search"], {"time": "09:00", "horizon_days": 30, "max_calls": 400})
 
     def test_bad_values_fall_back(self):
         with self.assertLogs("flight_settings", level="WARNING"):
-            s = self._load('{"daily_search": {"time": "24:00", "days": -1, "horizon_days": 0, "max_calls": "많이", "typo": 1}}')
+            s = self._load('{"daily_search": {"time": "24:00", "horizon_days": 0, "max_calls": "많이", "typo": 1}}')
         self.assertEqual(s["daily_search"], flight_settings.DEFAULTS["daily_search"])
         with self.assertLogs("flight_settings", level="WARNING"):
             s = self._load('{"daily_search": "매일"}')

@@ -692,7 +692,7 @@ def parse_args():
     parser.add_argument(
         "--pairs", type=str, default=None,
         help="출발:도착 짝만 검색 (예: ICN:FUK,GMP:KIX). 주면 --airports/--destinations 대신 이 짝들만 봅니다. "
-        "daily_search.py 가 하루에 출발 공항마다 도착 공항 하나씩 고를 때 씁니다.",
+        "daily_search.py 가 매일 모든 노선을 검색할 때 씁니다.",
     )
     parser.add_argument("--coarse-step", type=int, default=COARSE_STEP_DEFAULT)
     parser.add_argument("--refine-top", type=int, default=REFINE_TOP_DEFAULT)
