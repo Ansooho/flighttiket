@@ -87,6 +87,62 @@ class ShortsServerTest(unittest.TestCase):
         self.assertIn("Invalid API key", msg)
         self.assertNotIn("secret-key", msg)
 
+    # ---- 목소리 고르기 (/api/tts 의 voice) ----
+    def test_parse_voice(self):
+        pv = flight_ui.parse_voice
+        self.assertEqual(pv(""), ("", None))
+        self.assertEqual(pv("edge:ko-KR-InJoonNeural"), ("edge", "ko-KR-InJoonNeural"))
+        self.assertEqual(pv("xi:nPczCjzI2devNBz1zQrb"), ("xi", "nPczCjzI2devNBz1zQrb"))
+        for bad in ("edge:ko-KR-X'/><x", "xi:../../v1/user", "xi:short", "edge:SunHi", "windows"):
+            self.assertEqual(pv(bad), ("", None), bad)
+
+    def tts_with(self, voice, eleven=None, edge=b"MP3"):
+        calls = {"eleven": [], "edge": []}
+
+        def fake_eleven(text, voice_id=None):
+            calls["eleven"].append(voice_id)
+            if isinstance(eleven, Exception):
+                raise eleven
+            return eleven
+
+        def fake_edge(text, v="ko-KR-SunHiNeural"):
+            calls["edge"].append(v)
+            return edge
+
+        flight_ui._TTS_CACHE.clear()
+        with mock.patch.object(flight_ui, "tts_eleven", fake_eleven), mock.patch.object(flight_ui, "_tts_edge", fake_edge):
+            return flight_ui.tts_reply("안녕", voice), calls
+
+    def test_edge_voice_skips_elevenlabs(self):
+        self.write_cfg(elevenlabs_api_key="k")
+        (kind, (data, used, note)), calls = self.tts_with("edge:ko-KR-InJoonNeural", eleven={"engine": "elevenlabs"})
+        self.assertEqual((kind, data, used, note), ("audio", b"MP3", "edge:ko-KR-InJoonNeural", ""))
+        self.assertEqual(calls, {"eleven": [], "edge": ["ko-KR-InJoonNeural"]})
+
+    def test_elevenlabs_voice_is_passed(self):
+        self.write_cfg(elevenlabs_api_key="k")
+        (kind, j), calls = self.tts_with("xi:nPczCjzI2devNBz1zQrb", eleven={"engine": "elevenlabs", "voice": "xi:nPczCjzI2devNBz1zQrb"})
+        self.assertEqual(kind, "json")
+        self.assertEqual(calls["eleven"], ["nPczCjzI2devNBz1zQrb"])
+
+    def test_elevenlabs_voice_without_key_says_so(self):
+        (kind, (data, used, note)), calls = self.tts_with("xi:nPczCjzI2devNBz1zQrb")
+        self.assertEqual((kind, used), ("audio", "edge:ko-KR-SunHiNeural"))
+        self.assertIn("키가 없어서", note)
+        self.assertEqual(calls["eleven"], [])
+
+    def test_elevenlabs_failure_falls_back_with_reason(self):
+        self.write_cfg(elevenlabs_api_key="k")
+        (kind, (data, used, note)), _ = self.tts_with("", eleven=RuntimeError("ElevenLabs 401 API 키를 확인하세요"))
+        self.assertEqual(used, "edge:ko-KR-SunHiNeural")
+        self.assertIn("401", note)
+
+    def test_all_engines_fail_is_an_error(self):
+        with mock.patch.object(flight_ui, "_tts_windows", side_effect=RuntimeError("윈도우가 아니라서")):
+            (kind, msg), _ = self.tts_with("edge:ko-KR-InJoonNeural", edge=b"")
+        self.assertEqual(kind, "error")
+        self.assertIn("윈도우가 아니라서", msg)
+
     def test_pexels_needs_key(self):
         with self.assertRaises(LookupError):
             flight_ui.pexels_photos("Osaka")
@@ -146,13 +202,29 @@ class ShortsFileTest(unittest.TestCase):
         shared = self.read("ui/shorts.js")
         self.assertIn('UP_KEY = "yt_uploads"', shared)
         self.assertIn("cur = { row, dupe: upFind(row) }", shared)
-        self.assertIn("upAdd(cur.row, v)", shared)  # 올리고 나면 기록
+        self.assertIn("upAdd(job.row, v)", shared)  # 올리고 나면 기록
         self.assertIn("그래도 유튜브에 올리기", shared)
 
     def test_bgm_ducks_under_narration(self):
         shared = self.read("ui/shorts.js")
         self.assertIn("function bgm(a, dest, t0, durs, speech = [], dings = [])", shared)
         self.assertIn("bgm(actx, dest, base, durs, speech,", shared)
+
+    def test_upload_resumes(self):
+        shared = self.read("ui/shorts.js")
+        self.assertIn("bytes */${job.blob.size}", shared)  # 끊기면 받은 만큼 물어보고
+        self.assertIn("bytes ${from}-${size - 1}/${size}", shared)  # 나머지만 보내요
+        self.assertIn("이어서 올리기", shared)
+
+    def test_voice_choice_reaches_both_servers(self):
+        self.assertIn("hooks.tts(t, want)", self.read("ui/shorts.js"))
+        self.assertIn("voice: voice || \"\"", self.read("ui/app.js"))
+        dash = self.read("index.html")
+        self.assertIn("JSON.stringify({ text, voice: voice || \"\" })", dash)
+        self.assertIn("localTts(text, voice)", dash)
+        fn = self.read("supabase/functions/tts/index.ts")
+        self.assertIn("parseVoice(voice)", fn)
+        self.assertIn("X-TTS-Voice", fn)
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,13 +2,21 @@
 // 1) 함수 Secrets 에 ELEVENLABS_API_KEY 가 있으면 ElevenLabs 음성 + 글자별 시간(자막용)을 JSON 으로 돌려줘요.
 // 2) 없거나 실패하면 PC의 flight_ui.py 와 같은 Microsoft Edge "소리내어 읽기" 음성(ko-KR-SunHiNeural)을 만들어요.
 // 로그인한 사용자만 부를 수 있어요(Supabase 기본 JWT 검증).
-// 요청: POST { "text": "..." }
-// 응답: application/json {engine, audio_base64, alignment}  또는  audio/mpeg (실패 사유는 X-TTS-Note 헤더)
+// 요청: POST { "text": "...", "voice": "" | "edge:ko-KR-InJoonNeural" | "xi:ElevenLabs목소리ID" }  (voice 는 영상 창에서 고른 목소리)
+// 응답: application/json {engine, audio_base64, alignment, voice}  또는  audio/mpeg (실제로 쓴 목소리는 X-TTS-Voice, 대신 쓴 이유는 X-TTS-Note 헤더)
 
 const TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
 const CHROMIUM = "143.0.3650.75";
 const MAJOR = CHROMIUM.split(".")[0];
-const VOICE = "Microsoft Server Speech Text to Speech Voice (ko-KR, SunHiNeural)";
+const EDGE_VOICE = "ko-KR-SunHiNeural"; // 기본 무료 음성
+const edgeName = (v: string) => { const m = /^([a-z]{2,3}-[A-Z]{2})-([A-Za-z]+Neural)$/.exec(v); return `Microsoft Server Speech Text to Speech Voice (${m![1]}, ${m![2]})`; };
+// 고른 목소리 → ["", ""] 기본 / ["edge", 이름] / ["xi", ID]. 모양이 이상하면 기본으로 (SSML·주소에 들어가는 값이라 엄격하게)
+function parseVoice(v: unknown): [string, string] {
+  const s = String(v || "").trim();
+  let m = /^edge:([a-z]{2,3}-[A-Z]{2}-[A-Za-z]+Neural)$/.exec(s); if (m) return ["edge", m[1]];
+  m = /^xi:([A-Za-z0-9]{10,40})$/.exec(s); if (m) return ["xi", m[1]];
+  return ["", ""];
+}
 const RATE = "+8%";
 const HOST = Deno.env.get("TTS_HOST") || "speech.platform.bing.com";
 const PATH = "/consumer/speech/synthesize/readaloud/edge/v1";
@@ -17,7 +25,7 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Expose-Headers": "X-TTS-Note",
+  "Access-Control-Expose-Headers": "X-TTS-Note, X-TTS-Voice",
 };
 
 // ---- ElevenLabs (선택) ----
@@ -25,8 +33,8 @@ const XI_KEY = (Deno.env.get("ELEVENLABS_API_KEY") || "").trim();
 const XI_VOICE = (Deno.env.get("ELEVENLABS_VOICE_ID") || "cgSgspJ2msm6clMCkdW9").trim(); // 기본: 'Jessica'
 const XI_MODEL = (Deno.env.get("ELEVENLABS_MODEL") || "eleven_multilingual_v2").trim();
 const XI_SPEED = Number(Deno.env.get("ELEVENLABS_SPEED") || "1.05");
-async function eleven(text: string) {
-  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(XI_VOICE)}/with-timestamps?output_format=mp3_44100_128`, {
+async function eleven(text: string, voice = XI_VOICE) {
+  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}/with-timestamps?output_format=mp3_44100_128`, {
     method: "POST",
     headers: { "xi-api-key": XI_KEY, "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
@@ -43,7 +51,7 @@ async function eleven(text: string) {
   }
   const j = await r.json();
   if (!j.audio_base64) throw new Error("ElevenLabs 응답에 음성이 없어요");
-  return { engine: "elevenlabs", audio_base64: j.audio_base64, alignment: j.alignment ?? null };
+  return { engine: "elevenlabs", audio_base64: j.audio_base64, alignment: j.alignment ?? null, voice: "xi:" + voice };
 }
 
 const uuid = () => crypto.randomUUID().replaceAll("-", "");
@@ -163,14 +171,14 @@ const stamp = () => {
 let skew = 0; // 서버 시계와의 차이(초). 403 이면 응답의 Date 로 맞추고 한 번 더 시도해요(edge-tts 와 같은 방식).
 class Rejected extends Error { constructor(msg: string, public date: string | null) { super(msg); } }
 
-async function synth(text: string): Promise<Uint8Array> {
-  try { return await synthOnce(text); }
+async function synth(text: string, voice = EDGE_VOICE): Promise<Uint8Array> {
+  try { return await synthOnce(text, voice); }
   catch (e) {
     if (!(e instanceof Rejected) || !e.date) throw e;
     const server = Date.parse(e.date) / 1000;
     if (!Number.isFinite(server)) throw e;
     skew += server - (Date.now() / 1000 + skew);
-    return await synthOnce(text);
+    return await synthOnce(text, voice);
   }
 }
 
@@ -231,7 +239,7 @@ async function readFrame(r: Reader): Promise<{ op: number; fin: boolean; data: U
   return { op: h[0] & 0x0f, fin: !!(h[0] & 0x80), data };
 }
 
-async function synthOnce(text: string): Promise<Uint8Array> {
+async function synthOnce(text: string, voice: string): Promise<Uint8Array> {
   const q = `?TrustedClientToken=${TOKEN}&ConnectionId=${uuid()}&Sec-MS-GEC=${secMsGecV2(Date.now() / 1000 + skew, TOKEN)}&Sec-MS-GEC-Version=2-${CHROMIUM}`;
   const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
   const conn = await open();
@@ -255,7 +263,7 @@ async function synthOnce(text: string): Promise<Uint8Array> {
     await writeAll(conn, frame(1, enc.encode(`X-Timestamp:${stamp()}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n` +
       `{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n`)));
     await writeAll(conn, frame(1, enc.encode(`X-RequestId:${uuid()}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${stamp()}Z\r\nPath:ssml\r\n\r\n` +
-      `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'><voice name='${VOICE}'>` +
+      `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'><voice name='${edgeName(voice)}'>` +
       `<prosody pitch='+0Hz' rate='${RATE}' volume='+0%'>${esc(text)}</prosody></voice></speak>`)));
     const parts: Uint8Array[] = []; let msgOp = 0, msg: Uint8Array[] = [];
     for (;;) {
@@ -289,16 +297,19 @@ Deno.serve(async (req) => {
   const json = (code: number, obj: unknown) =>
     new Response(JSON.stringify(obj), { status: code, headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" } });
   try {
-    const { text } = await req.json().catch(() => ({ text: "" }));
+    const { text, voice } = await req.json().catch(() => ({ text: "", voice: "" }));
     const t = String(text || "").trim().slice(0, 300);
     if (!t) return json(400, { error: "text 가 비어 있어요" });
+    const [kind, val] = parseVoice(voice);
     let note = "";
-    if (XI_KEY) {
-      try { return json(200, await eleven(t)); }
+    if (kind === "xi" && !XI_KEY) note = "ElevenLabs 키가 없어서 기본 무료 음성(선희)으로 만들었어요";
+    else if (kind !== "edge" && XI_KEY) {
+      try { return json(200, await eleven(t, kind === "xi" ? val : XI_VOICE)); }
       catch (e) { note = `ElevenLabs 실패해서 기본 음성 사용 (${(e as Error).message.slice(0, 150)})`; }
     }
-    const audio = await synth(t);
-    const h: Record<string, string> = { ...CORS, "Content-Type": "audio/mpeg", "Cache-Control": "no-store" };
+    const edge = kind === "edge" ? val : EDGE_VOICE;
+    const audio = await synth(t, edge);
+    const h: Record<string, string> = { ...CORS, "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "X-TTS-Voice": "edge:" + edge };
     if (note) h["X-TTS-Note"] = encodeURIComponent(note);
     return new Response(audio, { headers: h });
   } catch (e) {

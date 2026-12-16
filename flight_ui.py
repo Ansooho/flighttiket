@@ -260,6 +260,20 @@ SHORTS_CONFIG = BASE / "shorts_config.json"
 ELEVEN_VOICE = "cgSgspJ2msm6clMCkdW9"   # 기본 목소리 (ElevenLabs 기본 제공 'Jessica'). shorts_config.json 에서 바꿀 수 있어요.
 ELEVEN_MODEL = "eleven_multilingual_v2"
 TTS_CACHE_DIR = BASE / "data" / "tts_cache"  # 같은 문장은 다시 만들지 않아요 (ElevenLabs 글자 수 절약)
+EDGE_VOICE = "ko-KR-SunHiNeural"  # 기본 무료 음성 (Microsoft Edge 소리내어 읽기)
+
+
+def parse_voice(v: str):
+    """영상 창에서 고른 목소리 → ("", None) 기본 / ("edge", "ko-KR-InJoonNeural") / ("xi", ElevenLabs 목소리 ID).
+    모양이 이상하면 기본으로 봅니다(주소·SSML 에 그대로 들어가는 값이라 엄격하게)."""
+    v = (v or "").strip()
+    m = re.fullmatch(r"edge:([a-z]{2,3}-[A-Z]{2}-[A-Za-z]+Neural)", v)
+    if m:
+        return "edge", m.group(1)
+    m = re.fullmatch(r"xi:([A-Za-z0-9]{10,40})", v)
+    if m:
+        return "xi", m.group(1)
+    return "", None
 
 
 def shorts_config() -> dict:
@@ -286,7 +300,7 @@ def _http_error(e, name: str) -> RuntimeError:
     return RuntimeError(f"{name} {e.code} " + " · ".join(x for x in (hint, msg[:160]) if x))
 
 
-def tts_eleven(text: str):
+def tts_eleven(text: str, voice_id: str = None):
     """ElevenLabs 나레이션 + 글자별 시간(자막용). 키가 없으면 None.
     돌려주는 값: {"engine": "elevenlabs", "audio_base64": mp3, "alignment": {characters, character_start_times_seconds, ...}}"""
     import hashlib
@@ -296,7 +310,7 @@ def tts_eleven(text: str):
     key = str(cfg.get("elevenlabs_api_key") or "").strip()
     if not key:
         return None
-    voice = str(cfg.get("elevenlabs_voice_id") or ELEVEN_VOICE).strip()
+    voice = voice_id or str(cfg.get("elevenlabs_voice_id") or ELEVEN_VOICE).strip()
     model = str(cfg.get("elevenlabs_model") or ELEVEN_MODEL).strip()
     speed = float(cfg.get("elevenlabs_speed") or 1.05)
     cache = TTS_CACHE_DIR / (hashlib.sha1(f"{voice}|{model}|{speed}|{text}".encode("utf-8")).hexdigest() + ".json")
@@ -321,7 +335,7 @@ def tts_eleven(text: str):
         raise _http_error(e, "ElevenLabs") from None
     if not j.get("audio_base64"):
         raise RuntimeError("ElevenLabs 응답에 음성이 없어요")
-    out = {"engine": "elevenlabs", "audio_base64": j["audio_base64"], "alignment": j.get("alignment")}
+    out = {"engine": "elevenlabs", "audio_base64": j["audio_base64"], "alignment": j.get("alignment"), "voice": "xi:" + voice}
     try:
         TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(out), encoding="utf-8")
@@ -363,13 +377,13 @@ def pexels_photos(q: str) -> list:
     return out
 
 
-def _tts_edge(text: str) -> bytes:
+def _tts_edge(text: str, voice: str = EDGE_VOICE) -> bytes:
     import asyncio
     import edge_tts
 
     async def go():
         buf = b""
-        async for ch in edge_tts.Communicate(text, "ko-KR-SunHiNeural", rate="+8%").stream():
+        async for ch in edge_tts.Communicate(text, voice, rate="+8%").stream():
             if ch["type"] == "audio":
                 buf += ch["data"]
         return buf
@@ -409,21 +423,23 @@ def _tts_windows(text: str) -> bytes:
             pass
 
 
-def tts_mp3(text: str) -> bytes:
-    """나레이션 음성 생성: 1) edge-tts(자연스러움, 인터넷 필요) 2) 실패하면 윈도우 내장 한국어 음성."""
+def tts_audio(text: str, edge_voice: str = EDGE_VOICE):
+    """나레이션 음성 생성: 1) edge-tts(자연스러움, 인터넷 필요) 2) 실패하면 윈도우 내장 한국어 음성.
+    돌려주는 값: (음성 바이트, 실제로 쓴 목소리 "edge:이름" 또는 "windows"). 둘 다 실패하면 (b"", "")."""
     global _TTS_ERR
     text = text.strip()
     if not text:
-        return b""
-    if text in _TTS_CACHE:
-        return _TTS_CACHE[text]
+        return b"", ""
+    key = (edge_voice, text)
+    if key in _TTS_CACHE:
+        return _TTS_CACHE[key]
     errs = []
-    for name, fn in (("edge-tts", _tts_edge), ("윈도우 음성", _tts_windows)):
+    for name, used, fn in (("edge-tts", "edge:" + edge_voice, lambda t: _tts_edge(t, edge_voice)), ("윈도우 음성", "windows", _tts_windows)):
         try:
             data = fn(text)
             if data:
-                _TTS_CACHE[text] = data
-                return data
+                _TTS_CACHE[key] = (data, used)
+                return data, used
             errs.append(f"{name}: 데이터 없음")
         except ImportError:
             errs.append(f"{name}: 설치 안 됨")
@@ -433,7 +449,37 @@ def tts_mp3(text: str) -> bytes:
             tb = traceback.extract_tb(e.__traceback__)[-1]
             errs.append(f"{name}: {type(e).__name__}: {str(e)[:100]} ({Path(tb.filename).name}:{tb.lineno})")
     _TTS_ERR = " / ".join(errs)
-    return b""
+    return b"", ""
+
+
+def tts_mp3(text: str) -> bytes:
+    """기본 목소리로 만든 음성 바이트만 (예전 이름 그대로 남겨 둠)."""
+    return tts_audio(text)[0]
+
+
+def tts_reply(text: str, voice: str = ""):
+    """/api/tts 가 돌려줄 내용. 고른 목소리(voice)를 따르되, 안 되면 다른 목소리로 대신 만들고 note 에 이유를 적어요.
+    돌려주는 값: ("json", dict) 또는 ("audio", (바이트, 실제 목소리, note)) 또는 ("error", 메시지)."""
+    kind, val = parse_voice(voice)
+    note = ""
+    if kind != "edge" and text:
+        has_key = bool(str(shorts_config().get("elevenlabs_api_key") or "").strip())
+        if kind == "xi" and not has_key:
+            note = "ElevenLabs 키가 없어서 기본 무료 음성(선희)으로 만들었어요"
+        else:
+            try:
+                j = tts_eleven(text, val if kind == "xi" else None)
+                if j:
+                    return "json", j
+            except Exception as e:
+                print("[TTS] ElevenLabs 실패:", e)
+                note = f"ElevenLabs 실패해서 기본 음성 사용 ({str(e)[:150]})"
+    data, used = tts_audio(text, val if kind == "edge" else EDGE_VOICE)
+    if not data:
+        return "error", " / ".join(x for x in (note, _TTS_ERR) if x) or "나레이션을 만들 수 없어요."
+    if kind == "edge" and used != "edge:" + val:
+        note = f"{val} 목소리를 만들지 못해서 윈도우 음성으로 만들었어요"
+    return "audio", (data, used, note)
 
 
 def history(q) -> list:
@@ -503,22 +549,21 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/results":
             return self._json(200, read_results())
         # index.html(폰 대시보드를 PC에서 열 때)은 다른 주소라서 CORS 를 열어 둡니다.
-        cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "X-TTS-Note"}
+        cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "X-TTS-Note, X-TTS-Voice"}
         if path == "/api/tts":
-            text = (urllib.parse.parse_qs(query).get("text") or [""])[0][:300].strip()
-            note = ""
-            try:
-                j = tts_eleven(text) if text else None
-                if j:
-                    return self._json(200, j, cors)
-            except Exception as e:
-                print("[TTS] ElevenLabs 실패:", e)
-                note = f"ElevenLabs 실패해서 기본 음성 사용 ({str(e)[:150]})"
-            data = tts_mp3(text)
-            if not data:
-                return self._json(501, {"error": " / ".join(x for x in (note, _TTS_ERR) if x) or "나레이션을 만들 수 없어요."}, cors)
+            qs = urllib.parse.parse_qs(query)
+            text = (qs.get("text") or [""])[0][:300].strip()
+            kind, out = tts_reply(text, (qs.get("voice") or [""])[0])
+            if kind == "json":
+                return self._json(200, out, cors)
+            if kind == "error":
+                return self._json(501, {"error": out}, cors)
+            data, used, note = out
             ctype = "audio/wav" if data[:4] == b"RIFF" else "audio/mpeg"
-            return self._send(200, data, ctype, {**cors, "X-TTS-Note": urllib.parse.quote(note)} if note else cors)
+            h = {**cors, "X-TTS-Voice": used}
+            if note:
+                h["X-TTS-Note"] = urllib.parse.quote(note)
+            return self._send(200, data, ctype, h)
         if path == "/api/photos":
             try:
                 return self._json(200, {"photos": pexels_photos((urllib.parse.parse_qs(query).get("q") or [""])[0])}, cors)

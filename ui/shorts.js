@@ -4,10 +4,12 @@
 //
 // SHORTS.make(row, hooks)
 //   hooks.history(row)  -> 같은 노선·날짜의 이전 가격 [{price, scanned_at}]  (없어도 됨)
-//   hooks.tts(text)     -> SHORTS.readTts(fetch 응답) 의 결과 {audio, align, note}  (ArrayBuffer 도 받음)
+//   hooks.tts(text, voice) -> SHORTS.readTts(fetch 응답) 의 결과 {audio, align, note, voice}  (ArrayBuffer 도 받음)
+//                         voice 는 영상 창에서 고른 목소리("", "edge:이름", "xi:ID"). 서버에 그대로 넘겨 주세요.
 //   hooks.photos(query) -> [{url, by, link}]  Pexels 사진 목록 (없거나 실패하면 그림 배경)
 //   hooks.before        -> 녹화 전에 기다릴 Promise (유튜브 로그인)
-//   hooks.done(blob)    -> 완성된 영상
+//   hooks.done(blob, {silent, missing}) -> 완성된 영상과 빠진 나레이션 수
+//   hooks.again()       -> "이 목소리로 다시 만들기"를 눌렀을 때 (없으면 같은 hooks로 다시 만들어요)
 //
 // window.ytMake(row, hooks): 위 SHORTS.make 에 유튜브 업로드를 붙인 것 (파일 아래쪽). 두 화면은 이걸 불러요.
 window.SHORTS = (() => {
@@ -297,9 +299,9 @@ window.SHORTS = (() => {
     if ((res.headers.get("Content-Type") || "").includes("json")) {
       const j = await res.json(), bin = atob(j.audio_base64 || ""), u8 = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-      return { audio: u8.buffer, align: j.alignment || null, engine: j.engine || "", note };
+      return { audio: u8.buffer, align: j.alignment || null, engine: j.engine || "", note, voice: res.headers.get("X-TTS-Voice") || j.voice || "" };
     }
-    return { audio: await res.arrayBuffer(), align: null, engine: "", note };
+    return { audio: await res.arrayBuffer(), align: null, engine: "", note, voice: res.headers.get("X-TTS-Voice") || "" };
   }
   const loadImg = (url) => new Promise((ok, no) => {
     const im = new Image(); im.crossOrigin = "anonymous"; im.decoding = "async";
@@ -324,12 +326,81 @@ window.SHORTS = (() => {
     return { photos, err: photos.length ? "" : (err && err.reason && err.reason.message) || (picked.length ? "사진을 불러오지 못했어요" : "") };
   }
 
+  // ---------- 나레이션 목소리 ----------
+  // 영상 창 위쪽에 "목소리" 칸을 붙여요. 고른 값은 이 브라우저에 저장돼요(localStorage "tts_voice").
+  //   ""          기본: ElevenLabs 키가 있으면 설정한 목소리, 없으면 선희
+  //   "edge:이름" Microsoft 무료 음성 (ElevenLabs 키가 있어도 이 목소리로)
+  //   "xi:ID"     ElevenLabs 목소리 (키가 없거나 실패하면 선희로 대신 만들고 알려 줘요)
+  const VOICES = [
+    ["", "기본 (설정대로)"],
+    ["edge:ko-KR-SunHiNeural", "선희 · 여성 (무료)"],
+    ["edge:ko-KR-InJoonNeural", "인준 · 남성 (무료)"],
+    ["xi:cgSgspJ2msm6clMCkdW9", "Jessica · 여성 (ElevenLabs)"],
+    ["xi:EXAVITQu4vr4xnzDN7ka", "Sarah · 여성 (ElevenLabs)"],
+    ["xi:nPczCjzI2devNBz1zQrb", "Brian · 남성 (ElevenLabs)"],
+    ["xi:JBFqnCBsd6RMkjVDRZzb", "George · 남성 (ElevenLabs)"],
+    ["xi:", "ElevenLabs 목소리 ID 직접 입력"],
+  ];
+  const SAMPLE = "안녕하세요! 오늘의 일본 항공권 특가를 알려 드릴게요.";
+  const voiceName = (v) => {
+    const hit = VOICES.find(([k]) => k && k === v); if (hit) return hit[1].split(" ")[0];
+    if (v === "windows") return "윈도우 음성";
+    if (v.startsWith("xi:")) return "ElevenLabs 목소리(" + v.slice(3, 9) + "…)";
+    return v.startsWith("edge:") ? v.slice(5) : v;
+  };
+  const vStore = { get: () => { try { return localStorage.getItem("tts_voice") || ""; } catch { return ""; } }, set: (v) => { try { localStorage.setItem("tts_voice", v); } catch {} } };
+  let last = null, busy = false; // 마지막으로 만든 영상(다시 만들기·미리 듣기용), 만드는 중인지
+  const vEl = (id) => document.getElementById(id);
+  (function voiceUi() {
+    const box = document.createElement("div"); box.id = "v-voice-row";
+    box.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;margin:8px 0 0";
+    box.innerHTML = '<label>목소리 <select id="v-voice"></select></label>' +
+      '<input id="v-voice-id" placeholder="ElevenLabs 목소리 ID" autocomplete="off" hidden style="width:13em">' +
+      '<button type="button" id="v-try">미리 듣기</button><button type="button" id="v-redo" hidden>이 목소리로 다시 만들기</button>' +
+      '<span id="v-voice-msg"></span>';
+    const at = vEl("yt") || vEl("vs"); at.parentNode.insertBefore(box, at);
+    const sel = vEl("v-voice"), idIn = vEl("v-voice-id");
+    VOICES.forEach(([k, t]) => { const o = document.createElement("option"); o.value = k; o.textContent = t; sel.appendChild(o); });
+    const saved = vStore.get();
+    if (VOICES.some(([k]) => k === saved)) sel.value = saved;
+    else if (saved.startsWith("xi:")) { sel.value = "xi:"; idIn.value = saved.slice(3); }
+    idIn.hidden = sel.value !== "xi:";
+    const save = () => { idIn.hidden = sel.value !== "xi:"; vStore.set(sel.value === "xi:" ? "xi:" + idIn.value.trim() : sel.value); vEl("v-voice-msg").textContent = ""; };
+    sel.addEventListener("change", save); idIn.addEventListener("change", save);
+    vEl("v-try").addEventListener("click", tryVoice);
+    vEl("v-redo").addEventListener("click", () => { if (last && !busy) last.again(); });
+  })();
+  // 지금 고른 목소리. 직접 입력한 ID가 이상하면 기본으로 (서버도 한 번 더 걸러요)
+  function chosenVoice() {
+    const sel = vEl("v-voice").value;
+    if (sel !== "xi:") return sel;
+    const id = vEl("v-voice-id").value.trim();
+    return /^[A-Za-z0-9]{10,40}$/.test(id) ? "xi:" + id : "";
+  }
+  async function tryVoice() {
+    const m = vEl("v-voice-msg"), b = vEl("v-try");
+    if (!last || !last.tts) { m.textContent = "영상을 한 번 만들면 들어 볼 수 있어요"; return; }
+    if (vEl("v-voice").value === "xi:" && !chosenVoice()) { m.textContent = "⚠ 목소리 ID를 확인해 주세요 (영문·숫자 10자 이상)"; return; }
+    const want = chosenVoice(); b.disabled = true; m.textContent = "목소리 받는 중...";
+    try {
+      let v = await last.tts(SAMPLE, want); if (v instanceof ArrayBuffer) v = { audio: v };
+      if (!v || !v.audio) throw new Error("음성 데이터가 없어요");
+      const u = URL.createObjectURL(new Blob([v.audio])), a = new Audio(u);
+      a.onended = () => URL.revokeObjectURL(u); await a.play();
+      m.textContent = (v.voice && want && v.voice !== want ? `⚠ ${voiceName(want)} 대신 ${voiceName(v.voice)}(으)로 들려 드려요` : "▶ " + (v.voice ? voiceName(v.voice) : voiceName(want) || "기본 목소리")) + (v.note ? " · " + v.note : "");
+    } catch (e) { m.textContent = "⚠ 미리 듣기 실패: " + e.message; }
+    finally { b.disabled = false; }
+  }
+
   let vUrl = null;
   async function make(row, hooks) {
     const g = (id) => document.getElementById(id), dlg = g("vd"), cv = g("vc"), st = g("vs"), vid = g("vv"), dl = g("vdl");
     if (vUrl) { URL.revokeObjectURL(vUrl); vUrl = null; }
-    vid.hidden = true; dl.hidden = true; cv.hidden = false; vid.removeAttribute("src"); dlg.showModal();
-    if (typeof MediaRecorder === "undefined" || !cv.captureStream) { st.textContent = "이 브라우저는 영상 녹화를 지원하지 않아요. Chrome/Edge를 사용하세요."; return; }
+    vid.hidden = true; dl.hidden = true; cv.hidden = false; vid.removeAttribute("src"); if (!dlg.open) dlg.showModal();
+    last = { tts: hooks.tts, again: hooks.again || (() => make(row, hooks)) }; busy = true;
+    vEl("v-redo").hidden = true; vEl("v-try").disabled = true; vEl("v-voice-msg").textContent = ""; st.style.whiteSpace = "pre-line";
+    const want = chosenVoice();
+    if (typeof MediaRecorder === "undefined" || !cv.captureStream) { st.textContent = "이 브라우저는 영상 녹화를 지원하지 않아요. Chrome/Edge를 사용하세요."; busy = false; vEl("v-try").disabled = false; return; }
     let actx;
     try {
       if (hooks.before) { st.textContent = "유튜브 로그인 확인 중..."; await hooks.before; }
@@ -337,15 +408,17 @@ window.SHORTS = (() => {
       const photoP = getPhotos(row, hooks.photos, SCENES.length).catch((e) => ({ photos: [], err: e.message }));
       let delta = null; try { delta = deltaFrom(hooks.history ? await hooks.history(row) : [], row); } catch {}
       const I = info(row, delta), texts = script(row, I);
-      st.textContent = "나레이션 만드는 중...";
+      st.textContent = "나레이션 만드는 중..." + (want ? ` (${voiceName(want)})` : "");
       const AC = window.AudioContext || window.webkitAudioContext; actx = new AC(); await actx.resume();
-      const clips = [], aligns = [], notes = new Set(); let ttsErr = "", engine = "";
-      for (const t of texts) {
+      const clips = [], aligns = [], notes = new Set(), used = new Set(); let ttsErr = "", engine = "";
+      for (const [i, t] of texts.entries()) {
         try {
-          let v = await hooks.tts(t); if (v instanceof ArrayBuffer) v = { audio: v };
-          clips.push(v && v.audio ? await actx.decodeAudioData(v.audio) : null); aligns.push(v && v.align);
-          if (v && v.note) notes.add(v.note); if (v && v.engine) engine = v.engine;
-        } catch (e) { clips.push(null); aligns.push(null); ttsErr = ttsErr || e.message; }
+          let v = await hooks.tts(t, want); if (v instanceof ArrayBuffer) v = { audio: v };
+          if (!v || !v.audio) throw new Error("음성 데이터가 없어요");
+          let buf; try { buf = await actx.decodeAudioData(v.audio); } catch { throw new Error("받은 음성 파일을 읽지 못했어요"); }
+          clips.push(buf); aligns.push(v.align);
+          if (v.note) notes.add(v.note); if (v.engine) engine = v.engine; used.add(v.voice || "");
+        } catch (e) { clips.push(null); aligns.push(null); ttsErr = ttsErr || `${i + 1}번 장면: ${e.message}`; }
       }
       const narr = clips.some(Boolean), MIN = [3.4, 3.6, 3.8, 3.4];
       const durs = texts.map((_, i) => Math.max(MIN[i], clips[i] ? LEAD + clips[i].duration + TAIL : MIN[i]));
@@ -380,15 +453,19 @@ window.SHORTS = (() => {
       const blob = new Blob(chunks, { type: mt.split(";")[0] }); vUrl = URL.createObjectURL(blob);
       vid.src = vUrl; vid.hidden = false; cv.hidden = true; dl.href = vUrl; dl.hidden = false;
       dl.download = `shorts_${row.dep}-${row.arr}_${row.dep_date.replaceAll("-", "")}.${ext}`;
-      const extra = [];
-      if (!narr) extra.push("음성 없이 만들었어요: " + (ttsErr || "나레이션을 받지 못했어요"));
-      else extra.push(engine === "elevenlabs" ? "ElevenLabs 음성" : "기본 음성");
-      notes.forEach((n) => extra.push(n));
+      // 나레이션 문제는 맨 앞에 ⚠ 로 따로 적어요 (조용히 넘어가지 않게)
+      const warn = [], extra = [], missing = clips.filter((c) => !c).length, got = [...used].filter(Boolean);
+      if (!narr) warn.push("⚠ 나레이션을 하나도 못 만들어서 목소리 없이 만들었어요. " + (ttsErr || "음성 서버 응답이 없었어요"));
+      else if (missing) warn.push(`⚠ ${texts.length}개 장면 중 ${missing}개는 목소리가 빠졌어요. ${ttsErr}`);
+      if (narr && want && got.some((v) => v !== want)) warn.push(`⚠ 고른 목소리(${voiceName(want)}) 대신 ${[...new Set(got.filter((v) => v !== want))].map(voiceName).join(", ")}(으)로 만들었어요` + (notes.size ? `. ${[...notes].join(" / ")}` : ""));
+      else if (narr && want && used.has("")) warn.push(`⚠ 음성 서버가 예전 버전이라 고른 목소리(${voiceName(want)})를 못 썼을 수 있어요. 폰 대시보드라면 Supabase의 tts 함수를 다시 배포해 주세요`);
+      else notes.forEach((n) => extra.push(n));
+      if (narr) extra.unshift("목소리: " + (got.length ? [...new Set(got)].map(voiceName).join(", ") : engine === "elevenlabs" ? "ElevenLabs" : "기본 음성"));
       if (!ph.photos.length) extra.push("사진 없이 그림 배경" + (ph.err ? ": " + ph.err : ""));
-      st.textContent = `완성! (${ext.toUpperCase()}, ${TOT.toFixed(0)}초) · ` + extra.join(" · ");
-      if (hooks.done) hooks.done(blob);
+      st.textContent = (warn.length ? warn.join("\n") + "\n" : "") + `완성! (${ext.toUpperCase()}, ${TOT.toFixed(0)}초) · ` + extra.join(" · ");
+      if (hooks.done) hooks.done(blob, { silent: !narr, missing });
     } catch (e) { st.textContent = "영상 생성 실패: " + e.message; }
-    finally { try { actx && actx.close(); } catch {} }
+    finally { try { actx && actx.close(); } catch {} busy = false; vEl("v-try").disabled = false; vEl("v-redo").hidden = false; }
   }
   // ---------- 배경음 (파일 없이 Web Audio 로 그때그때 만들어요) ----------
   // 112 BPM, C-G-Am-F 진행: 부드러운 패드 + 8분음표 아르페지오 + 베이스 + 약한 킥·하이햇.
@@ -451,7 +528,7 @@ window.SHORTS = (() => {
   document.getElementById("vclose").addEventListener("click", () => document.getElementById("vd").close());
   document.getElementById("vd").addEventListener("close", () => document.getElementById("vv").pause());
   // _draw/_info/_script/_caps 는 미리보기·점검용
-  return { make, readTts, _draw: draw, _info: info, _script: script, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _getPhotos: getPhotos };
+  return { make, readTts, voice: chosenVoice, VOICES, _draw: draw, _info: info, _script: script, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _getPhotos: getPhotos };
 })();
 
 // ===== 유튜브 쇼츠 업로드 (YouTube Data API v3, 브라우저에서 구글 로그인) =====
@@ -475,7 +552,7 @@ window.SHORTS = (() => {
     g("yt-auto").addEventListener("change", () => { ls.set("yt_auto", g("yt-auto").checked ? "1" : "0"); loadGis(); });
     g("yt-priv").addEventListener("change", () => ls.set("yt_priv", g("yt-priv").value));
     const msg = (t, html) => { const m = g("yt-msg"); if (html) m.innerHTML = t; else m.textContent = t; };
-    const upBtn = (dupe) => { const b = g("yt-up"); b.textContent = dupe ? "▶ 그래도 유튜브에 올리기" : "▶ 유튜브 업로드"; b.hidden = false; };
+    const upBtn = (dupe, resume) => { const b = g("yt-up"); b.textContent = resume ? "▶ 이어서 올리기" : dupe ? "▶ 그래도 유튜브에 올리기" : "▶ 유튜브 업로드"; b.hidden = false; };
 
     // ---------- 업로드 기록 (같은 특가를 두 번 올리지 않게) ----------
     // 이 브라우저의 localStorage "yt_uploads" 에 노선·날짜별로 남겨요. PC 화면과 폰 대시보드는 주소가 달라 기록도 따로예요.
@@ -552,28 +629,76 @@ window.SHORTS = (() => {
         status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false } };
     }
 
-    function upload(tok, blob, r) {
+    // ---------- 업로드 (끊기면 이어 올리기) ----------
+    // 유튜브 "재개 가능 업로드": 처음에 세션 주소(loc)를 받고, 끊기면 서버에 몇 바이트까지 받았는지 물어본 뒤 나머지만 보내요.
+    // 세션 주소는 영상(job)에 붙여 두어서, 자동 재시도가 다 실패해도 버튼을 다시 누르면 이어서 올라가요.
+    // (영상 자체는 메모리에만 있어서 창을 닫거나 새로고침하면 이어 올릴 수 없어요.)
+    const RETRY = [2, 4, 8, 16, 30]; // 자동 재시도 간격(초)
+    const sleep = (s) => new Promise((ok) => setTimeout(ok, s * 1000));
+    const online = (s) => (navigator.onLine === false ? new Promise((ok) => { const t = setTimeout(ok, s * 1000); window.addEventListener("online", () => { clearTimeout(t); ok(); }, { once: true }); }) : sleep(s));
+    const pct = (job, n) => Math.min(99, Math.floor((n / job.blob.size) * 100));
+    const cutErr = (m) => Object.assign(new Error(m), { retry: true });
+    function xhr(method, url, tok, headers, body, onProg) {
       return new Promise((ok, no) => {
-        const x = new XMLHttpRequest();
-        x.open("POST", "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status");
+        const x = new XMLHttpRequest(); x.open(method, url);
         x.setRequestHeader("Authorization", "Bearer " + tok);
-        x.setRequestHeader("Content-Type", "application/json; charset=UTF-8");
-        x.setRequestHeader("X-Upload-Content-Type", blob.type || "video/webm");
-        x.setRequestHeader("X-Upload-Content-Length", String(blob.size));
-        x.onerror = () => no(new Error("네트워크 오류"));
-        x.onload = () => {
-          const loc = x.getResponseHeader("Location");
-          if (x.status !== 200 || !loc) return no(apiErr(x));
-          const y = new XMLHttpRequest(); y.open("PUT", loc);
-          y.setRequestHeader("Authorization", "Bearer " + tok);
-          y.setRequestHeader("Content-Type", blob.type || "video/webm");
-          y.upload.onprogress = (e) => e.lengthComputable && msg(`유튜브에 올리는 중... ${Math.round(e.loaded / e.total * 100)}%`);
-          y.onerror = () => no(new Error("업로드 중 네트워크 오류"));
-          y.onload = () => { if (y.status === 200 || y.status === 201) { try { return ok(JSON.parse(y.responseText)); } catch {} } no(apiErr(y)); };
-          y.send(blob);
-        };
-        x.send(JSON.stringify(meta(r)));
+        Object.entries(headers).forEach(([k, v]) => x.setRequestHeader(k, v));
+        if (onProg && x.upload) x.upload.onprogress = (e) => onProg(e.loaded);
+        x.onerror = () => no(cutErr("네트워크 오류"));
+        x.ontimeout = () => no(cutErr("응답 시간 초과"));
+        x.onload = () => ok(x);
+        x.send(body === undefined ? null : body);
       });
+    }
+    const isDone = (x) => x.status === 200 || x.status === 201;
+    const video = (x) => { try { return JSON.parse(x.responseText); } catch { throw apiErr(x); } };
+    async function openSession(tok, job) {
+      const x = await xhr("POST", "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", tok, {
+        "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": job.blob.type || "video/webm", "X-Upload-Content-Length": String(job.blob.size),
+      }, JSON.stringify(meta(job.row)));
+      const loc = x.getResponseHeader("Location");
+      if (x.status !== 200 || !loc) throw apiErr(x);
+      job.loc = loc; job.sent = 0;
+    }
+    // 서버가 받은 만큼 묻기: 끝났으면 {video}, 아니면 {next: 다음에 보낼 바이트 위치}
+    async function ask(tok, job) {
+      const x = await xhr("PUT", job.loc, tok, { "Content-Range": `bytes */${job.blob.size}` });
+      if (isDone(x)) return { video: video(x) };
+      if (x.status === 308) { const m = /bytes=0-(\d+)/.exec(x.getResponseHeader("Range") || ""); return { next: m ? Number(m[1]) + 1 : 0 }; }
+      if (x.status === 404 || x.status === 410) { job.loc = null; return { next: 0, fresh: true }; } // 세션이 만료됨: 처음부터
+      if (x.status >= 500) throw cutErr(`유튜브 서버 오류 ${x.status}`);
+      throw apiErr(x);
+    }
+    async function putFrom(tok, job, from) {
+      const size = job.blob.size, body = from ? job.blob.slice(from) : job.blob;
+      const h = { "Content-Type": job.blob.type || "video/webm" }; if (from) h["Content-Range"] = `bytes ${from}-${size - 1}/${size}`;
+      const x = await xhr("PUT", job.loc, tok, h, body, (n) => { job.sent = from + n; msg(`유튜브에 올리는 중... ${pct(job, from + n)}%`); });
+      if (isDone(x)) return video(x);
+      if (x.status === 308 || x.status >= 500) throw cutErr(`유튜브 서버 오류 ${x.status}`); // 308: 다 받지 못함
+      throw apiErr(x);
+    }
+    async function upload(tok, job) {
+      let from = 0;
+      if (job.loc) { // 지난번에 끊긴 업로드 이어서
+        msg("지난번에 끊긴 곳을 확인하는 중...");
+        const a = await ask(tok, job); if (a.video) return a.video; from = a.next;
+        if (a.fresh) msg("이전 업로드 세션이 만료돼서 처음부터 다시 올려요");
+      }
+      for (let n = 0; ; n++) {
+        try {
+          if (!job.loc) { await openSession(tok, job); from = 0; }
+          msg(`유튜브에 올리는 중... ${pct(job, from)}%` + (from ? " (이어서)" : ""));
+          return await putFrom(tok, job, from);
+        } catch (e) {
+          if (!e.retry || n >= RETRY.length) throw e;
+          msg(`⚠ 업로드가 끊겼어요 (${pct(job, job.sent || from)}%까지 올라감). ${RETRY[n]}초 뒤에 이어서 올려요 (${n + 1}/${RETRY.length})`);
+          await online(RETRY[n]);
+          if (job.loc) {
+            try { const a = await ask(tok, job); if (a.video) return a.video; from = a.next; }
+            catch (e2) { if (!e2.retry) throw e2; } // 물어보다 또 끊기면 다음 재시도에서 다시 물어봐요
+          }
+        }
+      }
     }
     function apiErr(x) {
       let m = "", why = "";
@@ -585,19 +710,23 @@ window.SHORTS = (() => {
     }
 
     async function send(tokP) {
-      if (!cur || !cur.blob) return;
-      const b = g("yt-up"); b.disabled = true;
+      const job = cur; // 업로드 도중 새 영상을 만들어도 이 영상 기록은 섞이지 않게
+      if (!job || !job.blob || job.busy) return;
+      const b = g("yt-up"); b.disabled = true; job.busy = true;
       try {
         msg("구글 로그인 확인 중...");
         const tok = await tokP;
-        msg("유튜브에 올리는 중... 0%");
-        const v = await upload(tok, cur.blob, cur.row);
-        upAdd(cur.row, v);
+        const v = await upload(tok, job);
+        job.loc = null; upAdd(job.row, v);
         const priv = { private: "비공개", unlisted: "일부 공개", public: "공개" }[(v.status && v.status.privacyStatus) || g("yt-priv").value] || "";
-        msg(`✅ 업로드 완료 (${priv}) · ${link(v.id)}`, true);
-        cur.done = true; b.hidden = true;
-      } catch (e) { msg("⚠ " + e.message); upBtn(cur.dupe && cur.dupe.same); }
-      finally { b.disabled = false; }
+        if (job === cur) { msg(`✅ 업로드 완료 (${priv}) · ${link(v.id)}`, true); b.hidden = true; }
+        job.done = true;
+      } catch (e) {
+        if (job !== cur) return;
+        const left = job.loc ? ` (${pct(job, job.sent || 0)}%까지 올라감, 버튼을 누르면 이어서 올려요)` : "";
+        msg("⚠ " + (e.retry ? "연결이 계속 끊겨서 멈췄어요: " : "") + e.message + left);
+        upBtn(job.dupe && job.dupe.same, !!job.loc);
+      } finally { job.busy = false; b.disabled = false; }
     }
     g("yt-up").addEventListener("click", () => { let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); } send(p); });
     if (cid() && g("yt-auto").checked) loadGis().catch(() => {});
@@ -617,14 +746,18 @@ window.SHORTS = (() => {
         cur.tok = p; p.catch(() => {});
         return p.then(() => {}, (e) => { msg("⚠ 자동 업로드 준비 실패: " + e.message + " (영상이 완성되면 업로드 버튼으로 올릴 수 있어요)"); cur.tok = null; });
       },
-      _uploads: { find: upFind, add: upAdd, load: upLoad }, // 점검용
-      finished(blob) {
+      _uploads: { find: upFind, add: upAdd, load: upLoad }, _upload: upload, _retry: RETRY, // 점검용
+      finished(blob, info = {}) {
         if (!cur) return; cur.blob = blob;
+        if (cur.tok && (info.silent || info.missing)) { // 목소리가 빠진 영상이 저절로 올라가지 않게
+          msg(`⚠ ${info.silent ? "목소리가 없는" : "목소리가 일부 빠진"} 영상이라 자동 업로드는 하지 않았어요. 확인하고 올리려면 버튼을 누르세요`);
+          return upBtn(cur.dupe && cur.dupe.same);
+        }
         if (cur.tok) send(cur.tok); else upBtn(cur.dupe && cur.dupe.same);
       },
     };
   })();
   // SHORTS.make 에 유튜브 로그인(녹화 전)과 업로드(완성 후)를 붙인 것. 두 화면은 이걸로 영상을 만들어요.
   window.YT = YT; // 점검용 (업로드 기록 보기 등)
-  window.ytMake = (row, hooks) => SHORTS.make(row, { ...hooks, before: YT.start(row), done: (b) => YT.finished(b) });
+  window.ytMake = (row, hooks) => SHORTS.make(row, { ...hooks, before: YT.start(row), done: (b, info) => YT.finished(b, info), again: () => window.ytMake(row, hooks) });
 })();

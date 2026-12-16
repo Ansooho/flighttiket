@@ -202,36 +202,36 @@ const ytMake = window.ytMake; // 유튜브 업로드까지 붙은 영상 만들�
 
 // 나레이션: 1) Supabase Edge Function "tts" (폰에서도 됨)  2) 안 되면 PC 로컬 서버(flight_ui.py)
 const TTS_URL = "http://127.0.0.1:8765/api/tts";
-async function cloudTts(text) {
+async function cloudTts(text, voice) {
   const { data: { session } } = await sb.auth.getSession();
   let res;
   try {
     res = await fetch(SUPABASE_URL + "/functions/v1/tts", {
       method: "POST",
       headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + ((session && session.access_token) || SUPABASE_ANON_KEY) },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, voice: voice || "" }),
     });
   } catch { throw new Error("클라우드 음성 서버에 연결할 수 없어요"); }
   if (res.status === 404) throw new Error("클라우드 음성 함수(tts)가 아직 배포되지 않았어요");
   if (!res.ok) { let m = ""; try { m = (await res.json()).error; } catch {} throw new Error("클라우드 음성 오류 " + res.status + (m ? ": " + m : "")); }
   return SHORTS.readTts(res);
 }
-async function localTts(text) {
+async function localTts(text, voice) {
   let res;
-  try { res = await fetch(TTS_URL + "?text=" + encodeURIComponent(text)); }
+  try { res = await fetch(TTS_URL + "?" + new URLSearchParams({ text, voice: voice || "" })); }
   catch { throw new Error("PC 나레이션 서버도 꺼져 있어요"); }
   return SHORTS.readTts(res);
 }
 let cloudTtsDown = false;
-async function tts(text) {
+async function tts(text, voice) { // voice: 영상 창에서 고른 목소리 (ui/shorts.js)
   if (!cloudTtsDown) {
-    try { return await cloudTts(text); }
+    try { return await cloudTts(text, voice); }
     catch (e) {
       cloudTtsDown = true; setTimeout(() => (cloudTtsDown = false), 60000);
-      try { return await localTts(text); } catch (e2) { throw new Error(e.message + " / " + e2.message); }
+      try { return await localTts(text, voice); } catch (e2) { throw new Error(e.message + " / " + e2.message); }
     }
   }
-  return localTts(text);
+  return localTts(text, voice);
 }
 // 여행지 사진(Pexels): 1) Supabase Edge Function "photos"  2) 안 되면 PC 로컬 서버
 async function photos(q) {
