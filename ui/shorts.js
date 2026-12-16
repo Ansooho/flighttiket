@@ -358,9 +358,12 @@ window.SHORTS = (() => {
       row.credits = media.credit; // 유튜브 설명란에 같이 적어요
 
       cv.width = W; cv.height = H; const c = cv.getContext("2d"); draw(c, row, I, 0, durs, media);
-      const dest = actx.createMediaStreamDestination(), base = actx.currentTime + 0.2; let acc = 0;
-      clips.forEach((b, i) => { if (b) { const s = actx.createBufferSource(); s.buffer = b; s.connect(dest); s.start(base + acc + LEAD); } acc += durs[i]; });
-      bgm(actx, dest, base, TOT);
+      const dest = actx.createMediaStreamDestination(), base = actx.currentTime + 0.2; let acc = 0; const speech = [];
+      clips.forEach((b, i) => {
+        if (b) { const s = actx.createBufferSource(); s.buffer = b; s.connect(dest); s.start(base + acc + LEAD); speech.push([acc + LEAD, acc + LEAD + b.duration]); }
+        acc += durs[i];
+      });
+      bgm(actx, dest, base, durs, speech, I.tag ? [1.65] : []);
       const stream = new MediaStream([...cv.captureStream(FPS).getVideoTracks(), ...dest.stream.getAudioTracks()]);
       const mt = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
       const rec = new MediaRecorder(stream, { mimeType: mt, videoBitsPerSecond: 8e6, audioBitsPerSecond: 128000 });
@@ -387,10 +390,62 @@ window.SHORTS = (() => {
     } catch (e) { st.textContent = "영상 생성 실패: " + e.message; }
     finally { try { actx && actx.close(); } catch {} }
   }
-  function bgm(a, dest, t0, total) {
-    const g = a.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.045, t0 + 1.5);
-    g.gain.setValueAtTime(0.045, t0 + total - 1.5); g.gain.linearRampToValueAtTime(0, t0 + total); g.connect(dest);
-    [220, 261.63, 329.63, 392, 130.81].forEach((f) => { const o = a.createOscillator(), og = a.createGain(); o.type = "sine"; o.frequency.value = f; og.gain.value = 0.22; o.connect(og); og.connect(g); o.start(t0); o.stop(t0 + total + 0.1); });
+  // ---------- 배경음 (파일 없이 Web Audio 로 그때그때 만들어요) ----------
+  // 112 BPM, C-G-Am-F 진행: 부드러운 패드 + 8분음표 아르페지오 + 베이스 + 약한 킥·하이햇.
+  // 나레이션이 나오는 동안은 소리를 줄이고(더킹), 장면이 바뀔 때 '쉭', 스티커가 뜰 때 '딩' 효과음을 넣어요.
+  // durs: 장면 길이(초), speech: 나레이션 [시작, 끝](초), dings: 딩 소리 낼 시각(초). 시각은 모두 t0 기준.
+  function bgm(a, dest, t0, durs, speech = [], dings = []) {
+    const total = durs.reduce((x, y) => x + y, 0), BEAT = 60 / 112, BAR = BEAT * 4;
+    const LOUD = 0.28, DUCK = 0.13, end = t0 + total; // 나레이션 없을 때 / 있을 때 음량
+    const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+    const CH = [[48, 52, 55], [43, 47, 50], [45, 48, 52], [41, 45, 48]]; // C, G, Am, F (MIDI)
+
+    // 전체 음량: 처음 1초 동안 커지고, 나레이션 동안 줄였다가(앞 0.15초·뒤 0.35초에 걸쳐), 마지막 1.2초에 사라짐.
+    // 겹치는 일정이 꼬이지 않게 0.05초마다 목표 음량을 계산해 이어 붙여요.
+    const mix = a.createGain(); mix.connect(dest);
+    const duck = (t) => speech.reduce((m, [s0, s1]) => Math.max(m, t < s0 ? 1 - (s0 - t) / 0.15 : t <= s1 ? 1 : 1 - (t - s1) / 0.35), 0);
+    const level = (t) => (LOUD - (LOUD - DUCK) * clamp(duck(t))) * clamp(Math.min(t / 1, (total - t) / 1.2));
+    mix.gain.setValueAtTime(0, t0);
+    for (let t = 0.05; t < total; t += 0.05) mix.gain.linearRampToValueAtTime(level(t), t0 + t);
+    mix.gain.linearRampToValueAtTime(0, end);
+
+    const lp = (f) => { const x = a.createBiquadFilter(); x.type = "lowpass"; x.frequency.value = f; x.connect(mix); return x; };
+    const padBus = lp(1800), plBus = lp(5000), bassBus = lp(700);
+    function note(bus, type, f, at, len, gain, attack = 0.01) {
+      if (at >= end) return;
+      const o = a.createOscillator(), e = a.createGain(); o.type = type; o.frequency.value = f;
+      e.gain.setValueAtTime(0, at); e.gain.linearRampToValueAtTime(gain, at + attack); e.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      o.connect(e); e.connect(bus); o.start(at); o.stop(Math.min(at + len + 0.05, end + 0.1));
+    }
+    let noise = null;
+    const noiseBuf = () => noise || (noise = (() => { const b = a.createBuffer(1, a.sampleRate, a.sampleRate), d = b.getChannelData(0); let r = 12345; for (let i = 0; i < d.length; i++) { r = (r * 1103515245 + 12345) & 0x7fffffff; d[i] = r / 0x3fffffff - 1; } return b; })());
+    function hiss(at, len, gain, type, f0, f1) { // 하이햇(짧게) / 쉭(길게, 필터가 움직임)
+      if (at >= end) return;
+      const n = a.createBufferSource(), fl = a.createBiquadFilter(), e = a.createGain(); n.buffer = noiseBuf();
+      fl.type = type; fl.frequency.setValueAtTime(f0, at); if (f1) fl.frequency.exponentialRampToValueAtTime(f1, at + len);
+      e.gain.setValueAtTime(0, at); e.gain.linearRampToValueAtTime(gain, at + Math.min(0.01, len / 3)); e.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      n.connect(fl); fl.connect(e); e.connect(mix); n.start(at); n.stop(Math.min(at + len + 0.02, end + 0.1));
+    }
+    function kick(at, gain) {
+      if (at >= end) return;
+      const o = a.createOscillator(), e = a.createGain(); o.frequency.setValueAtTime(130, at); o.frequency.exponentialRampToValueAtTime(42, at + 0.14);
+      e.gain.setValueAtTime(gain, at); e.gain.exponentialRampToValueAtTime(0.0001, at + 0.25);
+      o.connect(e); e.connect(mix); o.start(at); o.stop(at + 0.3);
+    }
+
+    const bars = Math.ceil(total / BAR);
+    for (let b = 0; b < bars; b++) {
+      const at = t0 + b * BAR, ch = CH[b % CH.length];
+      ch.forEach((m) => { note(padBus, "triangle", hz(m + 12), at, BAR + 0.3, 0.12, 0.35); note(padBus, "sawtooth", hz(m + 12) * 1.004, at, BAR + 0.3, 0.025, 0.35); });
+      note(bassBus, "triangle", hz(ch[0]), at, BEAT * 1.8, 0.12);
+      note(bassBus, "triangle", hz(ch[0]), at + BEAT * 2, BEAT * 1.8, 0.1);
+      const arp = [ch[0], ch[1], ch[2], ch[1] + 12, ch[0] + 12, ch[2], ch[1], ch[2] + 12].map((m) => m + 24); // 폰 스피커에서도 들리게 높은 음역
+      arp.forEach((m, k) => note(plBus, "triangle", hz(m), at + (k * BEAT) / 2, 0.32, k % 2 ? 0.13 : 0.18));
+      if (b > 0) { kick(at, 0.5); kick(at + BEAT * 2, 0.38); } // 첫 마디는 패드만으로 열고 둘째 마디부터 박자
+      if (b > 0) for (let k = 0; k < 4; k++) hiss(at + (k + 0.5) * BEAT, 0.05, 0.12, "highpass", 6000);
+    }
+    let acc = 0; durs.slice(0, -1).forEach((d) => { acc += d; hiss(t0 + acc - 0.28, 0.42, 0.14, "bandpass", 600, 5000); }); // 장면 전환 쉭
+    dings.forEach((s) => [88, 95].forEach((m, k) => note(mix, "sine", hz(m), t0 + s + k * 0.07, 0.9, 0.12))); // 딩 (E6 → B6)
   }
 
   document.getElementById("vclose").addEventListener("click", () => document.getElementById("vd").close());
@@ -420,6 +475,33 @@ window.SHORTS = (() => {
     g("yt-auto").addEventListener("change", () => { ls.set("yt_auto", g("yt-auto").checked ? "1" : "0"); loadGis(); });
     g("yt-priv").addEventListener("change", () => ls.set("yt_priv", g("yt-priv").value));
     const msg = (t, html) => { const m = g("yt-msg"); if (html) m.innerHTML = t; else m.textContent = t; };
+    const upBtn = (dupe) => { const b = g("yt-up"); b.textContent = dupe ? "▶ 그래도 유튜브에 올리기" : "▶ 유튜브 업로드"; b.hidden = false; };
+
+    // ---------- 업로드 기록 (같은 특가를 두 번 올리지 않게) ----------
+    // 이 브라우저의 localStorage "yt_uploads" 에 노선·날짜별로 남겨요. PC 화면과 폰 대시보드는 주소가 달라 기록도 따로예요.
+    const UP_KEY = "yt_uploads", UP_MAX = 300;
+    const upKey = (r) => [r.dep, r.arr, r.dep_date, r.ret_date].join("|");
+    const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    function upLoad() {
+      let list = []; try { list = JSON.parse(ls.get(UP_KEY) || "[]"); } catch {}
+      return Array.isArray(list) ? list.filter((u) => u && u.key && u.id) : [];
+    }
+    function upSave(list) { // 돌아오는 날이 지난 기록은 지우고, 최근 것만 남겨요
+      const t = today(); ls.set(UP_KEY, JSON.stringify(list.filter((u) => !u.ret || u.ret >= t).slice(-UP_MAX)));
+    }
+    // 같은 노선·날짜로 올린 가장 최근 기록. same: 가격까지 같은지
+    function upFind(r) {
+      const hit = upLoad().filter((u) => u.key === upKey(r)).pop();
+      return hit ? { ...hit, same: hit.price === r.price } : null;
+    }
+    function upAdd(r, v) {
+      const list = upLoad();
+      list.push({ key: upKey(r), id: v.id, price: r.price, ret: r.ret_date, at: new Date().toISOString(), priv: (v.status && v.status.privacyStatus) || g("yt-priv").value });
+      upSave(list);
+    }
+    const shortUrl = (id) => "https://youtube.com/shorts/" + encodeURIComponent(id);
+    const when = (iso) => { const d = new Date(iso); return isNaN(d) ? "예전" : `${d.getMonth() + 1}월 ${d.getDate()}일`; };
+    const link = (id) => `<a href="${shortUrl(id)}" target="_blank" rel="noopener">${shortUrl(id)}</a>`;
 
     function loadGis() {
       if (!cid()) return Promise.reject(new Error("유튜브 설정에 OAuth 클라이언트 ID를 먼저 넣어 주세요."));
@@ -510,11 +592,11 @@ window.SHORTS = (() => {
         const tok = await tokP;
         msg("유튜브에 올리는 중... 0%");
         const v = await upload(tok, cur.blob, cur.row);
-        const url = "https://youtube.com/shorts/" + encodeURIComponent(v.id);
+        upAdd(cur.row, v);
         const priv = { private: "비공개", unlisted: "일부 공개", public: "공개" }[(v.status && v.status.privacyStatus) || g("yt-priv").value] || "";
-        msg(`✅ 업로드 완료 (${priv}) · <a href="${url}" target="_blank" rel="noopener">${url}</a>`, true);
+        msg(`✅ 업로드 완료 (${priv}) · ${link(v.id)}`, true);
         cur.done = true; b.hidden = true;
-      } catch (e) { msg("⚠ " + e.message); b.hidden = false; }
+      } catch (e) { msg("⚠ " + e.message); upBtn(cur.dupe && cur.dupe.same); }
       finally { b.disabled = false; }
     }
     g("yt-up").addEventListener("click", () => { let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); } send(p); });
@@ -523,18 +605,26 @@ window.SHORTS = (() => {
     return {
       // "동영상 만들기"를 누른 순간 호출: 자동 업로드가 켜져 있으면 녹화 전에 로그인을 끝내 둬요(녹화 중 화면 전환 방지).
       start(row) {
-        cur = { row }; g("yt-up").hidden = true; msg("");
+        cur = { row, dupe: upFind(row) }; g("yt-up").hidden = true; msg("");
+        const d = cur.dupe;
+        if (d && d.same) {
+          msg(`⚠ 이 노선·날짜를 같은 가격으로 ${when(d.at)}에 이미 올렸어요 · ${link(d.id)}` + (g("yt-auto").checked ? " (자동 업로드는 건너뛰어요)" : ""), true);
+          return null; // 다시 올리려면 영상이 완성된 뒤 "그래도 유튜브에 올리기" 버튼으로
+        }
+        if (d) msg(`이 노선·날짜는 ${when(d.at)}에 ${d.price.toLocaleString("ko-KR")}원으로 올린 적이 있어요 · ${link(d.id)}`, true);
         if (!g("yt-auto").checked) return null;
         let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); }
         cur.tok = p; p.catch(() => {});
         return p.then(() => {}, (e) => { msg("⚠ 자동 업로드 준비 실패: " + e.message + " (영상이 완성되면 업로드 버튼으로 올릴 수 있어요)"); cur.tok = null; });
       },
+      _uploads: { find: upFind, add: upAdd, load: upLoad }, // 점검용
       finished(blob) {
         if (!cur) return; cur.blob = blob;
-        if (cur.tok) send(cur.tok); else g("yt-up").hidden = false;
+        if (cur.tok) send(cur.tok); else upBtn(cur.dupe && cur.dupe.same);
       },
     };
   })();
   // SHORTS.make 에 유튜브 로그인(녹화 전)과 업로드(완성 후)를 붙인 것. 두 화면은 이걸로 영상을 만들어요.
+  window.YT = YT; // 점검용 (업로드 기록 보기 등)
   window.ytMake = (row, hooks) => SHORTS.make(row, { ...hooks, before: YT.start(row), done: (b) => YT.finished(b) });
 })();
