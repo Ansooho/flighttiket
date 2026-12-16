@@ -1,26 +1,24 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-하루 한 번 자동 검색: 출발 공항마다 도착 공항을 하나씩 돌아가며 검색합니다.
+하루 한 번 자동 검색: 모든 노선(출발 공항 x 도착 공항)을 매일, 오늘부터 30일 뒤인 날짜 하루만 검색합니다.
 
-예) 출발 5곳, 도착 8곳이면 매일 5번(인천→후쿠오카, 김포→오사카, ...)만 검색하고,
-    다음 날은 각 출발 공항이 다음 도착 공항으로 넘어갑니다. 8일이면 모든 조합을 한 바퀴 돕니다.
+예) 출발 5곳, 도착 8곳이면 매일 40개 노선을 봅니다. 12월 17일에 돌면 1월 16일 출발, 다음 날은 1월 17일 출발.
+    30일 안쪽은 이미 검색해 둔 것으로 보고 다시 보지 않으므로, 매일 돌면 날짜가 하루씩 이어집니다.
 
 - 공항 목록은 settings.json 의 domestic_airports / japan_airports 를 씁니다.
-- 날짜: 오늘부터 30일 안쪽은 이미 검색해 둔 것으로 보고, 30일째 되는 날부터 도착 공항 수만큼의 날짜
-  (도착 8곳이면 8일치)만 봅니다. 노선 차례가 8일마다 오므로 다음 차례와 날짜가 이어집니다.
-  그 노선이 그보다 앞에서 끊겨 있으면(첫 바퀴) 빈 날짜부터 채웁니다. settings.json 의 daily_search 에서 바꿉니다.
+- 며칠 뒤를 볼지(horizon_days, 기본 30), 호출 한도(max_calls)는 settings.json 의 daily_search 에서 바꿉니다.
+- 숙박일수는 trip_nights(기본 2박·3박)를 씁니다.
 - 검색은 naver_flights_japan.py 를 --pairs 로 불러서 하므로, 결과는 평소처럼
   data/progress.json, 결과 CSV, Supabase(supabase_config.json 이 있으면), ntfy 알림으로 갑니다.
-- 어느 공항이 어디까지 했는지는 data/daily_search_state.json 에 남습니다. 검색이 끝까지 돌았을 때만
-  다음 도착 공항으로 넘어가므로, PC가 꺼져 있던 날은 건너뛰지 않고 다음에 이어서 합니다.
-- 같은 날 두 번 불려도 한 번만 검색합니다(--force 로 다시 돌릴 수 있음).
+- 마지막 실행은 data/daily_search_state.json 에 남습니다.
+- 같은 날 두 번 불려도 한 번만 검색합니다(--force 로 다시 돌릴 수 있음). 검색이 오류로 끝난 날은 다시 불리면 다시 합니다.
 - 검색 화면에서 검색이 돌고 있으면 끝날 때까지 기다렸다가 시작합니다(같은 파일을 동시에 쓰지 않도록).
 - 기록은 data/daily_search.log 에 남습니다.
 
 사용법 (저장소 폴더에서):
     python daily_search.py               # 오늘 몫 검색 (작업 스케줄러가 매일 부르는 것)
-    python daily_search.py --dry-run     # 오늘 검색할 짝만 보여 주고 끝
+    python daily_search.py --dry-run     # 오늘 검색할 날짜와 노선만 보여 주고 끝
     python daily_search.py --force       # 오늘 이미 돌았어도 한 번 더
     python daily_search.py --install     # 윈도우 작업 스케줄러에 매일 실행 등록 (daily_search_setup.bat)
     python daily_search.py --uninstall   # 등록 지우기 (daily_search_off.bat)
@@ -51,13 +49,13 @@ LOG_FILE = DATA_DIR / "daily_search.log"
 RUNNING_FILE = DATA_DIR / "daily_search.running"
 RUNNING_STALE_SEC = 3 * 3600  # 이보다 오래된 표시는 꺼진 것으로 본다(작업 스케줄러 제한 3시간)
 SEARCH_FILE = HERE / "naver_flights_japan.py"
-PROGRESS_FILE = DATA_DIR / "progress.json"
 UPDATE_FILE = HERE / "update_from_github.py"
 TASK_NAME = "flighttiket daily search"
 UI_PORT = int(os.environ.get("FLIGHT_UI_PORT", "8765"))
 WAIT_FOR_UI_MIN = 90       # 검색 화면에서 검색이 돌고 있으면 최대 이만큼(분) 기다림
 NO_WINDOW = 0x08000000     # CREATE_NO_WINDOW: 윈도우에서 검은 창 안 띄우기
 IS_WINDOWS = os.name == "nt"
+WEEKDAYS = "월화수목금토일"
 
 
 # ------------------------------------------------------------------------------
@@ -101,38 +99,26 @@ def save_state(state: dict, path: Path = None):
     os.replace(tmp, path)
 
 
-def pick_pairs(origins: list, dests: list, state: dict) -> list:
-    """출발 공항마다 다음 차례 도착 공항 하나를 고른다.
-
-    state["last"] 에 출발 공항별로 마지막에 검색한 도착 공항이 있으면 목록에서 그다음 공항,
-    처음이거나 그 공항이 목록에서 빠졌으면 출발 공항 순서만큼 밀어서 시작한다
-    (첫날 인천→후쿠오카, 김포→오사카, 부산→도쿄 ... 처럼 겹치지 않게).
-    """
-    if not origins or not dests:
-        return []
-    last = state.get("last") or {}
-    pairs = []
-    for i, dep in enumerate(origins):
-        prev = last.get(dep)
-        if prev in dests:
-            arr = dests[(dests.index(prev) + 1) % len(dests)]
-        else:
-            arr = dests[i % len(dests)]
-        pairs.append((dep, arr))
-    return pairs
+def all_pairs(origins: list, dests: list) -> list:
+    """모든 출발 공항 x 도착 공항 노선 (출발 공항 순서, 그 안에서 도착 공항 순서)."""
+    return [(dep, arr) for dep in origins for arr in dests]
 
 
-def advance(state: dict, pairs: list, today: date, result: str) -> dict:
-    """검색을 마친 뒤 상태를 남긴다. 다 돈 날만 다음 공항으로 넘긴다."""
-    state = dict(state)
+def target_date(today: date, cfg: dict) -> date:
+    """오늘 검색할 출발일: 오늘부터 horizon_days(기본 30)일 뒤 하루."""
+    return today + timedelta(days=cfg["horizon_days"])
+
+
+def record(state: dict, pairs: list, day: date, today: date, result: str) -> dict:
+    """검색을 마친 뒤 상태를 남긴다. 끝까지 돈 날만 last_run 을 오늘로 바꾼다."""
+    state = {k: v for k, v in state.items() if k in ("last_run", "last_date")}  # 예전 순서 기록은 버림
     state["last_attempt"] = today.isoformat()
     state["last_result"] = result
-    state["last_pairs"] = [f"{d}:{a}" for d, a in pairs]
+    state["last_attempt_date"] = day.isoformat()
+    state["routes"] = len(pairs)
     if result == "ok":
-        last = dict(state.get("last") or {})
-        last.update({d: a for d, a in pairs})
-        state["last"] = last
         state["last_run"] = today.isoformat()
+        state["last_date"] = day.isoformat()
     return state
 
 
@@ -150,62 +136,14 @@ def is_running(path: Path = None, now: float = None) -> bool:
     return age < RUNNING_STALE_SEC
 
 
-def furthest_scanned(progress_file: Path = None) -> dict:
-    """data/progress.json 에서 노선(출발, 도착)마다 검색해 둔 가장 늦은 출발일."""
-    progress_file = progress_file or PROGRESS_FILE
-    try:
-        progress = json.loads(progress_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    out = {}
-    for key in progress if isinstance(progress, dict) else ():
-        parts = str(key).split("|")
-        if len(parts) != 4:
-            continue
-        try:
-            d = date.fromisoformat(parts[3])
-        except ValueError:
-            continue
-        route = (parts[0], parts[1])
-        if route not in out or d > out[route]:
-            out[route] = d
-    return out
-
-
-def search_window(route, today: date, cfg: dict, n_dests: int, furthest: dict) -> tuple:
-    """한 노선의 오늘 검색 날짜 (시작일, 끝일).
-
-    오늘부터 horizon_days(기본 30)일 안쪽은 이미 검색해 둔 것으로 보고, 그 뒤의 새 날짜만 본다.
-    노선 차례는 도착 공항 수만큼의 날마다 한 번 오므로, 기본으로 그만큼의 날짜(도착 8곳이면 8일치)를 봐서
-    다음 차례와 날짜가 이어지게 한다. 이 노선을 마지막으로 검색한 날짜가 그보다 앞에서 끊겨 있으면
-    (첫 바퀴에서 차례가 늦게 온 노선) 빈 날짜부터 채운다.
-    """
-    horizon = today + timedelta(days=cfg["horizon_days"])
-    days = cfg["days"] or max(1, n_dests)
-    end = horizon + timedelta(days=days - 1)
-    start = horizon
-    last = furthest.get(tuple(route))
-    if last is not None and today < last + timedelta(days=1) < horizon:
-        start = last + timedelta(days=1)
-    return start, end
-
-
-def plan_runs(pairs: list, today: date, cfg: dict, n_dests: int, furthest: dict) -> list:
-    """날짜 범위가 같은 노선끼리 묶어 [(시작일, 끝일, [노선...]), ...] 로 돌려준다(보통 한 묶음)."""
-    groups = {}
-    for route in pairs:
-        groups.setdefault(search_window(route, today, cfg, n_dests, furthest), []).append(route)
-    return [(s, e, routes) for (s, e), routes in sorted(groups.items())]
-
-
-def build_search_command(pairs: list, start: date, end: date, today: date, cfg: dict, nights: list,
+def build_search_command(pairs: list, day: date, today: date, cfg: dict, nights: list,
                          notify: bool = True, python: str = None) -> list:
     cmd = [
         python or sys.executable, "-u", str(SEARCH_FILE),
         "--pairs", ",".join(f"{d}:{a}" for d, a in pairs),
         "--nights", ",".join(str(n) for n in nights),
-        "--days-ahead", str((start - today).days),
-        "--days", str((end - start).days + 1),
+        "--days-ahead", str((day - today).days),
+        "--days", "1",
         "--full-scan",
         "--max-calls", str(cfg["max_calls"]),
     ]
@@ -272,49 +210,42 @@ def run_today(force=False, dry_run=False, update=True, today: date = None) -> in
         say(f"오늘({today}) 자동 검색은 이미 했습니다. 다시 하려면 --force 를 붙이세요.")
         return 0
 
-    pairs = pick_pairs(origins, dests, state)
-    names = {**settings["domestic_airports"], **settings["japan_airports"]}
-    say(("다음 자동 검색 짝: " if dry_run else "오늘 검색할 짝: ") + ", ".join(f"{names.get(d, d)}→{names.get(a, a)}" for d, a in pairs))
-    runs = plan_runs(pairs, today, cfg, len(dests), furthest_scanned())
-    for start, end, routes in runs:
-        who = "" if len(runs) == 1 else " (" + ", ".join(f"{names.get(d, d)}→{names.get(a, a)}" for d, a in routes) + ")"
-        say(f"출발일: {start:%m/%d}~{end:%m/%d} ({(end - start).days + 1}일치){who}")
-    say(f"오늘부터 {cfg['horizon_days']}일 안쪽은 이미 검색한 것으로 보고 건너뜁니다. "
-        f"숙박 {'·'.join(str(n) for n in settings['trip_nights'])}박, 호출 한도 {cfg['max_calls']}회")
+    pairs = all_pairs(origins, dests)
+    day = target_date(today, cfg)
+    nights = settings["trip_nights"]
+    say(f"{'오늘 검색할 것' if not dry_run else '자동 검색이 돌면 볼 것'}: {day:%Y-%m-%d}({WEEKDAYS[day.weekday()]}) 출발, "
+        f"출발 {len(origins)}곳 x 도착 {len(dests)}곳 = {len(pairs)}개 노선, 숙박 {'·'.join(str(n) for n in nights)}박")
+    say(f"오늘부터 {cfg['horizon_days']}일 안쪽은 이미 검색한 것으로 보고 건너뜁니다. 호출 한도 {cfg['max_calls']}회")
     if dry_run:
         return 0
+    if not pairs:
+        say("출발 또는 도착 공항이 비어 있어서 검색할 노선이 없습니다.")
+        return 1
 
     if not wait_for_ui():
-        say("검색 화면의 검색이 끝나지 않아 오늘 자동 검색은 건너뜁니다. 다음 실행 때 같은 짝으로 다시 합니다.")
-        save_state(advance(state, pairs, today, "skipped_ui_busy"))
+        say("검색 화면의 검색이 끝나지 않아 오늘 자동 검색은 건너뜁니다. 다음 실행 때 다시 합니다.")
+        save_state(record(state, pairs, day, today, "skipped_ui_busy"))
         return 3
 
     if update and UPDATE_FILE.exists():
         run_logged([sys.executable, "-u", str(UPDATE_FILE)])
-        # 업데이트로 설정 코드가 바뀌었을 수 있지만 오늘 짝은 위에서 고른 그대로 씁니다.
+        # 업데이트로 설정 코드가 바뀌었을 수 있지만 오늘 날짜와 노선은 위에서 정한 그대로 씁니다.
 
     say("검색을 시작합니다.")
     DATA_DIR.mkdir(exist_ok=True)
     RUNNING_FILE.write_text(datetime.now().isoformat(timespec="seconds"), encoding="utf-8")
-    code = 0
     try:
-        for i, (start, end, routes) in enumerate(runs):
-            last = i == len(runs) - 1
-            rc = run_logged(build_search_command(routes, start, end, today, cfg, settings["trip_nights"],
-                                                 notify=last))
-            code = code or rc  # 하나라도 실패하면 오늘은 다 못 돈 것으로 (다음에 같은 짝으로 다시, 해 둔 건 캐시로 건너뜀)
+        code = run_logged(build_search_command(pairs, day, today, cfg, nights))
     finally:
         try:
             RUNNING_FILE.unlink()
         except OSError:
             pass
-    result = "ok" if code == 0 else f"error_{code}"
-    save_state(advance(load_state(), pairs, today, result))
+    save_state(record(load_state(), pairs, day, today, "ok" if code == 0 else f"error_{code}"))
     if code == 0:
-        nxt = pick_pairs(origins, dests, load_state())
-        say("끝났습니다. 다음 실행 짝: " + ", ".join(f"{names.get(d, d)}→{names.get(a, a)}" for d, a in nxt))
+        say(f"끝났습니다. 내일은 {day + timedelta(days=1):%Y-%m-%d} 출발을 검색합니다.")
     else:
-        say(f"검색이 오류로 끝났습니다(코드 {code}). 다음 실행 때 같은 짝으로 다시 합니다.")
+        say(f"검색이 오류로 끝났습니다(코드 {code}). 오늘 다시 불리면 다시 합니다(해 둔 건 캐시로 건너뜀).")
     return code
 
 
@@ -394,7 +325,7 @@ def install(at: str = None) -> int:
     if r.returncode != 0:
         print("등록하지 못했습니다:\n" + (r.stderr or r.stdout).strip())
         return 1
-    print(f"등록했습니다. 매일 {at}에 출발 공항마다 도착 공항 하나씩 자동으로 검색합니다.")
+    print(f"등록했습니다. 매일 {at}에 모든 노선의 30일 뒤 날짜를 자동으로 검색합니다.")
     print("그 시각에 PC가 꺼져 있었으면 다음에 켜고 로그인했을 때 검색합니다.")
     print(f"기록: {LOG_FILE}")
     print("끄려면 daily_search_off.bat 을 실행하세요.")
@@ -409,7 +340,7 @@ def uninstall() -> int:
     if r.returncode != 0:
         print("지울 등록이 없거나 지우지 못했습니다:\n" + (r.stderr or r.stdout).strip())
         return 1
-    print("하루 한 번 자동 검색 등록을 지웠습니다. 지금까지 결과와 순서 기록(data/)은 그대로 둡니다.")
+    print("하루 한 번 자동 검색 등록을 지웠습니다. 지금까지 결과와 기록(data/)은 그대로 둡니다.")
     return 0
 
 
@@ -418,18 +349,18 @@ def show_status() -> int:
     if IS_WINDOWS:
         r = powershell(status_script())
         print("작업 스케줄러: " + ("등록 안 됨" if r.returncode else r.stdout.strip().replace("\n", ", ")))
-    print(f"마지막으로 다 돈 날: {state.get('last_run', '없음')}")
-    print(f"마지막 시도: {state.get('last_attempt', '없음')} ({state.get('last_result', '-')}) "
-          f"{', '.join(state.get('last_pairs', []))}")
+    print(f"마지막으로 끝까지 돈 날: {state.get('last_run', '없음')} (출발일 {state.get('last_date', '-')})")
+    print(f"마지막 시도: {state.get('last_attempt', '없음')} ({state.get('last_result', '-')})")
     settings = flight_settings.load_settings()
-    nxt = pick_pairs(list(settings["domestic_airports"]), list(settings["japan_airports"]), state)
-    print("다음 검색 짝: " + ", ".join(f"{d}→{a}" for d, a in nxt))
+    cfg = settings["daily_search"]
+    n = len(settings["domestic_airports"]) * len(settings["japan_airports"])
+    print(f"오늘 돌면: {target_date(date.today(), cfg)} 출발, {n}개 노선")
     return 0
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description="출발 공항마다 도착 공항 하나씩, 하루 한 번 자동 검색")
-    p.add_argument("--dry-run", action="store_true", help="오늘 검색할 짝만 보여 주고 끝")
+    p = argparse.ArgumentParser(description="하루 한 번, 모든 노선의 30일 뒤 날짜를 자동 검색")
+    p.add_argument("--dry-run", action="store_true", help="오늘 검색할 날짜와 노선만 보여 주고 끝")
     p.add_argument("--force", action="store_true", help="오늘 이미 돌았어도 다시 검색")
     p.add_argument("--no-update", action="store_true", help="검색 전에 GitHub 최신 코드를 받지 않음")
     p.add_argument("--install", action="store_true", help="윈도우 작업 스케줄러에 매일 실행 등록")

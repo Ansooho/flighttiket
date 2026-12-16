@@ -76,13 +76,12 @@ DEFAULTS = {
         "days_ahead": 1,
         "days": 30,
     },
-    # 하루 한 번 자동 검색(daily_search.py): 출발 공항마다 도착 공항을 하나씩 돌아가며,
-    # 오늘부터 horizon_days 일 안쪽은 이미 검색해 둔 것으로 보고 그 뒤의 새 날짜만 검색
+    # 하루 한 번 자동 검색(daily_search.py): 모든 노선(출발 x 도착)을 매일,
+    # 오늘부터 horizon_days 일 뒤인 날짜 하루만 검색 (그 안쪽은 이미 검색해 둔 것으로 봄)
     "daily_search": {
         "time": "09:00",            # 작업 스케줄러에 등록할 시각 (daily_search_setup.bat 이 씀)
-        "horizon_days": 30,         # 오늘부터 이 날수 뒤부터 검색 (그 안쪽은 이미 검색했다고 봄)
-        "days": 0,                  # 한 노선에서 볼 날수. 0이면 도착 공항 수(다음 차례까지 지나는 날수)
-        "max_calls": 300,           # 하루 실행의 최대 호출 수
+        "horizon_days": 30,         # 오늘부터 이 날수 뒤인 날짜를 검색
+        "max_calls": 300,           # 하루 실행의 최대 호출 수 (40개 노선 x 2·3박이면 보통 80~130회)
     },
     # Supabase price_history 에 partial(boolean) 열을 직접 만들었을 때만 true 로 바꾸세요.
     # false 면 부분 결과 표시는 올리지 않습니다(열이 없는 테이블에 보내면 업로드가 실패하므로).
@@ -187,6 +186,7 @@ def _check_ui_defaults(raw, base):
 
 
 _TIME_RE = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
+_DAILY_SEARCH_RETIRED = {"days"}  # 예전에 노선을 돌아가며 볼 때 쓰던 항목
 
 
 def _check_daily_search(raw, base):
@@ -195,10 +195,11 @@ def _check_daily_search(raw, base):
         "time": lambda v: (lambda m: f"{int(m.group(1)):02d}:{m.group(2)}" if m else None)(
             _TIME_RE.fullmatch(v.strip()) if isinstance(v, str) else None),
         "horizon_days": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 300 else None,
-        "days": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 90 else None,
         "max_calls": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 5000 else None,
     }
     for k, v in raw.items():
+        if k in _DAILY_SEARCH_RETIRED:
+            continue  # 예전 버전 항목: 경고 없이 무시
         if k not in checks:
             log.warning(f"settings.json: daily_search 안의 '{k}' 는 모르는 항목이라 무시합니다.")
             continue

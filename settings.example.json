@@ -47,7 +47,6 @@
   "daily_search": {
     "time": "09:00",
     "horizon_days": 30,
-    "days": 0,
     "max_calls": 300
   },
   "db_upload_partial": false
