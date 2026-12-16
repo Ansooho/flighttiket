@@ -393,9 +393,9 @@
     {
       history: async () => { const q = new URLSearchParams({ dep: r.dep, arr: r.arr, nights: r.nights, dep_date: r.dep_date });
         return (await (await fetch("/api/history?" + q)).json()).rows; },
-      tts: async (text) => {
+      tts: async (text, voice) => {
         let res;
-        try { res = await fetch("/api/tts" + "?text=" + encodeURIComponent(text)); }
+        try { res = await fetch("/api/tts?" + new URLSearchParams({ text, voice: voice || "" })); }
         catch { throw new Error("나레이션 서버에 연결할 수 없어요. start_flight_ui.bat 으로 로컬 서버를 켜 주세요."); }
         return SHORTS.readTts(res);
       },
