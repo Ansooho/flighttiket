@@ -23,15 +23,39 @@ eval(fs.readFileSync(process.argv[2], "utf8"));
 const S = window.SHORTS;
 const row = { dep: "ICN", arr: "KIX", dn: "인천", an: "오사카", nights: 3, dep_date: "2027-01-15", ret_date: "2027-01-18", dwk: "금", rwk: "월",
   price: 198000, out_flight: "7C1301", in_flight: "7C1302", scanned_at: "2026-12-16T09:00:00", ok: true };
+const img = { width: 1200, height: 1800 };
+
+// 0) 같은 노선 다른 날짜 가격으로 비교 장면을 만들어요
+const mkRows = (ps, nights = 3) => ps.map((price, i) => ({ dep: "ICN", arr: "KIX", nights, dep_date: `2099-02-${String(i + 1).padStart(2, "0")}`, price }));
+row.peers = S.peersOf([...mkRows([250000, 260000, 270000]), { dep: "ICN", arr: "KIX", nights: 3, dep_date: "2027-01-15", price: 198000 },
+  { dep: "ICN", arr: "FUK", nights: 3, dep_date: "2099-02-01", price: 90000 }, { dep: "ICN", arr: "KIX", nights: 3, dep_date: "2000-01-01", price: 1 }], row);
+assert.deepStrictEqual(row.peers, [250000, 260000, 270000]); // 같은 날짜·다른 노선·지난 날짜는 빼요
 const I = S._info(row, { abs: 12000, up: false });
-const durs = [3.4, 3.6, 3.8, 3.4], img = { width: 1200, height: 1800 };
+assert.deepStrictEqual(I.scenes, ["hook", "compare", "dates", "spots", "end"]);
+assert.deepStrictEqual(I.vs, { avg: 260000, save: 62000, pct: 24, n: 3, best: true });
+assert.strictEqual(I.fo, "제주항공 7C1301");
+const texts = S._script(row, I);
+assert.strictEqual(texts.length, 5); assert(texts.every((t) => typeof t === "string" && t.length > 5), texts);
+assert(texts[1].includes("26만 원") && texts[1].includes("6만 2천 원") && texts[1].includes("4개 날짜 중에 제일 싸요"), texts[1]);
+assert(texts[2].startsWith("제주항공 직항으로"), texts[2]);
+assert(texts[3].includes("도톤보리"), texts[3]); assert(texts[4].includes("구독"), texts[4]);
+assert(S._desc(row, I).some((l) => l.includes("62,000원(24%)")), S._desc(row, I));
+// 비교할 날짜가 적거나 별로 안 싸면 비교 장면을 빼고, 볼거리가 없는 도시는 볼거리 장면을 빼요
+assert.deepStrictEqual(S._info({ ...row, peers: [250000, 260000] }, null).scenes, ["hook", "dates", "spots", "end"]);
+assert.deepStrictEqual(S._info({ ...row, peers: [200000, 201000, 199000] }, null).scenes, ["hook", "dates", "spots", "end"]);
+assert.deepStrictEqual(S._info({ ...row, arr: "XXX", peers: [] }, null).scenes, ["hook", "dates", "end"]);
+// 같은 숙박 수가 3개 미만이면 숙박 수와 상관없이 비교
+assert.strictEqual(S.peersOf([...mkRows([300000, 310000]), ...mkRows([320000], 2)], row).length, 3);
+const durs = I.scenes.map(() => 3.8);
 
 // 1) 첫 화면(표지)에는 도시·가격·날짜가 처음부터 다 그려져요
 calls.length = 0; S._draw(ctx, row, I, 0, durs, { photos: [{ img }], caps: [] });
-for (const want of ["오사카", "198,000", "왕복 총액", "01.15(금) ~ 01.18(월) · 3박4일", "▼ 12,000원 내림"]) assert(calls.includes(want), "표지에 없음: " + want);
+for (const want of ["오사카", "198,000", "왕복 총액", "01.15(금) ~ 01.18(월) · 3박4일", "▼ 12,000원 내림", "다른 날짜 평균보다 62,000원 싸요"]) assert(calls.includes(want), "표지에 없음: " + want);
 // 사진이 없어도 표지는 그려져요, 모든 시각에서 오류 없이 그려져요
 S._draw(ctx, row, I, 0, durs, { photos: [] });
-for (let t = 0; t < S.COVER + 14.2; t += 0.25) S._draw(ctx, row, I, t, durs, { photos: [{ img }, { img }], caps: [], credit: "Photos · x" });
+calls.length = 0;
+for (let t = 0; t < S.COVER + 19; t += 0.25) S._draw(ctx, row, I, t, durs, { photos: [{ img }, { img }], caps: [], credit: "Photos · x" });
+for (const want of ["이번 특가", "▼ 62,000원 (24%) 싸요", "제주항공 7C1302", "유니버설 스튜디오 재팬", "구독하고 매일 일본 특가 받기"]) assert(calls.includes(want), "장면에 없음: " + want);
 
 // 2) 위키미디어 응답에서 자유 라이선스·큰 JPEG·2005년 이후 사진만 골라요
 const ii = (o) => ({ imageinfo: [{ mime: "image/jpeg", width: 3000, height: 4000, ...o }] });

@@ -389,7 +389,8 @@
 
   const makeShort = (r) => ytMake(
     { dep: r.dep, arr: r.arr, dn: r.dep_label.split("(")[0], an: r.arr_label.split("(")[0], nights: r.nights, dep_date: r.dep_date, ret_date: r.ret_date,
-      dwk: r.dep_wd, rwk: r.ret_wd, price: r.price, out_flight: r.out_flight, in_flight: r.in_flight, scanned_at: r.scanned_at, ok: r._ok },
+      dwk: r.dep_wd, rwk: r.ret_wd, price: r.price, out_flight: r.out_flight, in_flight: r.in_flight, scanned_at: r.scanned_at, ok: r._ok,
+      peers: SHORTS.peersOf(rows, r) }, // 같은 노선 다른 날짜 가격 (영상의 가격 비교 장면)
     {
       history: async () => { const q = new URLSearchParams({ dep: r.dep, arr: r.arr, nights: r.nights, dep_date: r.dep_date });
         return (await (await fetch("/api/history?" + q)).json()).rows; },

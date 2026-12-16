@@ -256,7 +256,8 @@ async function photos(q) {
 function makeShort(r) {
   return ytMake(
     { dep: r.dep, arr: r.arr, dn: AP[r.dep] || r.dep, an: AP[r.arr] || r.arr, nights: r.nights, dep_date: r.dep_date, ret_date: r.ret,
-      dwk: WD[r.dwd], rwk: WD[r.rwd], price: r.price, out_flight: r.out_flight, in_flight: r.in_flight, scanned_at: r.scanned_at, ok: r._ok },
+      dwk: WD[r.dwd], rwk: WD[r.rwd], price: r.price, out_flight: r.out_flight, in_flight: r.in_flight, scanned_at: r.scanned_at, ok: r._ok,
+      peers: SHORTS.peersOf(rows, r) }, // 같은 노선 다른 날짜 가격 (영상의 가격 비교 장면)
     {
       history: async () => (await sb.from("price_history").select("price,scanned_at")
         .eq("dep", r.dep).eq("arr", r.arr).eq("nights", r.nights).eq("dep_date", r.dep_date)
