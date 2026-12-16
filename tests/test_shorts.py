@@ -142,5 +142,17 @@ class ShortsFileTest(unittest.TestCase):
                 self.assertNotIn(marker, self.read(other), f"{marker} 가 {other} 에도 있어요")
 
 
+    def test_upload_record_blocks_same_price(self):
+        shared = self.read("ui/shorts.js")
+        self.assertIn('UP_KEY = "yt_uploads"', shared)
+        self.assertIn("cur = { row, dupe: upFind(row) }", shared)
+        self.assertIn("upAdd(cur.row, v)", shared)  # 올리고 나면 기록
+        self.assertIn("그래도 유튜브에 올리기", shared)
+
+    def test_bgm_ducks_under_narration(self):
+        shared = self.read("ui/shorts.js")
+        self.assertIn("function bgm(a, dest, t0, durs, speech = [], dings = [])", shared)
+        self.assertIn("bgm(actx, dest, base, durs, speech,", shared)
+
 if __name__ == "__main__":
     unittest.main()
