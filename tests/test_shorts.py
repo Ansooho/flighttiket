@@ -116,5 +116,31 @@ class ShortsServerTest(unittest.TestCase):
                                 "by": "Kim", "link": "https://www.pexels.com/photo/1/"}])
 
 
+class ShortsFileTest(unittest.TestCase):
+    """쇼츠 영상과 유튜브 업로드 코드는 ui/shorts.js 한 곳에만 있어야 PC 화면과 폰 대시보드가 같게 동작한다."""
+
+    def read(self, name):
+        return (ROOT / name).read_text(encoding="utf-8")
+
+    def test_pc_screen_loads_shared_file_first(self):
+        import re
+        refs = re.findall(r'<script src="(/[^"]*)"', self.read("ui/index.html"))
+        self.assertLess(refs.index("/shorts.js"), refs.index("/app.js"))  # app.js 가 window.ytMake 를 씀
+        for ref in refs:
+            self.assertIn(ref, flight_ui.STATIC_FILES, ref)
+
+    def test_dashboard_loads_shared_file(self):
+        self.assertIn('<script src="ui/shorts.js"></script>', self.read("index.html"))
+
+    def test_code_lives_in_one_place(self):
+        shared = self.read("ui/shorts.js")
+        self.assertIn("window.SHORTS =", shared)
+        self.assertIn("window.ytMake =", shared)
+        for marker in ("MediaRecorder", "youtube/v3/videos", "initTokenClient"):
+            self.assertIn(marker, shared)
+            for other in ("ui/app.js", "index.html"):
+                self.assertNotIn(marker, self.read(other), f"{marker} 가 {other} 에도 있어요")
+
+
 if __name__ == "__main__":
     unittest.main()
