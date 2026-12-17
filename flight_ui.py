@@ -152,8 +152,13 @@ def _int(value, lo, hi, name):
 
 
 def build_command(body: dict) -> list:
-    airports = [a for a in body.get("airports", []) if a in search.DOMESTIC_AIRPORTS]
-    dests = [a for a in body.get("destinations", []) if a in search.JAPAN_AIRPORTS]
+    # direction: "kr" 한국 출발 -> 일본 (기본, 예전 화면과 같음), "jp" 일본 출발 -> 한국
+    direction = body.get("direction") or "kr"
+    if direction not in search.DIRECTIONS:
+        raise ValueError("검색 방향이 올바르지 않습니다.")
+    origins, destinations = search.airports_for(direction)
+    airports = [a for a in body.get("airports", []) if a in origins]
+    dests = [a for a in body.get("destinations", []) if a in destinations]
     if not airports:
         raise ValueError("출발 공항을 하나 이상 고르세요.")
     if not dests:
@@ -169,6 +174,7 @@ def build_command(body: dict) -> list:
 
     cmd = [
         sys.executable, "-u", str(SCRIPT),
+        "--direction", direction,
         "--airports", ",".join(airports),
         "--destinations", ",".join(dests),
         "--nights", ",".join(str(n) for n in nights),
@@ -225,8 +231,9 @@ def read_results() -> dict:
         )
         rows.append({
             "dep": dep, "arr": arr, "nights": nights,
-            "dep_label": search.airport_label(dep, search.DOMESTIC_AIRPORTS),
-            "arr_label": search.airport_label(arr, search.JAPAN_AIRPORTS),
+            "dir": search.direction_of(dep),  # "kr" 한국 출발, "jp" 일본 출발 (화면 위 한국/일본 탭)
+            "dep_label": search.airport_label(dep),
+            "arr_label": search.airport_label(arr),
             "out_flight": entry.get("out_flight", ""), "in_flight": entry.get("in_flight", ""),
             "dep_date": dep_date.isoformat(), "ret_date": ret_date.isoformat(),
             "dep_wd": WEEKDAY_KR[dep_date.weekday()], "ret_wd": WEEKDAY_KR[ret_date.weekday()],
@@ -244,7 +251,10 @@ def ui_defaults() -> dict:
     airports = [a for a in d["airports"] if a in search.DOMESTIC_AIRPORTS] or list(search.DOMESTIC_AIRPORTS)[:1]
     dests = [a for a in d["destinations"] if a in search.JAPAN_AIRPORTS] or list(search.JAPAN_AIRPORTS)[:1]
     return {
-        "airports": airports, "destinations": dests, "nights": d["nights"],
+        "airports": airports, "destinations": dests,
+        # 일본 출발 탭의 처음 상태: 한국 출발 기본값의 출발·도착을 맞바꾼 것 (예: 후쿠오카 -> 인천)
+        "jp_airports": dests, "jp_destinations": airports,
+        "nights": d["nights"],
         "days_ahead": d["days_ahead"], "days": d["days"],
         "weekend_max": search.WEEKEND_MAX_PRICE, "weekday_max": search.WEEKDAY_MAX_PRICE,
         "workers": min(search.WORKERS_DEFAULT, 6),

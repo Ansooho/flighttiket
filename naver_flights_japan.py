@@ -66,6 +66,25 @@ SETTINGS = flight_settings.load_settings()
 
 DOMESTIC_AIRPORTS = SETTINGS["domestic_airports"]
 JAPAN_AIRPORTS = SETTINGS["japan_airports"]
+# 이름 찾기용 (한국 출발이면 출발=한국·도착=일본, 일본 출발이면 그 반대라서 양쪽 공항 이름을 다 봄)
+ALL_AIRPORTS = {**DOMESTIC_AIRPORTS, **JAPAN_AIRPORTS}
+
+# 검색 방향. 저장할 때는 따로 표시하지 않고, 출발 공항이 일본 공항이면 일본 출발로 본다
+# (progress.json 키와 Supabase 행은 지금처럼 dep|arr 그대로라 예전 결과도 그대로 한국 출발로 읽힘).
+DIRECTIONS = ("kr", "jp")  # kr: 한국 출발 -> 일본 도착, jp: 일본 출발 -> 한국 도착
+DIRECTION_NAMES = {"kr": "한국 출발 → 일본", "jp": "일본 출발 → 한국"}
+
+
+def direction_of(dep: str) -> str:
+    """출발 공항 코드로 방향을 정한다. 일본 공항에서 출발하면 "jp", 아니면 "kr"."""
+    return "jp" if dep in JAPAN_AIRPORTS else "kr"
+
+
+def airports_for(direction: str) -> tuple:
+    """방향별 (출발 공항 목록, 도착 공항 목록). 일본 출발은 한국 출발의 출발·도착을 맞바꾼 것."""
+    if direction == "jp":
+        return JAPAN_AIRPORTS, DOMESTIC_AIRPORTS
+    return DOMESTIC_AIRPORTS, JAPAN_AIRPORTS
 
 TRIP_NIGHTS_OPTIONS = SETTINGS["trip_nights"]  # 기본 2박3일, 3박4일
 DAYS_AHEAD_DEFAULT = SETTINGS["days_ahead"]  # 매일 실행 시, 오늘로부터 며칠 뒤 날짜를 검색할지
@@ -530,9 +549,10 @@ def make_progress_entry(best, partial: bool = False, now: datetime = None) -> di
 # 결과 CSV 생성 (progress 전체를 기준으로 매번 재생성)
 # ------------------------------------------------------------------------------
 
-def airport_label(code: str, names: dict) -> str:
-    """'인천(ICN)', '청주(CJJ)' 형태. 이름 안의 괄호 설명(김해, 간사이 등)은 빼고 코드를 붙인다."""
-    base = names.get(code, code).split("(")[0].strip()
+def airport_label(code: str, names: dict = None) -> str:
+    """'인천(ICN)', '청주(CJJ)' 형태. 이름 안의 괄호 설명(김해, 간사이 등)은 빼고 코드를 붙인다.
+    names 를 안 주면 한국·일본 공항 이름을 다 찾아본다(일본 출발 노선도 같은 함수로)."""
+    base = (names or ALL_AIRPORTS).get(code, code).split("(")[0].strip()
     return f"{base}({code})"
 
 
@@ -560,7 +580,7 @@ def print_cheapest(progress: dict, top_n: int = 5):
     for price, dep, arr, nights, d, partial in rows[:top_n]:
         ret = d + timedelta(days=nights)
         log.info(
-            f"  {price:>9,}원  {airport_label(dep, DOMESTIC_AIRPORTS)}->{airport_label(arr, JAPAN_AIRPORTS)} "
+            f"  {price:>9,}원  {airport_label(dep)}->{airport_label(arr)} "
             f"{nights}박{nights+1}일  {format_date_with_weekday(d)} ~ {format_date_with_weekday(ret)}"
             + ("  (부분 결과)" if partial else "")
         )
@@ -615,8 +635,9 @@ def build_results_from_progress(progress: dict, weekend_max: int = None, weekday
         if price <= price_limit:
             results.append(
                 {
-                    "출발공항": airport_label(dep, DOMESTIC_AIRPORTS),
-                    "도착공항": airport_label(arr, JAPAN_AIRPORTS),
+                    "방향": DIRECTION_NAMES[direction_of(dep)],
+                    "출발공항": airport_label(dep),
+                    "도착공항": airport_label(arr),
                     "숙박": f"{nights}박{nights+1}일",
                     "출발일": format_date_with_weekday(dep_date),
                     "귀국일": format_date_with_weekday(ret_date),
@@ -662,7 +683,12 @@ def daterange(start: date, days: int):
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="네이버 항공권에서 국내->일본 주요도시 2박3일/3박4일 특가를 검색합니다 (여러 번 나눠 실행 가능)."
+        description="네이버 항공권에서 국내->일본 주요도시(또는 --direction jp 로 일본->국내) 왕복 특가를 검색합니다 (여러 번 나눠 실행 가능)."
+    )
+    parser.add_argument(
+        "--direction", choices=DIRECTIONS, default="kr",
+        help="kr: 한국 출발 -> 일본 도착 (기본), jp: 일본 출발 -> 한국 도착. --airports/--destinations 를 안 주면 "
+        "이 방향의 공항 목록을 씁니다 (jp 면 출발=일본 공항, 도착=한국 공항).",
     )
     parser.add_argument("--debug-once", action="store_true")
     parser.add_argument(
@@ -681,10 +707,10 @@ def parse_args():
         ),
     )
     parser.add_argument(
-        "--airports", type=str, default=None, help="쉼표구분 출발공항 코드만 (예: ICN,GMP)"
+        "--airports", type=str, default=None, help="쉼표구분 출발공항 코드만 (예: ICN,GMP / 일본 출발이면 FUK,KIX)"
     )
     parser.add_argument(
-        "--destinations", type=str, default=None, help="쉼표구분 도착공항 코드만 (예: FUK,KIX)"
+        "--destinations", type=str, default=None, help="쉼표구분 도착공항 코드만 (예: FUK,KIX / 일본 출발이면 ICN,GMP)"
     )
     parser.add_argument(
         "--nights", type=str, default=None, help="쉼표구분 숙박일수만 (예: 2 또는 2,3)"
@@ -802,8 +828,8 @@ def build_notify_message(progress: dict, tasks, weekend_max: int, weekday_max: i
                 if price <= price_limit_for(d, nights, weekend_max, weekday_max))
     lines = [f"가격 찾은 조합 {len(rows)}건 (기준 이하 {under}건)"]
     for i, (price, dep, arr, nights, d) in enumerate(rows[:top_n], 1):
-        dep_name = airport_label(dep, DOMESTIC_AIRPORTS).split("(")[0]
-        arr_name = airport_label(arr, JAPAN_AIRPORTS).split("(")[0]
+        dep_name = airport_label(dep).split("(")[0]
+        arr_name = airport_label(arr).split("(")[0]
         lines.append(f"{i}. {price:,}원 {dep_name}→{arr_name} "
                      f"{d.month}/{d.day}({WEEKDAY_KR[d.weekday()]}) {nights}박")
     return f"{NOTIFY_TITLE} · 최저 {rows[0][0]:,}원", "\n".join(lines)
@@ -848,15 +874,16 @@ def main():
         SSL_VERIFY = False
         log.warning("⚠️ SSL 인증서 검증을 끄고 실행합니다 (--insecure-ssl).")
 
+    default_origins, default_dests = airports_for(args.direction)
     airports = (
         [a.strip().upper() for a in args.airports.split(",")]
         if args.airports
-        else list(DOMESTIC_AIRPORTS.keys())
+        else list(default_origins.keys())
     )
     destinations = (
         [a.strip().upper() for a in args.destinations.split(",")]
         if args.destinations
-        else list(JAPAN_AIRPORTS.keys())
+        else list(default_dests.keys())
     )
     nights_options = (
         [int(n.strip()) for n in args.nights.split(",")] if args.nights else TRIP_NIGHTS_OPTIONS
@@ -874,6 +901,7 @@ def main():
     if args.pairs:
         log.info(f"출발:도착 짝: {', '.join(f'{d}→{a}' for d, a in pairs)}")
     else:
+        log.info(f"방향: {DIRECTION_NAMES[args.direction]}")
         log.info(f"출발공항: {airports}")
         log.info(f"도착공항: {destinations}")
     log.info(f"숙박옵션: {nights_options}")

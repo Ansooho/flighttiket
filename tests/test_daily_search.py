@@ -79,8 +79,30 @@ class PlanTests(unittest.TestCase):
         self.assertIn("--no-notify", ds.build_search_command([("ICN", "FUK")], today, today,
                                                              {"max_calls": 1}, [2], notify=False))
 
+    def test_pairs_for_directions(self):
+        self.assertEqual(ds.pairs_for(ORIGINS, DESTS, ["kr"]), ds.all_pairs(ORIGINS, DESTS))
+        jp = ds.pairs_for(ORIGINS, DESTS, ["jp"])
+        self.assertEqual(len(jp), 40)
+        self.assertEqual(jp[:2], [("FUK", "ICN"), ("FUK", "GMP")])
+        self.assertEqual(set(jp), {(d, o) for o, d in ds.all_pairs(ORIGINS, DESTS)})
+        both = ds.pairs_for(ORIGINS, DESTS, ["kr", "jp"])
+        self.assertEqual(both, ds.all_pairs(ORIGINS, DESTS) + jp)
+        self.assertEqual(ds.call_limit({"max_calls": 400, "directions": ["kr", "jp"]}), 800)
+        self.assertEqual(ds.call_limit({"max_calls": 400, "directions": ["jp"]}), 400)
+        self.assertEqual(ds.call_limit({"max_calls": 300}), 300)  # 예전 설정(방향 없음) = 한국 출발만
+
+    def test_only_korea_when_set(self):
+        settings = json.loads(json.dumps(flight_settings.DEFAULTS))
+        settings["daily_search"]["directions"] = ["kr"]
+        today = date(2026, 12, 17)
+        cmd = ds.build_search_command(ds.pairs_for(ORIGINS, DESTS, ["kr"]), today + timedelta(days=30), today,
+                                      settings["daily_search"], [2], python="py")
+        self.assertEqual(len(cmd[cmd.index("--pairs") + 1].split(",")), 40)
+        self.assertEqual(cmd[cmd.index("--max-calls") + 1], "400")
+
     def test_default_call_limit_covers_all_routes(self):
-        """40개 노선 x 2박(전부) + 3·4박(스마트) = 120회, 재시도와 2단계 확인까지 다 해도 한도 안."""
+        """방향마다 40개 노선 x 2박(전부) + 3·4박(스마트) = 120회, 재시도와 2단계 확인까지 다 해도 방향당 한도 안.
+        일본 출발까지 두 방향이면 노선도 한도도 두 배라서 같은 계산이 맞아요."""
         n = len(flight_settings.DEFAULTS["domestic_airports"]) * len(flight_settings.DEFAULTS["japan_airports"])
         nights = len(flight_settings.DEFAULTS["daily_search"]["nights"])
         first = n * nights                      # 1단계
@@ -159,20 +181,22 @@ class RunTodayTests(unittest.TestCase):
         calls = self.calls()
         self.assertEqual(len(calls), 1)
         pairs = calls[0][calls[0].index("--pairs") + 1].split(",")
-        self.assertEqual(len(pairs), 40)
+        self.assertEqual(len(pairs), 80)  # 한국 출발 40 + 일본 출발 40
         self.assertEqual(pairs[0], "ICN:FUK")
-        self.assertEqual(pairs[-1], "CJJ:KMJ")
+        self.assertEqual(pairs[39], "CJJ:KMJ")
+        self.assertEqual(pairs[40], "FUK:ICN")  # 일본 출발 -> 한국 도착
+        self.assertEqual(pairs[-1], "KMJ:CJJ")
         self.assertEqual(calls[0][calls[0].index("--days-ahead") + 1], "30")  # 1/16 출발만
         self.assertEqual(calls[0][calls[0].index("--days") + 1], "1")
         self.assertEqual(calls[0][calls[0].index("--nights") + 1], "2,3,4")  # 4박5일도
-        self.assertEqual(calls[0][calls[0].index("--max-calls") + 1], "400")
+        self.assertEqual(calls[0][calls[0].index("--max-calls") + 1], "800")  # 방향마다 400회
         state = ds.load_state()
         self.assertEqual(state["last_run"], "2026-12-17")
         self.assertEqual(state["last_date"], "2027-01-16")
         self.assertFalse(ds.RUNNING_FILE.exists())
         log = ds.LOG_FILE.read_text(encoding="utf-8")
         self.assertIn("2027-01-16(토) 출발", log)
-        self.assertIn("40개 노선", log)
+        self.assertIn("2방향(한국 출발→일본, 일본 출발→한국) = 80개 노선", log)
         self.assertIn("숙박 2·3·4박", log)
         self.assertIn("가짜 검색 끝", log)
         self.assertNotIn("[PROGRESS]", log)
@@ -185,11 +209,11 @@ class RunTodayTests(unittest.TestCase):
         ds.run_today(force=True, update=False, today=day)
         self.assertEqual(len(self.calls()), 2)
 
-        # 다음 날은 하루 뒤 날짜, 노선은 그대로 40개
+        # 다음 날은 하루 뒤 날짜, 노선은 그대로 80개
         ds.run_today(update=False, today=date(2026, 12, 18))
         last = self.calls()[-1]
         self.assertEqual(last[last.index("--days-ahead") + 1], "30")
-        self.assertEqual(len(last[last.index("--pairs") + 1].split(",")), 40)
+        self.assertEqual(len(last[last.index("--pairs") + 1].split(",")), 80)
         self.assertEqual(ds.load_state()["last_date"], "2027-01-17")
 
     def test_failed_search_runs_again_same_day(self):
@@ -282,16 +306,29 @@ class DailySettingsTests(unittest.TestCase):
 
     def test_defaults(self):
         self.assertEqual(flight_settings.DEFAULTS["daily_search"],
-                         {"time": "09:00", "horizon_days": 30, "nights": [2, 3, 4], "max_calls": 400})
+                         {"time": "09:00", "horizon_days": 30, "nights": [2, 3, 4], "max_calls": 400,
+                          "directions": ["kr", "jp"]})
 
     def test_override_and_normalize_time(self):
         s = self._load('{"daily_search": {"time": "7:05", "horizon_days": 45, "nights": [4, 2], "max_calls": 500}}')
-        self.assertEqual(s["daily_search"], {"time": "07:05", "horizon_days": 45, "nights": [2, 4], "max_calls": 500})
+        self.assertEqual(s["daily_search"], {"time": "07:05", "horizon_days": 45, "nights": [2, 4], "max_calls": 500,
+                                             "directions": ["kr", "jp"]})
 
     def test_old_days_item_is_ignored_quietly(self):
         with self.assertNoLogs("flight_settings", level="WARNING"):
             s = self._load('{"daily_search": {"days": 0, "max_calls": 400}}')
-        self.assertEqual(s["daily_search"], {"time": "09:00", "horizon_days": 30, "nights": [2, 3, 4], "max_calls": 400})
+        self.assertEqual(s["daily_search"], {"time": "09:00", "horizon_days": 30, "nights": [2, 3, 4], "max_calls": 400,
+                                             "directions": ["kr", "jp"]})
+
+    def test_directions(self):
+        s = self._load('{"daily_search": {"directions": ["JP", "kr"]}}')
+        self.assertEqual(s["daily_search"]["directions"], ["kr", "jp"])  # 늘 한국 출발 먼저
+        s = self._load('{"daily_search": {"directions": ["kr"]}}')
+        self.assertEqual(s["daily_search"]["directions"], ["kr"])
+        for bad in ('[]', '["us"]', '"jp"'):
+            with self.assertLogs("flight_settings", level="WARNING"):
+                s = self._load('{"daily_search": {"directions": %s}}' % bad)
+            self.assertEqual(s["daily_search"]["directions"], ["kr", "jp"], bad)
 
     def test_bad_values_fall_back(self):
         with self.assertLogs("flight_settings", level="WARNING"):

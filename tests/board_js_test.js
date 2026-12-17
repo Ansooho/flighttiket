@@ -33,6 +33,18 @@ assert.strictEqual(res.all.length, 0);
 assert.strictEqual(B.summary(res, true), "01/02~01/31 출발 오늘 검색한 기간에 검색된 가격이 없어요.");
 res = B.filter(rows, { ...base, onlyPeriod: false, bestPerDay: false, nights: [1, 2, 3], hideDep: ["PUS"] });
 assert.strictEqual(res.all.length, 5);
+// 한국/일본 탭: 출발 공항이 일본이면 일본 출발. dir 을 안 주면 예전처럼 다 보여요
+const JP = ["FUK", "KIX"];
+const both = rows.concat([r("FUK", "ICN", 2, "2027-01-04", 95000), r("KIX", "GMP", 3, "2027-01-10", 120000, { dir: "jp" })]);
+assert.strictEqual(B.dirOf(both[0], JP), "kr");
+assert.strictEqual(B.dirOf(both[7], JP), "jp");
+assert.strictEqual(B.dirOf({ dep: "KIX", dir: "jp" }), "jp");
+assert.deepStrictEqual(B.filter(both, { ...base, dir: "kr", japan: JP }).all.map((x) => x.price).sort(), [140000, 80000, 90000]);
+res = B.filter(both, { ...base, dir: "jp", japan: JP });
+assert.deepStrictEqual(res.all.map((x) => x.price).sort(), [120000, 95000]);
+assert.strictEqual(B.shown(res.all, true, "price")[0].dep, "FUK"); // 1/4(월) 2박 평일 95,000원 <= 15만
+assert.strictEqual(B.filter(both, { ...base, dir: "jp", japan: JP, hideDep: ["FUK"] }).all.length, 1);
+assert.strictEqual(B.filter(both, base).all.length, 5);
 assert.strictEqual(B.manwon(150000), "15만원");
 assert.strictEqual(B.manwon(155000), "15만 5,000원");
 console.log("ALL OK");

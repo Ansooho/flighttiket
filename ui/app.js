@@ -2,6 +2,8 @@
   const $ = (id) => document.getElementById(id);
   const WD = ["일","월","화","수","목","금","토"];
   let cfg = null, rows = [], pollTimer = null, logNext = 0, wasRunning = false;
+  // 맨 위 탭: "kr" 한국 출발 -> 일본 (예전 화면 그대로), "jp" 일본 출발 -> 한국 (출발·도착 공항을 맞바꾼 화면)
+  let dir = "kr";
 
   const store = {
     get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -11,6 +13,16 @@
   const won = (n) => n.toLocaleString("ko-KR") + "원";
   const BOARD = window.BOARD; // 결과 거르기는 ui/board.js (폰 대시보드와 같이 씀)
   const { manwon, md } = BOARD;
+
+  /* ---------- 한국/일본 탭 ---------- */
+  // 저장 이름: 한국 탭은 예전 이름 그대로(저장된 조건이 그대로 이어지게), 일본 탭은 뒤에 .jp
+  const key = (name) => (dir === "jp" ? name + ".jp" : name);
+  // [출발 공항 목록, 도착 공항 목록]
+  const sides = () => (dir === "jp" ? [cfg.japan, cfg.domestic] : [cfg.domestic, cfg.japan]);
+  const TITLES = {
+    kr: ["일본 항공권 최저가", "공항과 금액 기준을 고르면 네이버 항공권에서 직항 왕복 최저가를 찾아요."],
+    jp: ["한국행 항공권 최저가", "일본에서 출발해 한국에 도착하는 직항 왕복 최저가를 네이버 항공권에서 찾아요."],
+  };
 
   /* ---------- 칩 ---------- */
   function makeChips(container, items, selected, onChange) {
@@ -33,6 +45,7 @@
 
   function currentForm() {
     return {
+      direction: dir,
       airports: picked($("chips-dep")),
       destinations: picked($("chips-arr")),
       nights: picked($("chips-nights")).map(Number),
@@ -45,7 +58,7 @@
       refresh: $("refresh").checked,
     };
   }
-  function persist() { store.set("flightui.form", currentForm()); }
+  function persist() { store.set(key("flightui.form"), currentForm()); }
 
   /* ---------- 결과 안내판 ---------- */
   function daysSince(ts) {
@@ -59,6 +72,7 @@
     // 조회용 공항은 왼쪽 검색 조건과 별개 (결과 위 '출발/도착' 칩)
     const hide = viewHidden();
     const res = BOARD.filter(rows, {
+      dir, japan: Object.keys(cfg.japan),
       hideDep: hide.dep, hideArr: hide.arr, nights: f.nights,
       weekendMax: f.weekend_max, weekdayMax: f.weekday_max, today: cfg.today,
       onlyPeriod: $("only-period").checked, daysAhead: f.days_ahead, days: f.days,
@@ -165,7 +179,8 @@
     ].map(q).join(",")));
     const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "naver_flights_japan_results.csv";
+    a.href = URL.createObjectURL(blob);
+    a.download = dir === "jp" ? "naver_flights_japan_to_korea_results.csv" : "naver_flights_japan_results.csv";
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -196,7 +211,7 @@
   /* ---------- 조회용 공항 (검색 조건과 분리) ---------- */
   // 끈 공항만 저장해서, 새로 검색한 공항은 기본으로 보이게 한다.
   function viewHidden() {
-    const v = store.get("flightui.viewAirports") || {};
+    const v = store.get(key("flightui.viewAirports")) || {};
     return { dep: v.dep || [], arr: v.arr || [] };
   }
   function buildViewChips() {
@@ -209,13 +224,14 @@
         const on = picked(box);
         const h = viewHidden();
         h[side] = items.map(([c]) => c).filter((c) => !on.includes(c));
-        store.set("flightui.viewAirports", h);
+        store.set(key("flightui.viewAirports"), h);
         renderBoard();
       });
     };
-    make($("view-dep"), cfg.domestic, "dep", "dep");
-    make($("view-arr"), cfg.japan, "arr", "arr");
-    $("view-filter").hidden = !rows.length;
+    const [from, to] = sides();
+    make($("view-dep"), from, "dep", "dep");
+    make($("view-arr"), to, "arr", "arr");
+    $("view-filter").hidden = !rows.some((r) => BOARD.dirOf(r, Object.keys(cfg.japan)) === dir);
   }
 
   async function loadResults() {
@@ -293,7 +309,7 @@
     persist();
     // 지금 검색하는 공항은 조회 칩에서 꺼져 있더라도 다시 보이게
     const h = viewHidden();
-    store.set("flightui.viewAirports", {
+    store.set(key("flightui.viewAirports"), {
       dep: h.dep.filter((c) => !f.airports.includes(c)), arr: h.arr.filter((c) => !f.destinations.includes(c)) });
     buildViewChips(); renderBoard();
     logNext = 0; $("logbox").textContent = "";
@@ -311,19 +327,42 @@
   }
   function onChipChange() { persist(); renderBoard(); }
 
-  async function init() {
-    cfg = await api("/api/config");
-    const saved = store.get("flightui.form") || {};
-    const d = Object.assign({}, cfg.defaults, saved);
+  // 고른 탭의 검색 조건을 왼쪽에 채운다. 일본 탭을 처음 열면 공항은 한국 탭 기본값을 맞바꾼 것,
+  // 금액·숙박·기간은 한국 탭에서 쓰던 값으로 시작해요.
+  function applyDir() {
+    const [from, to] = sides();
+    const kr = store.get("flightui.form") || {};
+    const start = dir === "jp"
+      ? Object.assign({}, cfg.defaults, kr, { airports: cfg.defaults.jp_airports, destinations: cfg.defaults.jp_destinations })
+      : cfg.defaults;
+    const d = Object.assign({}, start, store.get(key("flightui.form")) || {});
+    const pick = (list, names) => list.filter((c) => c in names);
 
-    makeChips($("chips-dep"), Object.entries(cfg.domestic), d.airports, onChipChange);
-    makeChips($("chips-arr"), Object.entries(cfg.japan), d.destinations, onChipChange);
+    makeChips($("chips-dep"), Object.entries(from), pick(d.airports || [], from), onChipChange);
+    makeChips($("chips-arr"), Object.entries(to), pick(d.destinations || [], to), onChipChange);
     makeChips($("chips-nights"), [1,2,3,4,5].map((n) => [String(n), `${n}박${n + 1}일`]), d.nights.map(String), onChipChange);
 
     $("weekend-max").value = d.weekend_max; $("weekday-max").value = d.weekday_max;
     $("days-ahead").value = d.days_ahead; $("days").value = d.days; $("workers").value = d.workers;
     $("insecure-ssl").checked = !!d.insecure_ssl; $("refresh").checked = !!d.refresh;
+    $("title").textContent = TITLES[dir][0]; $("lede").textContent = TITLES[dir][1];
+    document.title = TITLES[dir][0];
+    document.querySelectorAll(".dir-tabs [role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.dir === dir)));
+    $("form-error").textContent = "";
     onMoneyChange();
+  }
+  function switchDir(next) {
+    if (next === dir) return;
+    persist();
+    dir = next; store.set("flightui.dir", dir);
+    applyDir(); buildViewChips(); renderBoard();
+  }
+
+  async function init() {
+    cfg = await api("/api/config");
+    dir = store.get("flightui.dir") === "jp" ? "jp" : "kr";
+    applyDir();
+    document.querySelectorAll(".dir-tabs [role=tab]").forEach((t) => t.addEventListener("click", () => switchDir(t.dataset.dir)));
 
     ["weekend-max", "weekday-max"].forEach((id) => $(id).addEventListener("input", onMoneyChange));
     ["days-ahead", "days", "workers", "insecure-ssl", "refresh"].forEach((id) => $(id).addEventListener("change", persist));

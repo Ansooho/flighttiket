@@ -48,7 +48,8 @@
     "time": "09:00",
     "horizon_days": 30,
     "nights": [2, 3, 4],
-    "max_calls": 400
+    "max_calls": 400,
+    "directions": ["kr", "jp"]
   },
   "db_upload_partial": false
 }
