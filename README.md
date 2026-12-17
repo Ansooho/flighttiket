@@ -144,8 +144,9 @@ python naver_flights_japan.py --weekend-max 250000 --weekday-max 180000 --max-ca
 
 **끄기:** `daily_search_off.bat` 을 더블클릭합니다. 그동안 모은 결과는 그대로 남습니다.
 
-- 노선마다 그 날짜의 2박과 3박을 봅니다(숙박일수는 `settings.json`의 `trip_nights`). 하루에 보통 80~130번 호출하고,
-  호출 한도는 300회입니다. 며칠 뒤를 볼지(`horizon_days`)와 호출 한도(`max_calls`)는 `settings.json`의 `daily_search`에서 바꿉니다.
+- 노선마다 그 날짜의 2박·3박·4박을 봅니다. 하루에 보통 120~180번 호출하고, 호출 한도는 400회입니다.
+  숙박일수(`nights`), 며칠 뒤를 볼지(`horizon_days`), 호출 한도(`max_calls`)는 `settings.json`의 `daily_search`에서 바꿉니다.
+  (예전에 `settings.json`에 `"max_calls": 300`을 적어 두었다면 400으로 올리거나 그 줄을 지우세요.)
 - 결과는 평소 검색과 똑같이 `data/progress.json`, 결과 CSV, Supabase(`supabase_config.json`이 있으면),
   휴대폰 알림(ntfy)으로 갑니다. 검색 전에 GitHub 최신 코드도 받습니다.
 - PC가 켜져 있고 로그인돼 있어야 돕니다. 그 시각에 PC가 꺼져 있었으면 다음에 켜고 로그인했을 때 돕니다.
@@ -223,7 +224,7 @@ python daily_search.py --install --time 07:30
 | `retry_passes` | 1 | 실패한 건을 마지막에 다시 시도하는 횟수 |
 | `quick_seconds` | 15 | 1단계에서 건당 받는 시간(초). 0이면 2단계 없이 매번 끝까지 기다림 |
 | `exact_margin` / `exact_top` | 1.15 / 5 | 2단계에서 끝까지 다시 받을 건: 기준 금액 x 이 배수 이하 / 가장 싼 건 수 |
-| `daily_search` | 09:00, 30, 300회 | 하루 한 번 자동 검색의 등록 시각(`time`), 오늘부터 며칠 뒤 날짜를 검색할지(`horizon_days`), 호출 한도(`max_calls`). `time`을 바꾸면 `daily_search_setup.bat`을 다시 실행하세요 |
+| `daily_search` | 09:00, 30, 2·3·4박, 400회 | 하루 한 번 자동 검색의 등록 시각(`time`), 오늘부터 며칠 뒤 날짜를 검색할지(`horizon_days`), 볼 숙박일수(`nights`, 1~5박), 호출 한도(`max_calls`). `time`을 바꾸면 `daily_search_setup.bat`을 다시 실행하세요 |
 | `ui_defaults` | ICN→FUK, 2·3박, 1일 뒤부터 30일 | 검색 화면을 처음 열 때 골라 둘 값. 화면에서 한 번 고르면 그 선택이 브라우저에 저장돼 그쪽이 우선합니다 |
 | `db_upload_partial` | false | Supabase에 부분 결과 표시를 올릴지(아래 참고) |
 

@@ -80,9 +80,9 @@ class PlanTests(unittest.TestCase):
                                                              {"max_calls": 1}, [2], notify=False))
 
     def test_default_call_limit_covers_all_routes(self):
-        """40개 노선 x 2박(전부) + 3박(스마트) = 80회, 재시도와 2단계 확인까지 다 해도 한도 안."""
+        """40개 노선 x 2박(전부) + 3·4박(스마트) = 120회, 재시도와 2단계 확인까지 다 해도 한도 안."""
         n = len(flight_settings.DEFAULTS["domestic_airports"]) * len(flight_settings.DEFAULTS["japan_airports"])
-        nights = len(flight_settings.DEFAULTS["trip_nights"])
+        nights = len(flight_settings.DEFAULTS["daily_search"]["nights"])
         first = n * nights                      # 1단계
         worst = first * (1 + flight_settings.DEFAULTS["retry_passes"]) + first  # 재시도 + 2단계 전부
         self.assertLessEqual(worst, flight_settings.DEFAULTS["daily_search"]["max_calls"])
@@ -164,6 +164,8 @@ class RunTodayTests(unittest.TestCase):
         self.assertEqual(pairs[-1], "CJJ:KMJ")
         self.assertEqual(calls[0][calls[0].index("--days-ahead") + 1], "30")  # 1/16 출발만
         self.assertEqual(calls[0][calls[0].index("--days") + 1], "1")
+        self.assertEqual(calls[0][calls[0].index("--nights") + 1], "2,3,4")  # 4박5일도
+        self.assertEqual(calls[0][calls[0].index("--max-calls") + 1], "400")
         state = ds.load_state()
         self.assertEqual(state["last_run"], "2026-12-17")
         self.assertEqual(state["last_date"], "2027-01-16")
@@ -171,6 +173,7 @@ class RunTodayTests(unittest.TestCase):
         log = ds.LOG_FILE.read_text(encoding="utf-8")
         self.assertIn("2027-01-16(토) 출발", log)
         self.assertIn("40개 노선", log)
+        self.assertIn("숙박 2·3·4박", log)
         self.assertIn("가짜 검색 끝", log)
         self.assertNotIn("[PROGRESS]", log)
         self.assertIn("내일은 2027-01-17 출발", log)
@@ -279,20 +282,20 @@ class DailySettingsTests(unittest.TestCase):
 
     def test_defaults(self):
         self.assertEqual(flight_settings.DEFAULTS["daily_search"],
-                         {"time": "09:00", "horizon_days": 30, "max_calls": 300})
+                         {"time": "09:00", "horizon_days": 30, "nights": [2, 3, 4], "max_calls": 400})
 
     def test_override_and_normalize_time(self):
-        s = self._load('{"daily_search": {"time": "7:05", "horizon_days": 45, "max_calls": 500}}')
-        self.assertEqual(s["daily_search"], {"time": "07:05", "horizon_days": 45, "max_calls": 500})
+        s = self._load('{"daily_search": {"time": "7:05", "horizon_days": 45, "nights": [4, 2], "max_calls": 500}}')
+        self.assertEqual(s["daily_search"], {"time": "07:05", "horizon_days": 45, "nights": [2, 4], "max_calls": 500})
 
     def test_old_days_item_is_ignored_quietly(self):
         with self.assertNoLogs("flight_settings", level="WARNING"):
             s = self._load('{"daily_search": {"days": 0, "max_calls": 400}}')
-        self.assertEqual(s["daily_search"], {"time": "09:00", "horizon_days": 30, "max_calls": 400})
+        self.assertEqual(s["daily_search"], {"time": "09:00", "horizon_days": 30, "nights": [2, 3, 4], "max_calls": 400})
 
     def test_bad_values_fall_back(self):
         with self.assertLogs("flight_settings", level="WARNING"):
-            s = self._load('{"daily_search": {"time": "24:00", "horizon_days": 0, "max_calls": "많이", "typo": 1}}')
+            s = self._load('{"daily_search": {"time": "24:00", "horizon_days": 0, "nights": [4, 9], "max_calls": "많이", "typo": 1}}')
         self.assertEqual(s["daily_search"], flight_settings.DEFAULTS["daily_search"])
         with self.assertLogs("flight_settings", level="WARNING"):
             s = self._load('{"daily_search": "매일"}')

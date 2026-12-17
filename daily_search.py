@@ -8,7 +8,7 @@
 
 - 공항 목록은 settings.json 의 domestic_airports / japan_airports 를 씁니다.
 - 며칠 뒤를 볼지(horizon_days, 기본 30), 호출 한도(max_calls)는 settings.json 의 daily_search 에서 바꿉니다.
-- 숙박일수는 trip_nights(기본 2박·3박)를 씁니다.
+- 숙박일수는 settings.json 의 daily_search.nights(기본 2박·3박·4박)를 씁니다.
 - 검색은 naver_flights_japan.py 를 --pairs 로 불러서 하므로, 결과는 평소처럼
   data/progress.json, 결과 CSV, Supabase(supabase_config.json 이 있으면), ntfy 알림으로 갑니다.
 - 마지막 실행은 data/daily_search_state.json 에 남습니다.
@@ -212,7 +212,7 @@ def run_today(force=False, dry_run=False, update=True, today: date = None) -> in
 
     pairs = all_pairs(origins, dests)
     day = target_date(today, cfg)
-    nights = settings["trip_nights"]
+    nights = cfg["nights"]
     say(f"{'오늘 검색할 것' if not dry_run else '자동 검색이 돌면 볼 것'}: {day:%Y-%m-%d}({WEEKDAYS[day.weekday()]}) 출발, "
         f"출발 {len(origins)}곳 x 도착 {len(dests)}곳 = {len(pairs)}개 노선, 숙박 {'·'.join(str(n) for n in nights)}박")
     say(f"오늘부터 {cfg['horizon_days']}일 안쪽은 이미 검색한 것으로 보고 건너뜁니다. 호출 한도 {cfg['max_calls']}회")
