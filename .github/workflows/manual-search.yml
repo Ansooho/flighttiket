@@ -27,7 +27,7 @@ on:
         description: "최대 호출 수"
         default: "200"
   push:
-    branches: [actions-search]  # 시험용: 이 브랜치에 올리면 노선 하나만 시험 검색
+    branches: [actions-search]  # 이 브랜치에 올리면 기본값(4박, 30일 뒤 하루, 전 노선)으로 한 번 검색
 
 concurrency:
   group: manual-search
@@ -51,27 +51,23 @@ jobs:
         env:
           SUPABASE_URL: https://ozulxvkzgczfkibqvznr.supabase.co
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          IN_NIGHTS: ${{ inputs.nights }}
-          IN_DAYS_AHEAD: ${{ inputs.days_ahead }}
-          IN_DAYS: ${{ inputs.days }}
+          IN_NIGHTS: ${{ inputs.nights || '4' }}
+          IN_DAYS_AHEAD: ${{ inputs.days_ahead || '30' }}
+          IN_DAYS: ${{ inputs.days || '1' }}
           IN_AIRPORTS: ${{ inputs.airports }}
           IN_DESTS: ${{ inputs.destinations }}
-          IN_MAX_CALLS: ${{ inputs.max_calls }}
-          EVENT: ${{ github.event_name }}
+          IN_MAX_CALLS: ${{ inputs.max_calls || '200' }}
         run: |
           set -u
-          if [ "$EVENT" = "push" ]; then
-            # 시험: 인천-후쿠오카 4박 하루만, DB 업로드 없이
-            args=(--airports ICN --destinations FUK --nights 4 --days-ahead 30 --days 1 --max-calls 3 --no-db-sync)
+          args=(--nights "$IN_NIGHTS" --days-ahead "$IN_DAYS_AHEAD" --days "$IN_DAYS" --max-calls "$IN_MAX_CALLS")
+          [ -n "$IN_AIRPORTS" ] && args+=(--airports "$IN_AIRPORTS")
+          [ -n "$IN_DESTS" ] && args+=(--destinations "$IN_DESTS")
+          if [ -z "$SUPABASE_SERVICE_KEY" ]; then
+            echo "::warning::저장소 Secrets 에 SUPABASE_SERVICE_KEY 가 없어 Supabase 업로드는 건너뜁니다. 결과는 실행 결과 표와 첨부 CSV 로 보세요."
+            unset SUPABASE_SERVICE_KEY
+            args+=(--no-db-sync)
           else
-            args=(--nights "$IN_NIGHTS" --days-ahead "$IN_DAYS_AHEAD" --days "$IN_DAYS" --max-calls "$IN_MAX_CALLS")
-            [ -n "$IN_AIRPORTS" ] && args+=(--airports "$IN_AIRPORTS")
-            [ -n "$IN_DESTS" ] && args+=(--destinations "$IN_DESTS")
-            if [ -z "$SUPABASE_SERVICE_KEY" ]; then
-              echo "::warning::저장소 Secrets 에 SUPABASE_SERVICE_KEY 가 없어 Supabase 업로드는 건너뜁니다. 결과는 아래 표와 첨부 CSV 로 보세요."
-              unset SUPABASE_SERVICE_KEY
-              args+=(--no-db-sync)
-            fi
+            echo "Supabase 업로드: 켬"
           fi
           python -u naver_flights_japan.py --full-scan --no-notify "${args[@]}"
 
