@@ -1,0 +1,75 @@
+// 결과 표의 조회 조건(공항·숙박·금액 기준·검색 기간·날짜별 최저가·오늘 검색)을 거르는 코드.
+// PC 검색 화면(ui/app.js)과 폰 대시보드(index.html)가 이 파일 하나를 같이 써서 두 화면이 같은 조건으로 보여요.
+(() => {
+  const NIGHTS = [1, 2, 3, 4, 5]; // 숙박일수 칩 (1박2일 ~ 5박6일)
+  const WEEKEND_WD = [5, 6, 0]; // 금·토·일 (Date.getDay 기준). 출발일이나 귀국일이 여기 들면 주말 기준
+
+  function manwon(n) {
+    if (!Number.isFinite(n) || n <= 0) return "";
+    const man = Math.floor(n / 10000), rest = n % 10000;
+    if (man === 0) return n.toLocaleString("ko-KR") + "원";
+    return rest ? `${man}만 ${rest.toLocaleString("ko-KR")}원` : `${man}만원`;
+  }
+  function md(iso) { const [, m, d] = iso.split("-"); return `${m}/${d}`; }
+  function addDays(iso, n) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+  }
+  // 고른 검색 기간: [오늘+시작, 오늘+시작+기간)
+  function periodRange(today, daysAhead, days) {
+    const from = addDays(today, daysAhead || 0);
+    return { from, to: addDays(from, Math.max(1, days || 1)) };
+  }
+  function isWeekend(depDate, nights) {
+    const d = new Date(depDate + "T00:00:00Z"), r = new Date(d);
+    r.setUTCDate(r.getUTCDate() + nights);
+    return WEEKEND_WD.includes(d.getUTCDay()) || WEEKEND_WD.includes(r.getUTCDay());
+  }
+
+  // o: { hideDep, hideArr, nights, weekendMax, weekdayMax, today, onlyPeriod, daysAhead, days, onlyToday, bestPerDay }
+  // 돌려줌: { all(조건에 맞는 표, r._ok = 금액 기준 이하), total(날짜별 최저가로 줄이기 전 수), hidden, range }
+  function filter(rows, o) {
+    const hideDep = o.hideDep || [], hideArr = o.hideArr || [], nights = (o.nights || []).map(Number);
+    const range = o.onlyPeriod ? periodRange(o.today, o.daysAhead, o.days) : null;
+    let list = rows.filter((r) =>
+      !hideDep.includes(r.dep) && !hideArr.includes(r.arr) && nights.includes(Number(r.nights)) &&
+      (!range || (r.dep_date >= range.from && r.dep_date < range.to)) &&
+      (!o.onlyToday || (r.scanned_at || "").slice(0, 10) === o.today));
+    list.forEach((r) => (r._ok = r.price <= (r.weekend ? o.weekendMax : o.weekdayMax)));
+    const total = list.length;
+    // 같은 노선·같은 출발일이면 숙박일수 중 가장 싼 표 하나만 (가격이 같으면 짧은 숙박)
+    let hidden = 0;
+    if (o.bestPerDay) {
+      const best = new Map();
+      list.forEach((r) => {
+        const k = `${r.dep}|${r.arr}|${r.dep_date}`, cur = best.get(k);
+        if (!cur || r.price < cur.price || (r.price === cur.price && r.nights < cur.nights)) best.set(k, r);
+      });
+      hidden = list.length - best.size;
+      list = [...best.values()];
+    }
+    return { all: list, total, hidden, range };
+  }
+
+  // 기준 이하만 거르고 정렬한 표시 목록
+  function shown(all, onlyOk, sort) {
+    const list = onlyOk ? all.filter((r) => r._ok) : all.slice();
+    if (sort === "date") list.sort((a, b) => a.dep_date.localeCompare(b.dep_date) || a.price - b.price);
+    else list.sort((a, b) => a.price - b.price);
+    return list;
+  }
+
+  // 결과 위 한 줄 설명 (PC 결과판 제목 아래 줄과 같은 문장)
+  function summary(res, onlyToday) {
+    const { all, hidden, range } = res;
+    const won = (n) => n.toLocaleString("ko-KR") + "원";
+    const cheapest = all.length ? all.reduce((m, r) => (r.price < m.price ? r : m)) : null;
+    const scope = (range ? `${md(range.from)}~${md(addDays(range.to, -1))} 출발 ` : "") + (onlyToday ? "오늘 검색한 " : "");
+    const merged = hidden ? ` · 같은 날 다른 숙박 ${hidden}건 숨김` : "";
+    return all.length
+      ? `${scope}${all.length}건 중 최저가 ${won(cheapest.price)} (${md(cheapest.dep_date)} 출발)${merged}`
+      : (range ? `${scope}기간에 검색된 가격이 없어요.` : "아직 검색된 가격이 없어요.");
+  }
+
+  window.BOARD = { NIGHTS, manwon, md, addDays, periodRange, isWeekend, filter, shown, summary };
+})();

@@ -22,6 +22,14 @@ tr.over { opacity: .55; }
 small, .muted { color: #8a94a6; }
 #login { max-width: 320px; margin: 60px auto; display: grid; gap: 10px; }
 button.mk { white-space: nowrap; font-size: 13px; }
+fieldset { border: 0; padding: 0; margin: 0 0 10px; }
+legend { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+legend small { font-weight: 400; margin-left: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 4px 10px; border-radius: 999px; font-size: 13px; }
+.chip[aria-checked="true"] { background: CanvasText; color: Canvas; border-color: CanvasText; }
+.read { font-size: 12px; margin-left: 4px; }
+#sub { margin: 0 0 8px; }
 dialog#vd { border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-width: 340px; background: Canvas; color: CanvasText; }
 dialog#vd::backdrop { background: #0008; }
 #vc, #vv { display: block; width: 270px; max-width: 100%; margin: 8px auto; border-radius: 8px; background: #000; }
@@ -41,18 +49,30 @@ dialog#vd::backdrop { background: #0008; }
 
 <div id="app" hidden>
   <h1>일본 항공권 최저가 <button id="logout" style="float:right;font-size:13px">로그아웃</button></h1>
+  <fieldset><legend>출발 공항</legend><div class="chips" id="chips-dep" role="group" aria-label="출발 공항"></div></fieldset>
+  <fieldset><legend>도착 공항</legend><div class="chips" id="chips-arr" role="group" aria-label="도착 공항"></div></fieldset>
+  <fieldset><legend>숙박일수</legend><div class="chips" id="chips-nights" role="group" aria-label="숙박일수"></div></fieldset>
+  <fieldset><legend>최대 금액<small class="muted">성인 1인 왕복</small></legend>
+    <div class="bar">
+      <label title="출발일이나 귀국일이 금·토·일">주말 <input id="wk-max" type="number" inputmode="numeric" min="10000" step="10000"> 원<span class="read muted" id="wk-read"></span></label>
+      <label title="출발·귀국 모두 월~목">평일 <input id="wd-max" type="number" inputmode="numeric" min="10000" step="10000"> 원<span class="read muted" id="wd-read"></span></label>
+    </div>
+  </fieldset>
+  <fieldset><legend>검색 기간</legend>
+    <div class="bar">
+      <label>시작 <input id="days-ahead" type="number" inputmode="numeric" min="0" max="300"> 일 뒤</label>
+      <label>기간 <input id="days" type="number" inputmode="numeric" min="1" max="90"> 일간</label>
+    </div>
+  </fieldset>
   <div class="bar">
-    <select id="f-dep" aria-label="출발"></select>
-    <select id="f-arr" aria-label="도착"></select>
-    <select id="f-n" aria-label="숙박"></select>
-    <label>주말 <input id="wk-max" type="number" step="10000"></label>
-    <label>평일 <input id="wd-max" type="number" step="10000"></label>
-  </div>
-  <div class="bar">
+    <label title="위에서 고른 검색 기간에 출발하는 표만 보여요"><input id="only-period" type="checkbox" checked> 검색 기간만</label>
+    <label title="같은 노선·같은 출발일은 숙박일수 중 가장 싼 표 하나만 보여요"><input id="best-per-day" type="checkbox" checked> 날짜별 최저가만</label>
+    <label title="오늘 새로 검색한 가격만 보여요"><input id="only-today" type="checkbox"> 오늘 검색한 것만</label>
     <label><input id="only-ok" type="checkbox" checked> 기준 이하만</label>
-    <select id="sort"><option value="price">가격 낮은 순</option><option value="date">출발일 빠른 순</option></select>
-    <span class="muted" id="info"></span>
+    <select id="sort" aria-label="정렬"><option value="price">가격 낮은 순</option><option value="date">출발일 빠른 순</option></select>
   </div>
+  <p class="muted" id="sub"></p>
+  <p class="muted" id="info"></p>
   <div class="wrap">
     <table>
       <thead><tr><th>출발일</th><th>구간 · 편명</th><th>숙박</th><th style="text-align:right">가격</th><th></th></tr></thead>
@@ -85,6 +105,7 @@ dialog#vd::backdrop { background: #0008; }
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="ui/board.js"></script>
 <script src="ui/shorts.js"></script>
 <script>
 // ▼ Supabase 프로젝트 설정 > API 에서 복사해 넣으세요 (anon 키는 공개돼도 안전합니다. service_role 키는 절대 넣지 마세요)
@@ -93,6 +114,10 @@ const SUPABASE_ANON_KEY = "sb_publishable_k9hxTlWFm1EB844HtUG-fg_6dC0E4bj";
 
 const AP = { ICN:"인천", GMP:"김포", PUS:"부산", TAE:"대구", CJJ:"청주", FUK:"후쿠오카", KIX:"오사카", NRT:"도쿄", CTS:"삿포로", OKA:"오키나와", NGO:"나고야", OIT:"오이타", KMJ:"구마모토" };
 const WD = ["일","월","화","수","목","금","토"];
+// PC 검색 화면(settings.json 기본값)과 같은 공항 목록·이름·순서
+const DOMESTIC = { ICN:"인천", GMP:"김포", PUS:"부산(김해)", TAE:"대구", CJJ:"청주" };
+const JAPAN = { FUK:"후쿠오카", KIX:"오사카(간사이)", NRT:"도쿄(나리타)", CTS:"삿포로", OKA:"오키나와", NGO:"나고야", OIT:"오이타", KMJ:"구마모토" };
+const BOARD = window.BOARD; // 결과 거르기는 ui/board.js (PC 검색 화면과 같이 씀)
 const $ = (id) => document.getElementById(id);
 (function guard() {
   let bad = SUPABASE_ANON_KEY.startsWith("sb_secret_");
@@ -124,25 +149,53 @@ function enrich(r) {
   return r;
 }
 
-function fillSelect(el, values, label) {
-  const cur = el.value;
-  el.textContent = "";
-  el.add(new Option(label + " 전체", ""));
-  values.forEach((v) => el.add(new Option(AP[v] ? `${AP[v]}(${v})` : `${v}${label === "숙박" ? "박" : ""}`, v)));
-  el.value = values.map(String).includes(cur) ? cur : "";
+/* ---------- 조회 조건 (PC 검색 화면과 같은 항목·기본값) ---------- */
+// 기본값: 숙박 2·3박, 주말 20만원·평일 15만원, 오늘+1일부터 30일간, 검색 기간만·날짜별 최저가만·기준 이하만 켬
+const DEF = { hide_dep: [], hide_arr: [], nights: [2, 3], wk: 200000, wd: 150000, days_ahead: 1, days: 30, only_period: true, best_per_day: true, only_today: false };
+const opt = (k) => store.get("f_" + k, DEF[k]);
+function makeChips(box, items, selected, onChange) {
+  box.textContent = "";
+  items.forEach(([value, label]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.textContent = label; b.dataset.value = value;
+    b.setAttribute("role", "checkbox");
+    b.setAttribute("aria-checked", selected.includes(value) ? "true" : "false");
+    b.addEventListener("click", () => {
+      b.setAttribute("aria-checked", b.getAttribute("aria-checked") === "true" ? "false" : "true");
+      onChange();
+    });
+    box.append(b);
+  });
+}
+const picked = (box) => [...box.querySelectorAll('[aria-checked="true"]')].map((b) => b.dataset.value);
+// 공항은 끈 것만 저장해서 처음엔 모두 보이게 (PC 결과판의 출발/도착 칩과 같은 방식)
+function buildChips() {
+  const air = (box, names, key) => {
+    const codes = Object.keys(names);
+    makeChips(box, codes.map((c) => [c, names[c]]), codes.filter((c) => !opt(key).includes(c)), () => {
+      store.set("f_" + key, codes.filter((c) => !picked(box).includes(c))); render();
+    });
+  };
+  air($("chips-dep"), DOMESTIC, "hide_dep");
+  air($("chips-arr"), JAPAN, "hide_arr");
+  makeChips($("chips-nights"), BOARD.NIGHTS.map((n) => [String(n), `${n}박${n + 1}일`]), opt("nights").map(String), () => {
+    store.set("f_nights", picked($("chips-nights")).map(Number)); render();
+  });
 }
 
 function render() {
-  const fd = $("f-dep").value, fa = $("f-arr").value, fn = $("f-n").value;
   const wk = Number($("wk-max").value), wd = Number($("wd-max").value);
-  let list = rows.filter((r) => (!fd || r.dep === fd) && (!fa || r.arr === fa) && (!fn || String(r.nights) === fn));
-  list.forEach((r) => (r._ok = r.price <= (r.weekend ? wk : wd)));
-  const okCount = list.filter((r) => r._ok).length;
-  if ($("only-ok").checked) list = list.filter((r) => r._ok);
-  list.sort($("sort").value === "date"
-    ? (a, b) => a.dep_date.localeCompare(b.dep_date) || a.price - b.price
-    : (a, b) => a.price - b.price);
+  $("wk-read").textContent = BOARD.manwon(wk); $("wd-read").textContent = BOARD.manwon(wd);
+  const res = BOARD.filter(rows, {
+    hideDep: opt("hide_dep"), hideArr: opt("hide_arr"), nights: opt("nights"),
+    weekendMax: wk, weekdayMax: wd, today: ymd(new Date()),
+    onlyPeriod: $("only-period").checked, daysAhead: Number($("days-ahead").value), days: Number($("days").value),
+    onlyToday: $("only-today").checked, bestPerDay: $("best-per-day").checked,
+  });
+  const okCount = res.all.filter((r) => r._ok).length;
+  const list = BOARD.shown(res.all, $("only-ok").checked, $("sort").value);
   const last = rows.reduce((m, r) => (r.scanned_at > m ? r.scanned_at : m), "");
+  $("sub").textContent = BOARD.summary(res, $("only-today").checked);
   $("info").textContent = `기준 이하 ${okCount}건 · 표시 ${list.length}건 · 마지막 수집 ${last.replace("T", " ").slice(0, 16)}`;
 
   const tb = $("rows");
@@ -166,14 +219,17 @@ function render() {
 
 async function load() {
   $("info").textContent = "불러오는 중...";
-  const { data, error } = await sb.from("latest_prices").select("*")
-    .not("price", "is", null).gte("dep_date", ymd(new Date())).order("price").limit(1000);
-  if (error) { $("info").textContent = "불러오기 실패: " + error.message; return; }
-  rows = data.map(enrich);
-  const uniq = (k) => [...new Set(rows.map((r) => r[k]))].sort();
-  fillSelect($("f-dep"), uniq("dep"), "출발");
-  fillSelect($("f-arr"), uniq("arr"), "도착");
-  fillSelect($("f-n"), uniq("nights"), "숙박");
+  // 한 번에 1000줄까지만 와서 나눠 받아요 (PC처럼 오늘 이후 가격을 모두 보려고)
+  const all = [], page = 1000;
+  for (let from = 0; from < 20000; from += page) {
+    const { data, error } = await sb.from("latest_prices").select("*")
+      .not("price", "is", null).gte("dep_date", ymd(new Date())).order("price")
+      .order("dep_date").order("dep").order("arr").order("nights").range(from, from + page - 1);
+    if (error) { $("info").textContent = "불러오기 실패: " + error.message; return; }
+    all.push(...data);
+    if (data.length < page) break;
+  }
+  rows = all.map(enrich);
   render();
 }
 
@@ -191,12 +247,19 @@ $("login").addEventListener("submit", async (e) => {
 });
 $("logout").addEventListener("click", async () => { await sb.auth.signOut(); boot(); });
 
-$("wk-max").value = store.get("wk", 200000);
-$("wd-max").value = store.get("wd", 150000);
-["wk-max", "wd-max"].forEach((id) => $(id).addEventListener("input", () => {
-  store.set(id === "wk-max" ? "wk" : "wd", Number($(id).value)); render();
-}));
-["f-dep", "f-arr", "f-n", "only-ok", "sort"].forEach((id) => $(id).addEventListener("change", render));
+buildChips();
+$("wk-max").value = store.get("wk", DEF.wk);
+$("wd-max").value = store.get("wd", DEF.wd);
+$("days-ahead").value = opt("days_ahead");
+$("days").value = opt("days");
+$("only-period").checked = opt("only_period");
+$("best-per-day").checked = opt("best_per_day");
+$("only-today").checked = opt("only_today");
+const SAVE = { "wk-max": "wk", "wd-max": "wd", "days-ahead": "f_days_ahead", days: "f_days" };
+Object.keys(SAVE).forEach((id) => $(id).addEventListener("input", () => { store.set(SAVE[id], Number($(id).value)); render(); }));
+[["only-period", "only_period"], ["best-per-day", "best_per_day"], ["only-today", "only_today"]].forEach(([id, k]) =>
+  $(id).addEventListener("change", () => { store.set("f_" + k, $(id).checked); render(); }));
+["only-ok", "sort"].forEach((id) => $(id).addEventListener("change", render));
 const SHORTS = window.SHORTS; // 쇼츠 영상은 ui/shorts.js (PC 검색 화면과 같이 씀)
 const ytMake = window.ytMake; // 유튜브 업로드까지 붙은 영상 만들기 (ui/shorts.js, PC 검색 화면과 같이 씀)
 

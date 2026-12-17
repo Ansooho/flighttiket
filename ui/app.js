@@ -9,13 +9,8 @@
   };
 
   const won = (n) => n.toLocaleString("ko-KR") + "원";
-  function manwon(n) {
-    if (!Number.isFinite(n) || n <= 0) return "";
-    const man = Math.floor(n / 10000), rest = n % 10000;
-    if (man === 0) return n.toLocaleString("ko-KR") + "원";
-    return rest ? `${man}만 ${rest.toLocaleString("ko-KR")}원` : `${man}만원`;
-  }
-  function md(iso) { const [, m, d] = iso.split("-"); return `${m}/${d}`; }
+  const BOARD = window.BOARD; // 결과 거르기는 ui/board.js (폰 대시보드와 같이 씀)
+  const { manwon, md } = BOARD;
 
   /* ---------- 칩 ---------- */
   function makeChips(container, items, selected, onChange) {
@@ -53,18 +48,6 @@
   function persist() { store.set("flightui.form", currentForm()); }
 
   /* ---------- 결과 안내판 ---------- */
-  function withinLimit(r, f) { return r.price <= (r.weekend ? f.weekend_max : f.weekday_max); }
-
-  function addDays(iso, n) {
-    const [y, m, d] = iso.split("-").map(Number);
-    const t = new Date(Date.UTC(y, m - 1, d + n));
-    return t.toISOString().slice(0, 10);
-  }
-  // 고른 검색 기간: [오늘+시작, 오늘+시작+기간)
-  function periodRange(f) {
-    const from = addDays(cfg.today, f.days_ahead || 0);
-    return { from, to: addDays(from, Math.max(1, f.days || 1)) };
-  }
   function daysSince(ts) {
     if (!ts) return null;
     const t = Date.parse(ts);
@@ -73,48 +56,26 @@
 
   function visibleRows() {
     const f = currentForm();
-    const inPeriod = $("only-period").checked;
-    const onlyToday = $("only-today").checked;
-    const { from, to } = periodRange(f);
     // 조회용 공항은 왼쪽 검색 조건과 별개 (결과 위 '출발/도착' 칩)
     const hide = viewHidden();
-    let list = rows.filter((r) =>
-      !hide.dep.includes(r.dep) && !hide.arr.includes(r.arr) && f.nights.includes(r.nights) &&
-      (!inPeriod || (r.dep_date >= from && r.dep_date < to)) &&
-      (!onlyToday || (r.scanned_at || "").slice(0, 10) === cfg.today));
-    list.forEach((r) => (r._ok = withinLimit(r, f)));
-    const total = list.length;
-    // 같은 노선·같은 출발일이면 숙박일수 중 가장 싼 표 하나만 (가격이 같으면 짧은 숙박)
-    let hidden = 0;
-    if ($("best-per-day").checked) {
-      const best = new Map();
-      list.forEach((r) => {
-        const k = `${r.dep}|${r.arr}|${r.dep_date}`, cur = best.get(k);
-        if (!cur || r.price < cur.price || (r.price === cur.price && r.nights < cur.nights)) best.set(k, r);
-      });
-      hidden = list.length - best.size;
-      list = [...best.values()];
-    }
-    return { all: list, f, total, hidden, range: inPeriod ? { from, to } : null };
+    const res = BOARD.filter(rows, {
+      hideDep: hide.dep, hideArr: hide.arr, nights: f.nights,
+      weekendMax: f.weekend_max, weekdayMax: f.weekday_max, today: cfg.today,
+      onlyPeriod: $("only-period").checked, daysAhead: f.days_ahead, days: f.days,
+      onlyToday: $("only-today").checked, bestPerDay: $("best-per-day").checked,
+    });
+    return Object.assign(res, { f });
   }
 
   function renderBoard() {
     if (!cfg) return;
-    const { all, hidden, range } = visibleRows();
+    const res = visibleRows(), { all } = res;
     const okCount = all.filter((r) => r._ok).length;
-    const onlyOk = $("only-ok").checked;
-    let list = onlyOk ? all.filter((r) => r._ok) : all.slice();
-    if ($("sort").value === "date") list.sort((a, b) => a.dep_date.localeCompare(b.dep_date) || a.price - b.price);
-    else list.sort((a, b) => a.price - b.price);
+    const list = BOARD.shown(all, $("only-ok").checked, $("sort").value);
 
     $("board-title").textContent = okCount ? `기준 이하 ${okCount}건` : "기준 이하 항공권이 없어요";
     const cheapest = all.length ? all.reduce((m, r) => (r.price < m.price ? r : m)) : null;
-    const scope = (range ? `${md(range.from)}~${md(addDays(range.to, -1))} 출발 ` : "") +
-      ($("only-today").checked ? "오늘 검색한 " : "");
-    const merged = hidden ? ` · 같은 날 다른 숙박 ${hidden}건 숨김` : "";
-    $("board-sub").textContent = all.length
-      ? `${scope}${all.length}건 중 최저가 ${won(cheapest.price)} (${md(cheapest.dep_date)} 출발)${merged}`
-      : (range ? `${scope}기간에 검색된 가격이 없어요.` : "아직 검색된 가격이 없어요.");
+    $("board-sub").textContent = BOARD.summary(res, $("only-today").checked);
     $("cols").style.display = list.length ? "" : "none";
 
     const box = $("rows");
