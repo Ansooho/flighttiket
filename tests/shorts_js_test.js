@@ -187,5 +187,28 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   assert.strictEqual(jm.defaultLanguage, "ja"); assert.strictEqual(jm.defaultAudioLanguage, "ja"); assert(jm.tags.includes("韓国旅行"));
   const km = T._meta(row).snippet; assert.strictEqual(km.defaultLanguage, "ko"); assert(km.title.startsWith("인천→오사카 왕복 198,000원"), km.title);
   urls = []; global.fetch = undefined;
+
+  // 유튜브에 올린 기록 (UPLOADS): 자동·PC·폰 기록을 합치고, 예전 이 브라우저 기록은 옮겨요
+  const U = window.UPLOADS, mem = {};
+  global.localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } };
+  mem.yt_uploads = JSON.stringify([{ key: "ICN|FUK|2027-02-01|2027-02-03", id: "OLD1", price: 90000, ret: "2099-02-03", at: "2026-12-10T01:00:00Z" }]);
+  const saved = [];
+  const far = [{ video_id: "AUTO1", dep: "ICN", arr: "KIX", dep_date: "2027-01-15", ret_date: "2027-01-18", nights: 3, price: 198000, how: "auto", uploaded_at: "2026-12-18T05:30:00+09:00" }];
+  let changes = 0; U.onChange(() => changes++);
+  await U.use({ how: "pc", load: async () => ({ uploads: far, note: "" }), save: async (e) => saved.push(e) });
+  assert(changes >= 1);
+  assert.deepStrictEqual(saved.map((e) => [e.video_id, e.how, e.dep, e.ret_date]), [["OLD1", "pc", "ICN", "2027-02-03"]]); // 예전 기록을 옮김
+  const hit = U.find(row); // row: ICN→KIX 2027-01-15~01-18 198,000원
+  assert.strictEqual(hit.video_id, "AUTO1"); assert.strictEqual(hit.same, true);
+  assert(U.label(hit).startsWith("✅ 유튜브 올림 · ") && U.label(hit).includes("자동"), U.label(hit));
+  assert.strictEqual(U.find({ dep: "ICN", arr: "KIX", dep_date: "2027-01-15", nights: 3, price: 150000 }).same, false); // ret 은 nights 로 계산
+  assert.strictEqual(U.find({ dep: "ICN", arr: "KIX", dep_date: "2027-01-16", nights: 3, price: 198000 }), null);
+  let asked = ""; assert.strictEqual(U.confirmAgain(row, (m) => { asked = m; return false; }), false);
+  assert(asked.includes("자동 업로드로") && asked.includes("이미 올렸어요"), asked);
+  assert.strictEqual(U.confirmAgain({ ...row, dep_date: "2030-01-01" }, () => { throw new Error("묻지 말아야 해요"); }), true);
+  await U.add({ ...row, dep_date: "2027-03-01", ret_date: "2027-03-04" }, { id: "NEW1", status: { privacyStatus: "public" } });
+  assert.strictEqual(saved.pop().video_id, "NEW1");
+  assert(JSON.parse(mem.yt_uploads).some((u) => u.id === "NEW1")); // 이 브라우저에도 남겨요
+  assert.strictEqual(U.find({ ...row, dep_date: "2027-03-01", ret_date: "2027-03-04" }).how, "pc");
   console.log("ALL OK");
 })().catch((e) => { console.error(e); process.exit(1); });
