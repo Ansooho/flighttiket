@@ -7,11 +7,15 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<nav class="dir-tabs" role="tablist" aria-label="출발 나라">
+  <button type="button" role="tab" id="tab-kr" data-dir="kr" aria-selected="true">한국<small>한국 출발 → 일본 도착</small></button>
+  <button type="button" role="tab" id="tab-jp" data-dir="jp" aria-selected="false">일본<small>일본 출발 → 한국 도착</small></button>
+</nav>
 <div class="shell">
 
   <form class="controls" id="form" autocomplete="off">
-    <h1>일본 항공권 최저가</h1>
-    <p class="lede">공항과 금액 기준을 고르면 네이버 항공권에서 직항 왕복 최저가를 찾아요.</p>
+    <h1 id="title">일본 항공권 최저가</h1>
+    <p class="lede" id="lede">공항과 금액 기준을 고르면 네이버 항공권에서 직항 왕복 최저가를 찾아요.</p>
 
     <fieldset>
       <legend>출발 공항</legend>

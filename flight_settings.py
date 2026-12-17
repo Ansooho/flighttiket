@@ -82,7 +82,10 @@ DEFAULTS = {
         "time": "09:00",            # 작업 스케줄러에 등록할 시각 (daily_search_setup.bat 이 씀)
         "horizon_days": 30,         # 오늘부터 이 날수 뒤인 날짜를 검색
         "nights": [2, 3, 4],        # 자동 검색이 볼 숙박일수 (2박3일, 3박4일, 4박5일)
-        "max_calls": 400,           # 하루 실행의 최대 호출 수 (40개 노선 x 2·3·4박이면 보통 120~180회)
+        "max_calls": 400,           # 방향 하나당 하루 최대 호출 수 (40개 노선 x 2·3·4박이면 보통 120~180회)
+        # 검색할 방향: "kr" 한국 출발 -> 일본 도착, "jp" 일본 출발 -> 한국 도착 (공항 목록의 출발·도착을 맞바꿈).
+        # 둘 다 두면 하루 호출 수가 두 배가 되고, 호출 한도도 방향 수만큼 곱해서 씁니다.
+        "directions": ["kr", "jp"],
     },
     # Supabase price_history 에 partial(boolean) 열을 직접 만들었을 때만 true 로 바꾸세요.
     # false 면 부분 결과 표시는 올리지 않습니다(열이 없는 테이블에 보내면 업로드가 실패하므로).
@@ -186,6 +189,16 @@ def _check_ui_defaults(raw, base):
     return out
 
 
+def _check_directions(v):
+    """["kr"], ["jp"], ["kr", "jp"] 중 하나. 순서는 늘 한국 출발 먼저."""
+    if not isinstance(v, list) or not v:
+        return None
+    out = [str(x).strip().lower() for x in v]
+    if not all(x in ("kr", "jp") for x in out):
+        return None
+    return [d for d in ("kr", "jp") if d in out]
+
+
 _TIME_RE = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 _DAILY_SEARCH_RETIRED = {"days"}  # 예전에 노선을 돌아가며 볼 때 쓰던 항목
 
@@ -198,6 +211,7 @@ def _check_daily_search(raw, base):
         "horizon_days": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 300 else None,
         "nights": lambda v: _check_int_list(v, 1, 5),  # 화면의 숙박 버튼처럼 1~5박
         "max_calls": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 5000 else None,
+        "directions": _check_directions,
     }
     for k, v in raw.items():
         if k in _DAILY_SEARCH_RETIRED:

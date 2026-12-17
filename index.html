@@ -35,6 +35,11 @@ dialog#vd::backdrop { background: #0008; }
 #vc, #vv { display: block; width: 270px; max-width: 100%; margin: 8px auto; border-radius: 8px; background: #000; }
 #vs { min-height: 2.8em; font-size: 13px; }
 .err { color: #e5533d; min-height: 1.3em; }
+/* 맨 위 한국/일본 탭 */
+.tabs { display: flex; gap: 8px; margin: 0 0 14px; }
+.tabs button { flex: 1; display: grid; gap: 1px; text-align: left; font-size: 17px; font-weight: 800; padding: 8px 12px; border-radius: 12px; }
+.tabs button small { font-size: 12px; font-weight: 400; opacity: .75; }
+.tabs button[aria-selected="true"] { background: CanvasText; color: Canvas; border-color: CanvasText; }
 </style>
 </head>
 <body>
@@ -48,7 +53,11 @@ dialog#vd::backdrop { background: #0008; }
 </form>
 
 <div id="app" hidden>
-  <h1>일본 항공권 최저가 <button id="logout" style="float:right;font-size:13px">로그아웃</button></h1>
+  <div class="tabs" role="tablist" aria-label="출발 나라">
+    <button type="button" role="tab" data-dir="kr" aria-selected="true">한국<small>한국 출발 → 일본 도착</small></button>
+    <button type="button" role="tab" data-dir="jp" aria-selected="false">일본<small>일본 출발 → 한국 도착</small></button>
+  </div>
+  <h1><span id="title">일본 항공권 최저가</span> <button id="logout" style="float:right;font-size:13px">로그아웃</button></h1>
   <fieldset><legend>출발 공항</legend><div class="chips" id="chips-dep" role="group" aria-label="출발 공항"></div></fieldset>
   <fieldset><legend>도착 공항</legend><div class="chips" id="chips-arr" role="group" aria-label="도착 공항"></div></fieldset>
   <fieldset><legend>숙박일수</legend><div class="chips" id="chips-nights" role="group" aria-label="숙박일수"></div></fieldset>
@@ -153,6 +162,22 @@ function enrich(r) {
 // 기본값: 숙박 2·3박, 주말 20만원·평일 15만원, 오늘+1일부터 30일간, 검색 기간만·날짜별 최저가만·기준 이하만 켬
 const DEF = { hide_dep: [], hide_arr: [], nights: [2, 3], wk: 200000, wd: 150000, days_ahead: 1, days: 30, only_period: true, best_per_day: true, only_today: false };
 const opt = (k) => store.get("f_" + k, DEF[k]);
+
+/* ---------- 맨 위 한국/일본 탭 ---------- */
+// kr: 한국 출발 -> 일본 도착 (예전 화면 그대로), jp: 일본 출발 -> 한국 도착 (출발·도착 공항을 맞바꾼 화면).
+// DB에는 방향 표시가 없고, 출발 공항이 일본 공항이면 일본 출발로 봐요 (ui/board.js 의 dirOf).
+let dir = store.get("f_dir", "kr") === "jp" ? "jp" : "kr";
+const TITLE = { kr: "일본 항공권 최저가", jp: "한국행 항공권 최저가" };
+const sides = () => (dir === "jp" ? [JAPAN, DOMESTIC] : [DOMESTIC, JAPAN]); // [출발, 도착]
+// 공항 칩에서 끈 공항은 탭마다 따로 저장 (한국 탭은 예전 이름 그대로)
+const hideKey = (side) => (dir === "jp" ? "jp_hide_" : "hide_") + side;
+const hidden = (side) => store.get("f_" + hideKey(side), []);
+function setDir(next) {
+  dir = next; store.set("f_dir", dir);
+  document.querySelectorAll(".tabs [role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.dir === dir)));
+  $("title").textContent = TITLE[dir]; document.title = TITLE[dir];
+  buildChips(); render();
+}
 function makeChips(box, items, selected, onChange) {
   box.textContent = "";
   items.forEach(([value, label]) => {
@@ -170,14 +195,15 @@ function makeChips(box, items, selected, onChange) {
 const picked = (box) => [...box.querySelectorAll('[aria-checked="true"]')].map((b) => b.dataset.value);
 // 공항은 끈 것만 저장해서 처음엔 모두 보이게 (PC 결과판의 출발/도착 칩과 같은 방식)
 function buildChips() {
-  const air = (box, names, key) => {
-    const codes = Object.keys(names);
-    makeChips(box, codes.map((c) => [c, names[c]]), codes.filter((c) => !opt(key).includes(c)), () => {
+  const air = (box, names, side) => {
+    const codes = Object.keys(names), key = hideKey(side);
+    makeChips(box, codes.map((c) => [c, names[c]]), codes.filter((c) => !hidden(side).includes(c)), () => {
       store.set("f_" + key, codes.filter((c) => !picked(box).includes(c))); render();
     });
   };
-  air($("chips-dep"), DOMESTIC, "hide_dep");
-  air($("chips-arr"), JAPAN, "hide_arr");
+  const [from, to] = sides();
+  air($("chips-dep"), from, "dep");
+  air($("chips-arr"), to, "arr");
   makeChips($("chips-nights"), BOARD.NIGHTS.map((n) => [String(n), `${n}박${n + 1}일`]), opt("nights").map(String), () => {
     store.set("f_nights", picked($("chips-nights")).map(Number)); render();
   });
@@ -187,16 +213,20 @@ function render() {
   const wk = Number($("wk-max").value), wd = Number($("wd-max").value);
   $("wk-read").textContent = BOARD.manwon(wk); $("wd-read").textContent = BOARD.manwon(wd);
   const res = BOARD.filter(rows, {
-    hideDep: opt("hide_dep"), hideArr: opt("hide_arr"), nights: opt("nights"),
+    dir, japan: Object.keys(JAPAN),
+    hideDep: hidden("dep"), hideArr: hidden("arr"), nights: opt("nights"),
     weekendMax: wk, weekdayMax: wd, today: ymd(new Date()),
     onlyPeriod: $("only-period").checked, daysAhead: Number($("days-ahead").value), days: Number($("days").value),
     onlyToday: $("only-today").checked, bestPerDay: $("best-per-day").checked,
   });
   const okCount = res.all.filter((r) => r._ok).length;
   const list = BOARD.shown(res.all, $("only-ok").checked, $("sort").value);
-  const last = rows.reduce((m, r) => (r.scanned_at > m ? r.scanned_at : m), "");
+  const mine = rows.filter((r) => BOARD.dirOf(r, Object.keys(JAPAN)) === dir);
+  const last = mine.reduce((m, r) => (r.scanned_at > m ? r.scanned_at : m), "");
   $("sub").textContent = BOARD.summary(res, $("only-today").checked);
-  $("info").textContent = `기준 이하 ${okCount}건 · 표시 ${list.length}건 · 마지막 수집 ${last.replace("T", " ").slice(0, 16)}`;
+  $("info").textContent = mine.length
+    ? `기준 이하 ${okCount}건 · 표시 ${list.length}건 · 마지막 수집 ${last.replace("T", " ").slice(0, 16)}`
+    : (dir === "jp" ? "아직 일본 출발 가격이 없어요. PC에서 일본 탭으로 검색하거나 매일 자동 검색이 돈 뒤에 보여요." : "아직 검색된 가격이 없어요.");
 
   const tb = $("rows");
   tb.textContent = "";
@@ -221,7 +251,7 @@ async function load() {
   $("info").textContent = "불러오는 중...";
   // 한 번에 1000줄까지만 와서 나눠 받아요 (PC처럼 오늘 이후 가격을 모두 보려고)
   const all = [], page = 1000;
-  for (let from = 0; from < 20000; from += page) {
+  for (let from = 0; from < 60000; from += page) { // 한국·일본 출발 두 방향이 같이 와요
     const { data, error } = await sb.from("latest_prices").select("*")
       .not("price", "is", null).gte("dep_date", ymd(new Date())).order("price")
       .order("dep_date").order("dep").order("arr").order("nights").range(from, from + page - 1);
@@ -247,7 +277,6 @@ $("login").addEventListener("submit", async (e) => {
 });
 $("logout").addEventListener("click", async () => { await sb.auth.signOut(); boot(); });
 
-buildChips();
 $("wk-max").value = store.get("wk", DEF.wk);
 $("wd-max").value = store.get("wd", DEF.wd);
 $("days-ahead").value = opt("days_ahead");
@@ -260,6 +289,8 @@ Object.keys(SAVE).forEach((id) => $(id).addEventListener("input", () => { store.
 [["only-period", "only_period"], ["best-per-day", "best_per_day"], ["only-today", "only_today"]].forEach(([id, k]) =>
   $(id).addEventListener("change", () => { store.set("f_" + k, $(id).checked); render(); }));
 ["only-ok", "sort"].forEach((id) => $(id).addEventListener("change", render));
+document.querySelectorAll(".tabs [role=tab]").forEach((t) => t.addEventListener("click", () => { if (t.dataset.dir !== dir) setDir(t.dataset.dir); }));
+setDir(dir);
 const SHORTS = window.SHORTS; // 쇼츠 영상은 ui/shorts.js (PC 검색 화면과 같이 씀)
 const ytMake = window.ytMake; // 유튜브 업로드까지 붙은 영상 만들기 (ui/shorts.js, PC 검색 화면과 같이 씀)
 

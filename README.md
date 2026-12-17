@@ -2,10 +2,23 @@
 
 국내 공항에서 일본 주요 도시로 가는 **직항 2박3일·3박4일 왕복** 항공권을 네이버 항공권에서 찾아,
 주말·평일 기준 금액보다 싼 조합을 모아 주는 도구입니다.
+반대 방향, 곧 **일본 공항에서 출발해 한국으로 오는 왕복**도 같은 방식으로 찾습니다(아래 "한국 / 일본 두 방향").
 
 - **출발:** 인천(ICN), 김포(GMP), 부산 김해(PUS), 대구(TAE), 청주(CJJ)
 - **도착:** 후쿠오카(FUK), 오사카 간사이(KIX), 도쿄 나리타(NRT), 삿포로(CTS), 오키나와(OKA), 나고야(NGO), 오이타(OIT), 구마모토(KMJ)
 - **기본 기준:** 주말(금·토·일) 20만 원 이하, 평일 15만 원 이하 (성인 1명, 이코노미, 총액)
+
+### 한국 / 일본 두 방향
+
+PC 검색 화면과 폰 대시보드는 맨 위에서 **한국**과 **일본** 탭으로 나뉩니다.
+
+- **한국 탭:** 지금까지와 똑같습니다. 한국 공항 출발 → 일본 도착 왕복.
+- **일본 탭:** 출발과 도착만 바꾼 것입니다. 일본 공항 출발 → 한국 도착 왕복(예: 후쿠오카 → 인천 → 후쿠오카).
+  공항 고르기, 숙박일수, 금액 기준, 조회 조건, 쇼츠 만들기는 한국 탭과 같고, 탭마다 고른 조건이 따로 저장됩니다.
+
+방향은 따로 적어 두지 않고 **출발 공항으로 구분**합니다. 출발 공항이 일본 공항 목록(`japan_airports`)에 있으면 일본 출발입니다.
+그래서 `data/progress.json`, 결과 CSV, Supabase `price_history`에 이미 쌓인 결과는 모두 그대로 한국 탭에 보이고,
+Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 맨 앞에 `방향` 열이 생겼습니다.
 
 > ⚠️ 네이버 항공권 API와 Edge 음성(edge-tts)은 공식 공개 API가 아닙니다.
 > 웹페이지가 내부적으로 쓰는 주소를 그대로 쓰기 때문에 예고 없이 바뀌거나 막힐 수 있고,
@@ -16,7 +29,7 @@
 
 | 파일 | 하는 일 |
 | --- | --- |
-| `naver_flights_japan.py` | 네이버 항공권을 검색해 `data/progress.json`에 쌓고, `data/naver_flights_japan_results.csv`를 다시 만듭니다. |
+| `naver_flights_japan.py` | 네이버 항공권을 검색해 `data/progress.json`에 쌓고, `data/naver_flights_japan_results.csv`를 다시 만듭니다. `--direction jp`로 일본 출발 → 한국 도착을 검색합니다. |
 | `flight_settings.py` | 공항 목록, 금액 기준, 호출 간격 같은 설정의 기본값과, `settings.json`을 읽는 코드. |
 | `settings.example.json` | 설정 예시. `settings.json`으로 복사해서 바꾸고 싶은 값만 고칩니다(아래 "설정 바꾸기"). |
 | `tests/` | 네트워크 없이 도는 테스트. 가격 추출과 부분 결과 표시가 제대로 되는지 확인합니다. |
@@ -29,7 +42,7 @@
 | `stop_flight_ui.vbs` | 창 없이 켠 화면을 끕니다. 화면의 [프로그램 끄기] 버튼과 같습니다. |
 | `start_flight_ui.bat` | 윈도우용 실행 파일 (cmd 창에 진행 기록이 보여서 문제 생겼을 때 확인용). 예전 화면을 끄고, GitHub에서 최신 코드를 받고, edge-tts를 설치·업데이트한 뒤 화면을 엽니다. |
 | `update_from_github.py` | 위 bat 파일이 부르는 업데이트 도우미. `git pull`을 앞으로 감기(fast-forward)로만 합니다. |
-| `daily_search.py` | 하루 한 번 자동 검색. 모든 노선을 오늘부터 30일 뒤 날짜로 검색합니다(아래 "하루 한 번 자동 검색"). |
+| `daily_search.py` | 하루 한 번 자동 검색. 두 방향의 모든 노선을 오늘부터 30일 뒤 날짜로 검색합니다(아래 "하루 한 번 자동 검색"). |
 | `daily_search_setup.bat`, `daily_search_off.bat` | 위 자동 검색을 윈도우 작업 스케줄러에 등록하거나 지웁니다. |
 | `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 검색이 끝나면 자동으로 불리고, 직접 실행해 다시 올릴 수도 있습니다. |
 | `ntfy_notify.py`, `ntfy_setup.bat` | 검색이 끝나면 휴대폰으로 조회 완료 알림(ntfy)을 최저가 3건과 함께 보냅니다. 처음 한 번 `ntfy_setup.bat`으로 토픽을 만들고 폰 앱에서 구독하세요. |
@@ -88,6 +101,9 @@ python -m pip install -r requirements.txt
 3. edge-tts를 설치하거나 최신으로 올립니다.
 4. `flight_ui.py`를 실행하고 브라우저에서 http://localhost:8765 를 엽니다.
 
+화면 맨 위의 **한국 / 일본** 탭으로 방향을 고릅니다. 일본 탭에서 [검색 시작]을 누르면 일본 공항 출발 → 한국 도착으로 검색하고,
+결과 표도 일본 출발 결과만 보여 줍니다.
+
 화면은 내 컴퓨터(127.0.0.1)에서만 열립니다. 포트를 바꾸려면 환경 변수 `FLIGHT_UI_PORT`를 쓰세요.
 (유튜브 업로드용 구글 로그인은 `localhost` 주소에서만 됩니다.)
 
@@ -102,6 +118,10 @@ python naver_flights_japan.py --airports ICN,GMP --destinations FUK,KIX --nights
 
 :: 금액 기준 바꾸기, 이번 실행 호출 수 제한
 python naver_flights_japan.py --weekend-max 250000 --weekday-max 180000 --max-calls 100
+
+:: 일본 출발 → 한국 도착 (출발·도착 공항 목록이 서로 바뀜)
+python naver_flights_japan.py --direction jp
+python naver_flights_japan.py --direction jp --airports FUK,KIX --destinations ICN,GMP --nights 2
 ```
 
 자주 쓰는 옵션 (전체 목록은 `python naver_flights_japan.py --help`):
@@ -112,6 +132,7 @@ python naver_flights_japan.py --weekend-max 250000 --weekday-max 180000 --max-ca
 | --- | --- | --- |
 | `--days-ahead` | 30 | 오늘부터 며칠 뒤를 검색 시작일로 할지 |
 | `--days` | 1 | 시작일부터 며칠치를 검색할지 |
+| `--direction` | kr | `kr`이면 한국 출발 → 일본, `jp`면 일본 출발 → 한국. `--airports`/`--destinations`를 안 주면 그 방향의 공항 전체 |
 | `--airports` / `--destinations` | 전체 | 쉼표로 구분한 출발·도착 공항 코드 |
 | `--nights` | 2,3 | 숙박일수 |
 | `--pairs` | 없음 | `ICN:FUK,GMP:KIX`처럼 출발:도착 짝만 검색 (주면 `--airports`/`--destinations` 대신 씀) |
@@ -129,13 +150,13 @@ python naver_flights_japan.py --weekend-max 250000 --weekday-max 180000 --max-ca
 
 ### 하루 한 번 자동 검색
 
-**모든 노선**(출발 5곳 x 도착 8곳 = 40개)을 매일 한 번 저절로 검색합니다. 날짜는 **오늘부터 30일 뒤인 하루**만 봅니다.
+**두 방향의 모든 노선**(한국 5곳 x 일본 8곳 = 40개, 한국 출발과 일본 출발을 합쳐 80개)을 매일 한 번 저절로 검색합니다. 날짜는 **오늘부터 30일 뒤인 하루**만 봅니다.
 30일 안쪽은 이미 검색해 둔 것으로 보고 다시 보지 않으므로, 매일 돌면 검색한 날짜가 하루씩 이어집니다.
 
 | 실행한 날 | 검색하는 출발일 | 노선 |
 | --- | --- | --- |
-| 12월 17일 | 1월 16일 | 40개 전부 |
-| 12월 18일 | 1월 17일 | 40개 전부 |
+| 12월 17일 | 1월 16일 | 80개 전부 |
+| 12월 18일 | 1월 17일 | 80개 전부 |
 | ... | | |
 
 **켜기:** `daily_search_setup.bat` 을 더블클릭하고 몇 시에 돌릴지 적습니다(그냥 Enter 면 09:00).
@@ -144,8 +165,10 @@ python naver_flights_japan.py --weekend-max 250000 --weekday-max 180000 --max-ca
 
 **끄기:** `daily_search_off.bat` 을 더블클릭합니다. 그동안 모은 결과는 그대로 남습니다.
 
-- 노선마다 그 날짜의 2박·3박·4박을 봅니다. 하루에 보통 120~180번 호출하고, 호출 한도는 400회입니다.
-  숙박일수(`nights`), 며칠 뒤를 볼지(`horizon_days`), 호출 한도(`max_calls`)는 `settings.json`의 `daily_search`에서 바꿉니다.
+- 노선마다 그 날짜의 2박·3박·4박을 봅니다. 방향 하나에 보통 120~180번, 두 방향이면 240~360번 호출합니다.
+  호출 한도는 방향 하나당 400회(두 방향이면 800회)입니다.
+  숙박일수(`nights`), 며칠 뒤를 볼지(`horizon_days`), 방향 하나당 호출 한도(`max_calls`), 검색할 방향(`directions`)은
+  `settings.json`의 `daily_search`에서 바꿉니다. 일본 출발을 빼려면 `"directions": ["kr"]`을 넣으세요.
   (예전에 `settings.json`에 `"max_calls": 300`을 적어 두었다면 400으로 올리거나 그 줄을 지우세요.)
 - 결과는 평소 검색과 똑같이 `data/progress.json`, 결과 CSV, Supabase(`supabase_config.json`이 있으면),
   휴대폰 알림(ntfy)으로 갑니다. 검색 전에 GitHub 최신 코드도 받습니다.
@@ -208,7 +231,7 @@ python daily_search.py --install --time 07:30
 
 | 항목 | 기본값 | 설명 |
 | --- | --- | --- |
-| `domestic_airports` / `japan_airports` | 위 공항 목록 | 출발·도착 공항 `{"코드": "이름"}`. 코드는 영문 대문자 3자 |
+| `domestic_airports` / `japan_airports` | 위 공항 목록 | 한국·일본 공항 `{"코드": "이름"}`. 코드는 영문 대문자 3자. 일본 탭에서는 둘이 출발·도착으로 바뀝니다 |
 | `trip_nights` | `[2, 3]` | 숙박일수 |
 | `days_ahead` / `search_days` | 30 / 1 | 명령줄 검색의 시작일(오늘부터 며칠 뒤)과 기간 |
 | `weekend_max_price` / `weekday_max_price` | 200000 / 150000 | 주말·평일 최대 금액(원) |
@@ -224,7 +247,7 @@ python daily_search.py --install --time 07:30
 | `retry_passes` | 1 | 실패한 건을 마지막에 다시 시도하는 횟수 |
 | `quick_seconds` | 15 | 1단계에서 건당 받는 시간(초). 0이면 2단계 없이 매번 끝까지 기다림 |
 | `exact_margin` / `exact_top` | 1.15 / 5 | 2단계에서 끝까지 다시 받을 건: 기준 금액 x 이 배수 이하 / 가장 싼 건 수 |
-| `daily_search` | 09:00, 30, 2·3·4박, 400회 | 하루 한 번 자동 검색의 등록 시각(`time`), 오늘부터 며칠 뒤 날짜를 검색할지(`horizon_days`), 볼 숙박일수(`nights`, 1~5박), 호출 한도(`max_calls`). `time`을 바꾸면 `daily_search_setup.bat`을 다시 실행하세요 |
+| `daily_search` | 09:00, 30, 2·3·4박, 400회, 두 방향 | 하루 한 번 자동 검색의 등록 시각(`time`), 오늘부터 며칠 뒤 날짜를 검색할지(`horizon_days`), 볼 숙박일수(`nights`, 1~5박), 방향 하나당 호출 한도(`max_calls`), 검색할 방향(`directions`, `["kr", "jp"]`에서 고름). `time`을 바꾸면 `daily_search_setup.bat`을 다시 실행하세요 |
 | `ui_defaults` | ICN→FUK, 2·3박, 1일 뒤부터 30일 | 검색 화면을 처음 열 때 골라 둘 값. 화면에서 한 번 고르면 그 선택이 브라우저에 저장돼 그쪽이 우선합니다 |
 | `db_upload_partial` | false | Supabase에 부분 결과 표시를 올릴지(아래 참고) |
 
@@ -346,8 +369,8 @@ python db_sync.py
 
 | 열 | 들어가는 값 | 짐작한 타입 |
 | --- | --- | --- |
-| `dep` | 출발 공항 코드 (예: ICN) | text |
-| `arr` | 도착 공항 코드 (예: FUK) | text |
+| `dep` | 출발 공항 코드 (예: ICN, 일본 출발이면 FUK) | text |
+| `arr` | 도착 공항 코드 (예: FUK, 일본 출발이면 ICN) | text |
 | `nights` | 숙박일수 | integer |
 | `dep_date` | 출발일 (YYYY-MM-DD) | date |
 | `price` | 왕복 총액(원). 없으면 null | integer |
@@ -356,6 +379,9 @@ python db_sync.py
 
 `db_sync.py`가 `on_conflict=dep,arr,nights,dep_date,scanned_at` 로 중복을 무시하므로,
 이 다섯 열에 **unique 제약**이 있어야 합니다.
+
+일본 출발 결과도 같은 테이블에 같은 모양으로 들어갑니다. 방향 열은 따로 없고 `dep`가 일본 공항이면 일본 출발로 봅니다.
+그래서 테이블, 뷰, RLS는 바꿀 필요가 없습니다.
 
 ### 부분 결과 표시를 DB에도 올리려면 (선택)
 

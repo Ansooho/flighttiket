@@ -4,6 +4,8 @@
 하루 한 번 자동 검색: 모든 노선(출발 공항 x 도착 공항)을 매일, 오늘부터 30일 뒤인 날짜 하루만 검색합니다.
 
 예) 출발 5곳, 도착 8곳이면 매일 40개 노선을 봅니다. 12월 17일에 돌면 1월 16일 출발, 다음 날은 1월 17일 출발.
+    방향은 settings.json 의 daily_search.directions 로 정합니다. 기본은 한국 출발 -> 일본(kr)과
+    일본 출발 -> 한국(jp) 둘 다라서 노선이 80개(40 x 2방향)가 됩니다.
     30일 안쪽은 이미 검색해 둔 것으로 보고 다시 보지 않으므로, 매일 돌면 날짜가 하루씩 이어집니다.
 
 - 공항 목록은 settings.json 의 domestic_airports / japan_airports 를 씁니다.
@@ -104,6 +106,21 @@ def all_pairs(origins: list, dests: list) -> list:
     return [(dep, arr) for dep in origins for arr in dests]
 
 
+def pairs_for(domestic: list, japan: list, directions: list) -> list:
+    """방향별 노선을 이어 붙인다. kr = 한국 공항 -> 일본 공항, jp = 일본 공항 -> 한국 공항(출발·도착을 맞바꿈)."""
+    pairs = []
+    if "kr" in directions:
+        pairs += all_pairs(domestic, japan)
+    if "jp" in directions:
+        pairs += all_pairs(japan, domestic)
+    return pairs
+
+
+def call_limit(cfg: dict) -> int:
+    """하루 실행의 호출 한도. daily_search.max_calls 는 방향 하나당 한도라서 방향 수만큼 곱한다."""
+    return cfg["max_calls"] * max(1, len(cfg.get("directions") or ["kr"]))
+
+
 def target_date(today: date, cfg: dict) -> date:
     """오늘 검색할 출발일: 오늘부터 horizon_days(기본 30)일 뒤 하루."""
     return today + timedelta(days=cfg["horizon_days"])
@@ -145,7 +162,7 @@ def build_search_command(pairs: list, day: date, today: date, cfg: dict, nights:
         "--days-ahead", str((day - today).days),
         "--days", "1",
         "--full-scan",
-        "--max-calls", str(cfg["max_calls"]),
+        "--max-calls", str(call_limit(cfg)),
     ]
     if not notify:
         cmd.append("--no-notify")
@@ -204,18 +221,21 @@ def run_today(force=False, dry_run=False, update=True, today: date = None) -> in
     cfg = settings["daily_search"]
     origins = list(settings["domestic_airports"])
     dests = list(settings["japan_airports"])
+    directions = cfg.get("directions") or ["kr"]
     state = load_state()
 
     if already_ran(state, today) and not force and not dry_run:
         say(f"오늘({today}) 자동 검색은 이미 했습니다. 다시 하려면 --force 를 붙이세요.")
         return 0
 
-    pairs = all_pairs(origins, dests)
+    pairs = pairs_for(origins, dests, directions)
     day = target_date(today, cfg)
     nights = cfg["nights"]
+    names = {"kr": "한국 출발→일본", "jp": "일본 출발→한국"}
     say(f"{'오늘 검색할 것' if not dry_run else '자동 검색이 돌면 볼 것'}: {day:%Y-%m-%d}({WEEKDAYS[day.weekday()]}) 출발, "
-        f"출발 {len(origins)}곳 x 도착 {len(dests)}곳 = {len(pairs)}개 노선, 숙박 {'·'.join(str(n) for n in nights)}박")
-    say(f"오늘부터 {cfg['horizon_days']}일 안쪽은 이미 검색한 것으로 보고 건너뜁니다. 호출 한도 {cfg['max_calls']}회")
+        f"한국 {len(origins)}곳 x 일본 {len(dests)}곳 x {len(directions)}방향({', '.join(names[d] for d in directions)}) "
+        f"= {len(pairs)}개 노선, 숙박 {'·'.join(str(n) for n in nights)}박")
+    say(f"오늘부터 {cfg['horizon_days']}일 안쪽은 이미 검색한 것으로 보고 건너뜁니다. 호출 한도 {call_limit(cfg)}회")
     if dry_run:
         return 0
     if not pairs:
@@ -353,7 +373,7 @@ def show_status() -> int:
     print(f"마지막 시도: {state.get('last_attempt', '없음')} ({state.get('last_result', '-')})")
     settings = flight_settings.load_settings()
     cfg = settings["daily_search"]
-    n = len(settings["domestic_airports"]) * len(settings["japan_airports"])
+    n = len(pairs_for(list(settings["domestic_airports"]), list(settings["japan_airports"]), cfg.get("directions") or ["kr"]))
     print(f"오늘 돌면: {target_date(date.today(), cfg)} 출발, {n}개 노선")
     return 0
 

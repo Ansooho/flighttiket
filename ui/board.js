@@ -26,12 +26,18 @@
     return WEEKEND_WD.includes(d.getUTCDay()) || WEEKEND_WD.includes(r.getUTCDay());
   }
 
-  // o: { hideDep, hideArr, nights, weekendMax, weekdayMax, today, onlyPeriod, daysAhead, days, onlyToday, bestPerDay }
+  // 화면 맨 위 한국/일본 탭: 출발 공항이 일본 공항이면 "jp"(일본 출발 -> 한국), 아니면 "kr"(한국 출발 -> 일본).
+  // DB와 progress.json 에는 방향 표시가 따로 없고 출발 공항 코드로 가려요 (예전 결과는 모두 한국 출발).
+  const DIRS = { kr: "한국 출발 → 일본", jp: "일본 출발 → 한국" };
+  function dirOf(r, japan) { return r.dir || ((japan || []).includes(r.dep) ? "jp" : "kr"); }
+
+  // o: { dir, japan(일본 공항 코드), hideDep, hideArr, nights, weekendMax, weekdayMax, today, onlyPeriod, daysAhead, days, onlyToday, bestPerDay }
   // 돌려줌: { all(조건에 맞는 표, r._ok = 금액 기준 이하), total(날짜별 최저가로 줄이기 전 수), hidden, range }
   function filter(rows, o) {
     const hideDep = o.hideDep || [], hideArr = o.hideArr || [], nights = (o.nights || []).map(Number);
     const range = o.onlyPeriod ? periodRange(o.today, o.daysAhead, o.days) : null;
     let list = rows.filter((r) =>
+      (!o.dir || dirOf(r, o.japan) === o.dir) &&
       !hideDep.includes(r.dep) && !hideArr.includes(r.arr) && nights.includes(Number(r.nights)) &&
       (!range || (r.dep_date >= range.from && r.dep_date < range.to)) &&
       (!o.onlyToday || (r.scanned_at || "").slice(0, 10) === o.today));
@@ -71,5 +77,5 @@
       : (range ? `${scope}기간에 검색된 가격이 없어요.` : "아직 검색된 가격이 없어요.");
   }
 
-  window.BOARD = { NIGHTS, manwon, md, addDays, periodRange, isWeekend, filter, shown, summary };
+  window.BOARD = { NIGHTS, DIRS, dirOf, manwon, md, addDays, periodRange, isWeekend, filter, shown, summary };
 })();
