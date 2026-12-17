@@ -14,7 +14,10 @@
 // window.ytMake(row, hooks): 위 SHORTS.make 에 유튜브 업로드를 붙인 것 (파일 아래쪽). 두 화면은 이걸 불러요.
 window.SHORTS = (() => {
   const W = 1080, H = 1920, FPS = 30, BASE = 1700;
-  const FONT = '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif';
+  const FONT_KO = '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif';
+  // 일본어 영상(일본 출발 -> 한국행)은 일본어 글꼴을 먼저 (한국 글꼴에는 없는 일본 한자가 있어요)
+  const FONT_JA = '"Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Noto Sans CJK JP",' + FONT_KO;
+  let FONT = FONT_KO; // draw()/cover() 가 영상 언어에 맞춰 바꿔요
   const G1 = "#f8e3a3", G2 = "#c99a3d", NAVY = "#12163a", HL = "#ffe14d";
   const LEAD = 0.3, TAIL = 0.45; // 장면 시작 뒤 말 시작까지, 말 끝난 뒤 다음 장면까지 (초)
   const clamp = (x) => Math.min(1, Math.max(0, x)), ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
@@ -34,6 +37,40 @@ window.SHORTS = (() => {
   const KOREA = ["ICN", "GMP", "PUS", "TAE", "CJJ"];
   const toKorea = (r) => !!r && KOREA.includes(r.arr);
   const dealWord = (r) => (toKorea(r) ? "한국행" : "일본");
+  // ---------- 일본어 영상 (일본 출발 -> 한국 도착: 일본 시청자용) ----------
+  // 나레이션·자막·화면 글자·유튜브 제목/설명을 일본어로, 가격은 엔화 환산(목안)과 원화를 같이 보여 줘요.
+  const JA_CITY = { FUK: "福岡", KIX: "大阪", NRT: "東京", HND: "東京", CTS: "札幌", OKA: "沖縄", NGO: "名古屋", OIT: "大分", KMJ: "熊本",
+    ICN: "ソウル", GMP: "ソウル", PUS: "プサン", TAE: "テグ", CJJ: "チョンジュ" };
+  const JA_WD = { 일: "日", 월: "月", 화: "火", 수: "水", 목: "木", 금: "金", 토: "土" };
+  const jaWd = (w) => JA_WD[w] || w;
+  const JA_AIR = { MM: "ピーチ", LJ: "ジンエアー", ZE: "イースター航空", "7C": "チェジュ航空", BX: "エアプサン", TW: "ティーウェイ航空", RS: "エアソウル",
+    OZ: "アシアナ航空", KE: "大韓航空", RF: "エアロK", JL: "日本航空", NH: "ANA", GK: "ジェットスター・ジャパン", BC: "スカイマーク" };
+  // 도착 도시 볼거리 (일본어 나레이션으로 읽기 쉬운 이름). 없는 도시는 볼거리 장면을 건너뛰어요.
+  const JA_SPOTS = {
+    ICN: ["ミョンドンで ショッピング", "景福宮で 韓服体験", "クァンジャン市場の 屋台グルメ"],
+    GMP: ["ミョンドンで ショッピング", "景福宮で 韓服体験", "クァンジャン市場の 屋台グルメ"],
+    PUS: ["ヘウンデの ビーチ", "カムチョン文化村", "チャガルチ市場の 海鮮"],
+  };
+  // 원 -> 엔 (r.jpy = {rate, date, src} 가 있을 때만, 10엔 단위). 없으면 원화 그대로 "ウォン" 으로 보여 줘요.
+  const jaYen = (r, n) => (r && r.jpy && r.jpy.rate > 0 ? Math.round((n * r.jpy.rate) / 10) * 10 : null);
+  const jaNum = (r, n) => { const y = jaYen(r, n); return y === null ? n.toLocaleString("ko-KR") : y.toLocaleString("ja-JP"); };
+  const jaUnit = (r) => (jaYen(r, 1) === null ? "ウォン" : "円");
+  const jaMoney = (r, n) => jaNum(r, n) + jaUnit(r);
+  const jaSay = (r, n) => (jaYen(r, n) === null ? jaMoney(r, n) : "約" + jaMoney(r, n)); // 나레이션: 환산값이면 "約"
+  // 환율: Frankfurter API (키 없음, 브라우저에서 바로 호출 가능). 먼저 유럽중앙은행(ECB) 기준율, 안 되면 Frankfurter 기본값.
+  let fxCache = null;
+  async function jpyRate(get = (u, o) => fetch(u, o)) {
+    if (fxCache && Date.now() - fxCache.at < 6 * 3600e3) return fxCache;
+    for (const [u, src] of [["https://api.frankfurter.dev/v2/rate/krw/jpy?providers=ecb", "欧州中央銀行"], ["https://api.frankfurter.dev/v2/rate/krw/jpy", "Frankfurter"]]) {
+      const ctl = typeof AbortController !== "undefined" ? new AbortController() : null, tm = setTimeout(() => ctl && ctl.abort(), 8000);
+      try {
+        const res = await get(u, ctl ? { signal: ctl.signal } : {}); if (!res || !res.ok) continue;
+        const j = await res.json(), rate = Number(j && j.rate);
+        if (rate > 0.01 && rate < 1) return (fxCache = { rate, date: String(j.date || "").slice(0, 10), src, at: Date.now() });
+      } catch {} finally { clearTimeout(tm); }
+    }
+    return null;
+  }
   const STARS = Array.from({ length: 90 }, (_, i) => ({ x: (i * 197) % W, y: (i * 89) % 1250, r: 1 + (i % 3) * 0.7, p: i * 1.7 }));
 
   // ---------- 그리기 도구 ----------
@@ -51,12 +88,12 @@ window.SHORTS = (() => {
     c.restore();
   }
   const glass = (c, x, y, w, h, a = 1) => { c.save(); c.globalAlpha *= a; rr(c, x, y, w, h, 40, "rgba(8,10,30,0.58)", "rgba(248,227,163,0.35)"); c.restore(); };
-  function priceLine(c, str, y, size, o) {
+  function priceLine(c, str, y, size, o, unit = "원") {
     c.save(); c.globalAlpha *= o.a; c.font = `900 ${size}px ${FONT}`;
-    const w1 = c.measureText(str).width; c.font = `900 ${size * 0.48}px ${FONT}`; const w2 = c.measureText("원").width;
+    const w1 = c.measureText(str).width; c.font = `900 ${size * 0.48}px ${FONT}`; const w2 = c.measureText(unit).width;
     const x = W / 2 - (w1 + w2 + 10) / 2; c.textBaseline = "middle"; c.textAlign = "left"; c.fillStyle = gold(c, y, size);
     c.font = `900 ${size}px ${FONT}`; c.shadowColor = "#f6c76a88"; c.shadowBlur = 40; c.fillText(str, x, y + o.dy);
-    c.font = `900 ${size * 0.48}px ${FONT}`; c.fillText("원", x + w1 + 10, y + size * 0.14 + o.dy); c.restore();
+    c.font = `900 ${size * 0.48}px ${FONT}`; c.fillText(unit, x + w1 + 10, y + size * 0.14 + o.dy); c.restore();
   }
   const notePill = (c, txt, y, a) => {
     c.save(); c.globalAlpha *= a; c.font = `600 32px ${FONT}`; const w = c.measureText(txt).width + 70; c.restore();
@@ -166,7 +203,7 @@ window.SHORTS = (() => {
   // 한 화면에 보여 줄 덩어리 = 한 문장 (. ! ? 에서만 끊어요. 문장 중간에서 끊기면 어색해서요)
   function chunksOf(words) {
     const out = []; let cur = [];
-    for (const w of words) { cur.push(w); if (/[.!?]$/.test(w.w)) { out.push(cur); cur = []; } }
+    for (const w of words) { cur.push(w); if (/[.!?。！？]$/.test(w.w)) { out.push(cur); cur = []; } }
     if (cur.length) out.push(cur);
     return out.map((ws, i, all) => ({ ws, s: ws[0].s, e: i + 1 < all.length ? all[i + 1][0].s : ws[ws.length - 1].e + 0.6 }));
   }
@@ -193,11 +230,11 @@ window.SHORTS = (() => {
     }
     return best3;
   }
-  function caption(c, chunks, t) { // t: 말 시작 기준 시간
+  function caption(c, chunks, t, ja) { // t: 말 시작 기준 시간, ja: 일본어 자막이면 띄어쓰기 없이 이어 붙여요
     const ch = chunks.find((k) => t >= k.s - 0.05 && t < k.e); if (!ch) return;
     c.save(); c.font = `900 ${CAP.max}px ${FONT}`;
-    const sp = c.measureText(" ").width, ws = ch.ws.map((w) => c.measureText(w.w).width);
-    ws.comma = ch.ws.map((w) => /,$/.test(w.w));
+    const sp = ja ? 0 : c.measureText(" ").width, ws = ch.ws.map((w) => c.measureText(w.w).width);
+    ws.comma = ch.ws.map((w) => /[,、]$/.test(w.w));
     const { rows, size } = capLines(ws, sp), k = size / CAP.max, lh = size * 1.22;
     // 한 줄이면 1455, 여러 줄이면 마지막 줄을 1500 에 두고 위로 쌓아요 (가운데 장면 특가 띠 1545 위)
     const y0 = rows.length === 1 ? 1455 : 1500 - lh * (rows.length - 1), cy = y0 + (lh * (rows.length - 1)) / 2;
@@ -221,44 +258,44 @@ window.SHORTS = (() => {
   // 어떤 장면을 쓸지는 info() 의 I.scenes 가 정해요 (가격 비교·볼거리는 자료가 있을 때만).
   const SCENES = {
     hook: (c, r, I, A, s) => { // 훅: 도시 이름 도장 + 가격이 떨어지는 카운트다운 + 스티커
-      T(c, `${r.dn} 출발 ✈`, W / 2, 400, 52, "#ffffffdd", { ...A(0), w: 700, sh: "#000" });
+      T(c, I.ja ? `${I.dn}発 ✈` : `${r.dn} 출발 ✈`, W / 2, 400, 52, "#ffffffdd", { ...A(0), w: 700, sh: "#000" });
       const k = back(s / 0.5), a = clamp(s / 0.15);
       c.save(); c.globalAlpha *= a; c.translate(W / 2, 560); c.scale(1.7 - 0.7 * k, 1.7 - 0.7 * k);
-      T(c, r.an, 0, 0, r.an.length > 4 ? 150 : 190, "#fff", { w: 900, sh: "#000c", blur: 40 }); c.restore();
+      T(c, I.an, 0, 0, I.an.length > 4 ? 150 : 190, "#fff", { w: 900, sh: "#000c", blur: 40 }); c.restore();
       const pa = A(0.45); glass(c, 120, 720, 840, 330, pa.a);
-      T(c, "왕복 총액", W / 2, 790, 48, G1, { ...A(0.45), w: 700 });
+      T(c, I.ja ? "往復総額" : "왕복 총액", W / 2, 790, 48, G1, { ...A(0.45), w: 700 });
       const q = ease((s - 0.55) / 1.0), shown = Math.round((r.price * (1 + 0.35 * (1 - q))) / 100) * 100;
       const bump = 1 + 0.09 * Math.max(0, 1 - Math.abs((s - 1.6) / 0.16));
-      priceLine(c, shown.toLocaleString("ko-KR"), 930, 190 * bump, pa);
+      priceLine(c, I.num(shown), 930, 190 * bump, pa, I.unit);
       if (I.tag) sticker(c, I.tag.text, 760, 1100, -0.09, I.tag.bg, I.tag.fg, (s - 1.7) / 0.35);
-      notePill(c, "직항 · 성인 1명 일반석 · 왕복 총액", 1230, A(1.1).a);
+      notePill(c, I.ja ? "直行便・大人1名 エコノミー・往復総額" : "직항 · 성인 1명 일반석 · 왕복 총액", 1230, A(1.1).a);
     },
     compare: (c, r, I, A, s) => { // 가격 비교: 같은 노선 다른 날짜 평균 vs 이번 특가 막대
       const v = I.vs;
-      T(c, "이 가격, 싼 걸까?", W / 2, 450, 80, "#fff", { ...A(0), w: 900, sh: "#000c" });
+      T(c, I.ja ? "この価格、安いの？" : "이 가격, 싼 걸까?", W / 2, 450, 80, "#fff", { ...A(0), w: 900, sh: "#000c" });
       const pa = A(0.15); glass(c, 110, 560, 860, 640, pa.a);
-      T(c, `같은 노선 다른 날짜 ${v.n}개와 비교`, W / 2, 625, 36, "#e6d6ad", { ...pa, w: 600 });
+      T(c, I.ja ? `同じ路線の 他の日程 ${v.n}件と比較` : `같은 노선 다른 날짜 ${v.n}개와 비교`, W / 2, 625, 36, "#e6d6ad", { ...pa, w: 600 });
       const mx = Math.max(v.avg, r.price), base = 1090, HB = 330;
-      [["다른 날짜 평균", v.avg, "#8f98c2", 330], ["이번 특가", r.price, null, 750]].forEach(([lab, val, col, x], k) => {
+      [[I.ja ? "他の日の平均" : "다른 날짜 평균", v.avg, "#8f98c2", 330], [I.ja ? "今回の特価" : "이번 특가", r.price, null, 750]].forEach(([lab, val, col, x], k) => {
         const g = ease((s - 0.4 - k * 0.35) / 0.6), h = (HB * val) / mx * g;
         if (h > 2) rr(c, x - 95, base - h, 190, h, 20, col || gold(c, base - h / 2, h), null, !col);
-        T(c, won(Math.round(val / 1000) * 1000) + "원", x, base - h - 40, k ? 54 : 46, k ? G1 : "#fff", { a: clamp(g * 2), w: 900, sh: "#000" });
+        T(c, I.m(Math.round(val / 1000) * 1000), x, base - h - 40, k ? 54 : 46, k ? G1 : "#fff", { a: clamp(g * 2), w: 900, sh: "#000" });
         T(c, lab, x, base + 50, 38, k ? G1 : "#e6d6ad", { a: pa.a, w: 700 });
       });
-      sticker(c, `▼ ${won(v.save)}원 (${v.pct}%) 싸요`, W / 2, 1290, -0.05, "#22c55e", "#06240f", (s - 1.5) / 0.35);
+      sticker(c, I.ja ? `▼ ${I.m(v.save)}（${v.pct}%）お得` : `▼ ${won(v.save)}원 (${v.pct}%) 싸요`, W / 2, 1290, -0.05, "#22c55e", "#06240f", (s - 1.5) / 0.35);
     },
     dates: (c, r, I, A, s) => { // 일정: 탑승권 두 장이 양옆에서 들어옴 (편명 포함)
-      T(c, "언제 떠나요?", W / 2, 470, 84, "#fff", { ...A(0), w: 900, sh: "#000c" });
-      ticket(c, 590, "가는 날", `${r.dep} → ${r.arr}`, I.od, -1, (s - 0.2) / 0.5, I.fo);
-      ticket(c, 840, "오는 날", `${r.arr} → ${r.dep}`, I.rd, 1, (s - 0.5) / 0.5, I.fi);
+      T(c, I.ja ? "いつ 出発？" : "언제 떠나요?", W / 2, 470, 84, "#fff", { ...A(0), w: 900, sh: "#000c" });
+      ticket(c, 590, I.ja ? "行き" : "가는 날", `${r.dep} → ${r.arr}`, I.od, -1, (s - 0.2) / 0.5, I.fo);
+      ticket(c, 840, I.ja ? "帰り" : "오는 날", `${r.arr} → ${r.dep}`, I.rd, 1, (s - 0.5) / 0.5, I.fi);
       const p = (s - 0.9) / 0.4; if (p > 0) {
         c.save(); c.translate(W / 2, 1170); const k = back(p); c.scale(k, k); c.globalAlpha *= clamp(p * 3);
-        rr(c, -210, -62, 420, 124, 62, gold(c, 0, 124), null, true); T(c, `${r.nights}박 ${r.nights + 1}일`, 0, 2, 66, NAVY, { w: 900 }); c.restore();
+        rr(c, -210, -62, 420, 124, 62, gold(c, 0, 124), null, true); T(c, I.stay, 0, 2, 66, NAVY, { w: 900 }); c.restore();
       }
-      if (I.weekend) sticker(c, "주말 여행 가능", 790, 1290, 0.07, "#ff4d6d", "#fff", (s - 1.4) / 0.35);
+      if (I.weekend) sticker(c, I.ja ? "週末旅行 OK" : "주말 여행 가능", 790, 1290, 0.07, "#ff4d6d", "#fff", (s - 1.4) / 0.35);
     },
     spots: (c, r, I, A, s) => { // 여행지 볼거리 3곳: 번호 카드가 하나씩 들어옴
-      T(c, `${r.an}에서 뭐 하지?`, W / 2, 470, 84, "#fff", { ...A(0), w: 900, sh: "#000c" });
+      T(c, I.ja ? `${I.an}で 何する？` : `${r.an}에서 뭐 하지?`, W / 2, 470, 84, "#fff", { ...A(0), w: 900, sh: "#000c" });
       I.spots.forEach((name, i) => {
         const y = 650 + i * 190, p = (s - 0.3 - i * 0.55) / 0.45, k = ease(p); if (k <= 0) return;
         c.save(); c.globalAlpha *= clamp(p * 3); c.translate((i % 2 ? 1 : -1) * (1 - k) * 600, 0);
@@ -270,18 +307,19 @@ window.SHORTS = (() => {
       });
     },
     end: (c, r, I, A, s, dur) => { // 마무리: 경로를 나는 비행기 + 네이버 버튼 + 구독 버튼
-      T(c, `${r.dn} ↔ ${r.an}`, W / 2, 430, 76, "#fff", { ...A(0), w: 900, sh: "#000c" });
-      T(c, `${r.nights}박 ${r.nights + 1}일 · ${I.od} 출발`, W / 2, 520, 44, G1, { ...A(0.1), w: 700, sh: "#000" });
-      const pa = A(0.2); glass(c, 140, 600, 800, 220, pa.a); priceLine(c, I.price, 712, 160, pa);
+      T(c, `${I.dn} ↔ ${I.an}`, W / 2, 430, 76, "#fff", { ...A(0), w: 900, sh: "#000c" });
+      T(c, I.ja ? `${I.stay}・${I.od} 出発` : `${r.nights}박 ${r.nights + 1}일 · ${I.od} 출발`, W / 2, 520, 44, G1, { ...A(0.1), w: 700, sh: "#000" });
+      const pa = A(0.2); glass(c, 140, 600, 800, 220, pa.a); priceLine(c, I.price, 712, 160, pa, I.unit);
       route(c, r, ease(s / Math.max(1.5, dur - 0.4)), 1010);
       const b = A(0.6), pulse = 1 + 0.035 * Math.sin(s * 6);
       c.save(); c.globalAlpha *= b.a; c.translate(W / 2, 1180 + b.dy); c.scale(pulse, pulse);
       c.shadowColor = "#f6c76a"; c.shadowBlur = 30; rr(c, -330, -58, 660, 116, 58, gold(c, 0, 116)); c.restore();
-      T(c, "네이버 항공권에서 확인 ›", W / 2, 1180, 46, NAVY, { ...b, w: 900 });
+      T(c, I.ja ? "スカイスキャナーで チェック ›" : "네이버 항공권에서 확인 ›", W / 2, 1180, 46, NAVY, { ...b, w: 900 });
       const sb = A(1.0);
       c.save(); c.globalAlpha *= sb.a; c.translate(W / 2, 1320 + sb.dy); rr(c, -300, -50, 600, 100, 50, "#ff0033", null, true); c.restore();
-      T(c, `구독하고 매일 ${dealWord(r)} 특가 받기`, W / 2, 1320, 40, "#fff", { ...sb, w: 900 });
-      notePill(c, `직항 · 성인 1명 왕복 총액 · ${I.scan} 수집`, 1600, A(1.2).a);
+      T(c, I.ja ? "チャンネル登録で 毎日 韓国行きセール" : `구독하고 매일 ${dealWord(r)} 특가 받기`, W / 2, 1320, 40, "#fff", { ...sb, w: 900 });
+      notePill(c, I.ja ? `直行便・大人1名 往復総額・${I.scan} 時点` : `직항 · 성인 1명 왕복 총액 · ${I.scan} 수집`, 1600, A(1.2).a);
+      if (I.fx) T(c, I.fx, W / 2, 1680, 28, "#ffffffcc", { a: A(1.2).a, w: 600, sh: "#000" });
     },
   };
   const MIN = { hook: 3.4, compare: 4.2, dates: 3.6, spots: 4.2, end: 3.8 }; // 장면 최소 길이(초)
@@ -289,22 +327,24 @@ window.SHORTS = (() => {
   // ---------- 표지 (영상 첫 화면 = 유튜브가 고르는 대표 장면, 썸네일 사진) ----------
   // 처음부터 모든 글자가 다 보이는 한 장. 첫 장면처럼 글자가 떠오르기 전의 빈 화면이 대표 사진이 되지 않게 해요.
   const COVER = 0.7; // 영상 맨 앞 표지 길이(초)
-  function topBar(c, r) { rr(c, 340, 118, 400, 76, 38, "#0a0e2acc", "#f8e3a3aa"); T(c, `✈ ${dealWord(r)} 항공권 특가`, W / 2, 156, 36, G1, { w: 700 }); }
+  function topBar(c, r, I) { rr(c, 340, 118, 400, 76, 38, "#0a0e2acc", "#f8e3a3aa"); T(c, I && I.ja ? "✈ 韓国行き 格安航空券" : `✈ ${dealWord(r)} 항공권 특가`, W / 2, 156, 36, G1, { w: 700 }); }
   function cover(c, r, I, media) {
     const ph = media && media.photos && media.photos[0];
+    FONT = I.ja ? FONT_JA : FONT_KO;
     if (ph) photoBg(c, ph.img, 0, 0, 0); else drawnBg(c, r, 0);
-    topBar(c, r);
-    T(c, `${r.dn} 출발 왕복 ✈`, W / 2, 380, 56, "#fff", { w: 800, sh: "#000", blur: 24 });
-    T(c, r.an, W / 2, 560, r.an.length > 4 ? 170 : 220, "#fff", { w: 900, sh: "#000c", blur: 40 });
+    topBar(c, r, I);
+    T(c, I.ja ? `${I.dn}発 往復 ✈` : `${r.dn} 출발 왕복 ✈`, W / 2, 380, 56, "#fff", { w: 800, sh: "#000", blur: 24 });
+    T(c, I.an, W / 2, 560, I.an.length > 4 ? 170 : 220, "#fff", { w: 900, sh: "#000c", blur: 40 });
     glass(c, 110, 720, 860, 340);
-    T(c, "왕복 총액", W / 2, 790, 48, G1, { w: 700 });
-    priceLine(c, I.price, 935, 200, { a: 1, dy: 0 });
+    T(c, I.ja ? "往復総額" : "왕복 총액", W / 2, 790, 48, G1, { w: 700 });
+    priceLine(c, I.price, 935, 200, { a: 1, dy: 0 }, I.unit);
+    if (I.fx) T(c, I.fx, W / 2, 1025, 28, "#e6d6ad", { w: 600 });
     if (I.tag) sticker(c, I.tag.text, 760, 1110, -0.09, I.tag.bg, I.tag.fg, 1);
-    c.save(); c.font = `900 60px ${FONT}`; const txt = `${I.od} ~ ${I.rd} · ${r.nights}박${r.nights + 1}일`;
+    c.save(); c.font = `900 60px ${FONT}`; const txt = `${I.od} ~ ${I.rd} · ${I.stay1}`;
     const raw = c.measureText(txt).width, k = Math.min(1, 860 / raw), w = raw * k + 90; c.restore(); // 길면 글자를 줄여요
     rr(c, W / 2 - w / 2, 1210, w, 120, 60, gold(c, 1270, 120), null, true);
     T(c, txt, W / 2, 1272, 60 * k, NAVY, { w: 900 });
-    if (I.vs) T(c, `다른 날짜 평균보다 ${won(I.vs.save)}원 싸요`, W / 2, 1410, 52, "#fff", { w: 900, sh: "#000", blur: 20 });
+    if (I.vs) T(c, I.ja ? `他の日の平均より ${I.m(I.vs.save)} お得` : `다른 날짜 평균보다 ${won(I.vs.save)}원 싸요`, W / 2, 1410, 52, "#fff", { w: 900, sh: "#000", blur: 20 });
     if (media && media.credit) T(c, media.credit, W / 2, 1880, 24, "#ffffff88", { w: 500 });
   }
 
@@ -315,15 +355,16 @@ window.SHORTS = (() => {
   const midScenes = (durs, I) => durs.map((d, i) => i).filter((i) => !["hook", "end"].includes(I.scenes[i]));
   function dealBand(c, r, I) {
     glass(c, 80, 1545, 920, 280);
-    c.save(); c.font = `900 92px ${FONT}`; const t1 = `${r.an} 왕복 ${I.price}원`, k1 = Math.min(1, 840 / c.measureText(t1).width); c.restore();
+    c.save(); c.font = `900 92px ${FONT}`; const t1 = I.ja ? `${I.an} 往復 ${I.m(r.price)}` : `${r.an} 왕복 ${I.price}원`, k1 = Math.min(1, 840 / c.measureText(t1).width); c.restore();
     T(c, t1, W / 2, 1635, 92 * k1, G1, { w: 900, sh: "#000", blur: 20 });
-    c.save(); c.font = `900 54px ${FONT}`; const t2 = `${I.od} ~ ${I.rd} · ${r.nights}박${r.nights + 1}일`;
+    c.save(); c.font = `900 54px ${FONT}`; const t2 = `${I.od} ~ ${I.rd} · ${I.stay1}`;
     const raw = c.measureText(t2).width, k2 = Math.min(1, 780 / raw), w = raw * k2 + 80; c.restore();
     rr(c, W / 2 - w / 2, 1700, w, 100, 50, gold(c, 1750, 100), null, true);
     T(c, t2, W / 2, 1752, 54 * k2, NAVY, { w: 900 });
   }
 
   function draw(c, r, I, t, durs, media) {
+    FONT = I.ja ? FONT_JA : FONT_KO;
     if (t < COVER) return cover(c, r, I, media);
     const TOT = COVER + durs.reduce((a, b) => a + b, 0), t0 = t;
     t -= COVER;
@@ -334,13 +375,13 @@ window.SHORTS = (() => {
     else drawnBg(c, r, t);
     // 위쪽 고정 표시
     c.fillStyle = gold(c, 0, 8); c.fillRect(0, 0, (W * t0) / TOT, 10);
-    topBar(c, r);
+    topBar(c, r, I);
     // 장면 내용 (끝날 때 살짝 흐려짐)
     c.save(); c.globalAlpha = last ? 1 : clamp((durs[i] - s) / 0.25);
     SCENES[I.scenes[i]](c, r, I, (d) => { const p = ease((s - d) / 0.5); return { a: p, dy: (1 - p) * 60 }; }, s, durs[i]); c.restore();
     // 자막
     if (midScenes(durs, I).includes(i)) dealBand(c, r, I); // 장면이 흐려지는 동안에도 띠는 그대로
-    const cap = media && media.caps && media.caps[i]; if (cap) caption(c, cap, s - LEAD);
+    const cap = media && media.caps && media.caps[i]; if (cap) caption(c, cap, s - LEAD, I.ja);
     // 장면 바뀔 때 번쩍 (표지 → 첫 장면 포함)
     if (s < 0.22) { c.fillStyle = `rgba(255,255,255,${0.45 * (1 - s / 0.22)})`; c.fillRect(0, 0, W, H); }
     if (media && media.credit) T(c, media.credit, W / 2, 1880, 24, "#ffffff88", { w: 500 });
@@ -373,9 +414,9 @@ window.SHORTS = (() => {
     if (!prev) return null; const d = r.price - prev.price;
     return { abs: Math.abs(d), up: d > 0 };
   }
-  function airline(r) {
-    const n = [r.out_flight, r.in_flight].map((f) => AIR[((f || "").match(/^[A-Z0-9]{2}/) || [])[0]]).filter(Boolean);
-    return [...new Set(n)].join(" · ");
+  function airline(r, ja) {
+    const n = [r.out_flight, r.in_flight].map((f) => (ja ? JA_AIR : AIR)[((f || "").match(/^[A-Z0-9]{2}/) || [])[0]]).filter(Boolean);
+    return [...new Set(n)].join(ja ? "・" : " · ");
   }
   const isWeekend = (r) => ["금", "토", "일"].includes(r.dwk) || ["토", "일"].includes(r.rwk);
   // 도착 도시별 볼거리 3곳 (나레이션으로 읽기 좋은 이름). 없는 도시는 볼거리 장면을 건너뛰어요.
@@ -402,18 +443,28 @@ window.SHORTS = (() => {
     return { avg: Math.round(avg), save, pct: Math.round(((avg - r.price) / avg) * 100), n: ps.length, best: r.price <= Math.min(...ps) };
   }
   function info(r, delta) {
+    const ja = toKorea(r); // 일본 출발(한국행)은 일본 시청자용 일본어 영상
     const drop = delta && !delta.up ? delta : null;
-    const tag = drop ? { text: `▼ ${won(drop.abs)}원 내림`, bg: "#22c55e", fg: "#06240f" } : r.ok ? { text: "기준가 이하 특가", bg: "#ff4d5e", fg: "#fff" } : null;
-    const vs = versus(r), spots = SPOTS[r.arr] || null, air = airline(r);
-    const fl = (f) => (f ? [AIR[(f.match(/^[A-Z0-9]{2}/) || [])[0]], f].filter(Boolean).join(" ") : "");
+    const m = ja ? (n) => jaMoney(r, n) : (n) => won(n) + "원";
+    const tag = drop ? { text: ja ? `▼ ${m(drop.abs)} 値下げ` : `▼ ${won(drop.abs)}원 내림`, bg: "#22c55e", fg: "#06240f" }
+      : r.ok ? { text: ja ? "基準価格以下の特価" : "기준가 이하 특가", bg: "#ff4d5e", fg: "#fff" } : null;
+    const vs = versus(r), spots = (ja ? JA_SPOTS : SPOTS)[r.arr] || null, air = airline(r, ja);
+    const fl = (f) => (f ? [(ja ? JA_AIR : AIR)[(f.match(/^[A-Z0-9]{2}/) || [])[0]], f].filter(Boolean).join(" ") : "");
+    const wk = (w) => (ja ? jaWd(w) : w), n = r.nights;
     return {
-      scan: fmtScan(r.scanned_at), price: won(r.price), od: `${md(r.dep_date)}(${r.dwk})`, rd: `${md(r.ret_date)}(${r.rwk})`, drop, tag, air, weekend: isWeekend(r),
+      ja, dn: ja ? JA_CITY[r.dep] || r.dn : r.dn, an: ja ? JA_CITY[r.arr] || r.an : r.an,
+      num: ja ? (x) => jaNum(r, x) : won, unit: ja ? jaUnit(r) : "원", m,
+      stay: ja ? `${n}泊${n + 1}日` : `${n}박 ${n + 1}일`, stay1: ja ? `${n}泊${n + 1}日` : `${n}박${n + 1}일`,
+      // 엔화 환산 근거 (화면 아래 작은 글씨): "₩198,000・1円=9.46ウォン（12/17 欧州中央銀行）"
+      fx: ja && r.jpy && r.jpy.rate > 0 ? `₩${won(r.price)}・1円=${(1 / r.jpy.rate).toFixed(2)}ウォン（${md(r.jpy.date || "") || "?"} ${r.jpy.src}）` : "",
+      scan: fmtScan(r.scanned_at), price: ja ? jaNum(r, r.price) : won(r.price), od: `${md(r.dep_date)}(${wk(r.dwk)})`, rd: `${md(r.ret_date)}(${wk(r.rwk)})`, drop, tag, air, weekend: isWeekend(r),
       fo: fl(r.out_flight), fi: fl(r.in_flight), vs, spots,
       scenes: ["hook", ...(vs ? ["compare"] : []), "dates", ...(spots ? ["spots"] : []), "end"],
     };
   }
   // 장면마다 나레이션 한 문장 (I.scenes 순서와 같아요)
   function script(r, I) {
+    if (I.ja) return scriptJa(r, I);
     const pr = pSpeech(r.price), n = r.nights, v = I.vs;
     const say = {
       hook: `${r.an} 왕복이 ${pr}? ` + (I.drop ? `지난번보다 ${pSpeech(I.drop.abs)} 더 내렸어요!` : r.ok ? "기준가 아래로 떨어진 특가예요!" : "지금 이 가격이에요!"),
@@ -424,8 +475,25 @@ window.SHORTS = (() => {
     };
     return I.scenes.map((k) => say[k]);
   }
+  // 일본어 나레이션. 자막이 말에 맞춰 나오도록 구절 사이를 띄어 써요 (자막에는 띄어쓰기 없이 붙여서 보여 줘요).
+  function scriptJa(r, I) {
+    const n = r.nights, v = I.vs, d = (x, w) => { const [, mm, dd] = x.split("-"); return `${+mm}月${+dd}日 ${jaWd(w)}曜日`; };
+    const say = {
+      hook: `${I.an}往復が、 ${jaSay(r, r.price)}？ ` + (I.drop ? `前回より ${jaSay(r, I.drop.abs)} 値下がり！` : r.ok ? "基準価格を 下回る 特価です！" : "今 この価格です！"),
+      compare: v && `同じ路線の 他の日程は 平均 ${jaSay(r, Math.round(v.avg / 1000) * 1000)}。 この日程は ${jaSay(r, v.save)} お得です。` + (v.best ? ` ${v.n + 1}件の 日程で 一番 安いです！` : ""),
+      dates: `${I.air ? I.air.replaceAll("・", "、 ") + "の 直行便で、" : "直行便で、"} ${d(r.dep_date, r.dwk)}に 出発、 ${d(r.ret_date, r.rwk)}に 帰ってくる ${n}泊${n + 1}日。` + (I.weekend ? " 週末旅行に ぴったりです。" : ""),
+      spots: I.spots && `${I.an}では、 ${I.spots[0]}、 ${I.spots[1]}、 そして ${I.spots[2]}も 楽しめます。`,
+      end: "セールは すぐ 終わるかも。 スカイスキャナーで チェックして、 チャンネル登録で 毎日 韓国行きの セール情報を 受け取ってください！",
+    };
+    return I.scenes.map((k) => say[k]);
+  }
   // 유튜브 설명란에 더할 줄 (가격 비교, 볼거리)
   function descLines(r, I) {
+    if (I.ja) return [
+      ...(I.vs ? [`同じ路線の他の日程${I.vs.n}件の平均 ${I.m(Math.round(I.vs.avg / 1000) * 1000)} より ${I.m(I.vs.save)}（${I.vs.pct}%）お得` + (I.vs.best ? "・比較した日程で最安値" : "")] : []),
+      ...(I.fo || I.fi ? [`便名: 行き ${I.fo || "要確認"}・帰り ${I.fi || "要確認"}`] : []),
+      ...(I.spots ? [`${I.an}の見どころ: ${I.spots.map((x) => x.replaceAll(" ", "")).join("、")}`] : []),
+    ];
     return [
       ...(I.vs ? [`같은 노선 다른 날짜 ${I.vs.n}개 평균 ${won(Math.round(I.vs.avg / 1000) * 1000)}원보다 ${won(I.vs.save)}원(${I.vs.pct}%) 싸요` + (I.vs.best ? " · 비교한 날짜 중 최저가" : "")] : []),
       ...(I.fo || I.fi ? [`편명: 가는 편 ${I.fo || "확인 필요"} · 오는 편 ${I.fi || "확인 필요"}`] : []),
@@ -536,13 +604,13 @@ window.SHORTS = (() => {
     return { photos, err, cerr, src: kinds.size > 1 ? "both" : [...kinds][0] || "" };
   }
   // 사진 출처: 영상 맨 아래 한 줄(short)과 유튜브 설명란(long)
-  function credits(photos) {
+  function credits(photos, ja) {
     const px = [...new Set(photos.filter((p) => p.src !== "commons").map((p) => p.by).filter(Boolean))];
     const wm = photos.filter((p) => p.src === "commons");
     const short = [px.length ? `Pexels: ${px.join(", ")}` : "", wm.length ? `Wikimedia Commons: ${[...new Set(wm.map((p) => p.by))].join(", ")}` : ""].filter(Boolean).join(" · ");
     const long = [
-      ...(px.length ? [`사진: ${px.join(", ")} / Pexels`] : []),
-      ...(wm.length ? ["사진 출처 (Wikimedia Commons):", ...[...new Map(wm.map((p) => [p.by + "|" + p.lic + "|" + p.link, p])).values()].map((p) => `- ${p.by} · ${p.lic}${p.link ? " · " + p.link : ""}`)] : []),
+      ...(px.length ? [`${ja ? "写真" : "사진"}: ${px.join(", ")} / Pexels`] : []),
+      ...(wm.length ? [ja ? "写真出典 (Wikimedia Commons):" : "사진 출처 (Wikimedia Commons):", ...[...new Map(wm.map((p) => [p.by + "|" + p.lic + "|" + p.link, p])).values()].map((p) => `- ${p.by} · ${p.lic}${p.link ? " · " + p.link : ""}`)] : []),
     ].join("\n");
     return { short: short ? "Photos · " + (short.length > 70 ? short.slice(0, 69) + "…" : short) : "", long };
   }
@@ -560,9 +628,19 @@ window.SHORTS = (() => {
     ["xi:EXAVITQu4vr4xnzDN7ka", "Sarah · 여성 (ElevenLabs)"],
     ["xi:nPczCjzI2devNBz1zQrb", "Brian · 남성 (ElevenLabs)"],
     ["xi:JBFqnCBsd6RMkjVDRZzb", "George · 남성 (ElevenLabs)"],
+    ["edge:ja-JP-NanamiNeural", "ナナミ · 일본어 여성 (무료)"],
+    ["edge:ja-JP-KeitaNeural", "ケイタ · 일본어 남성 (무료)"],
     ["xi:", "ElevenLabs 목소리 ID 직접 입력"],
   ];
   const SAMPLE = "안녕하세요! 오늘의 일본 항공권 특가를 알려 드릴게요.";
+  const SAMPLE_JA = "こんにちは！ 今日の 韓国行き 航空券セールを お知らせします。";
+  // 일본어 영상(일본 출발 -> 한국행)의 목소리: 한국어 무료 목소리는 일본어 목소리로 바꿔요.
+  // 기본·선희 -> 나나미(여성), 인준 -> 케이타(남성). ElevenLabs 목소리는 그대로 (eleven_multilingual_v2 가 일본어를 읽어요).
+  function jaVoice(v) {
+    if (!v || v === "edge:ko-KR-SunHiNeural") return "edge:ja-JP-NanamiNeural";
+    if (v === "edge:ko-KR-InJoonNeural") return "edge:ja-JP-KeitaNeural";
+    return v;
+  }
   const voiceName = (v) => {
     const hit = VOICES.find(([k]) => k && k === v); if (hit) return hit[1].split(" ")[0];
     if (v === "windows") return "윈도우 음성";
@@ -602,9 +680,9 @@ window.SHORTS = (() => {
     const m = vEl("v-voice-msg"), b = vEl("v-try");
     if (!last || !last.tts) { m.textContent = "영상을 한 번 만들면 들어 볼 수 있어요"; return; }
     if (vEl("v-voice").value === "xi:" && !chosenVoice()) { m.textContent = "⚠ 목소리 ID를 확인해 주세요 (영문·숫자 10자 이상)"; return; }
-    const want = chosenVoice(); b.disabled = true; m.textContent = "목소리 받는 중...";
+    const want = last.ja ? jaVoice(chosenVoice()) : chosenVoice(); b.disabled = true; m.textContent = "목소리 받는 중...";
     try {
-      let v = await last.tts(SAMPLE, want); if (v instanceof ArrayBuffer) v = { audio: v };
+      let v = await last.tts(last.ja ? SAMPLE_JA : SAMPLE, want); if (v instanceof ArrayBuffer) v = { audio: v };
       if (!v || !v.audio) throw new Error("음성 데이터가 없어요");
       const u = URL.createObjectURL(new Blob([v.audio])), a = new Audio(u);
       a.onended = () => URL.revokeObjectURL(u); await a.play();
@@ -623,9 +701,10 @@ window.SHORTS = (() => {
     const g = (id) => document.getElementById(id), dlg = g("vd"), cv = g("vc"), st = g("vs"), vid = g("vv"), dl = g("vdl");
     if (vUrl) { URL.revokeObjectURL(vUrl); vUrl = null; }
     vid.hidden = true; dl.hidden = true; if (vEl("vcover")) vEl("vcover").hidden = true; cv.hidden = false; vid.removeAttribute("src"); if (!dlg.open) dlg.showModal();
-    last = { tts: hooks.tts, again: hooks.again || (() => make(row, hooks)) }; busy = true;
+    const ja = toKorea(row); // 일본 출발(한국행) = 일본어 영상
+    last = { tts: hooks.tts, again: hooks.again || (() => make(row, hooks)), ja }; busy = true;
     vEl("v-redo").hidden = true; vEl("v-try").disabled = true; vEl("v-voice-msg").textContent = ""; st.style.whiteSpace = "pre-line";
-    const want = chosenVoice();
+    const want = ja ? jaVoice(chosenVoice()) : chosenVoice();
     if (typeof MediaRecorder === "undefined" || !cv.captureStream) { st.textContent = "이 브라우저는 영상 녹화를 지원하지 않아요. Chrome/Edge를 사용하세요."; busy = false; vEl("v-try").disabled = false; return; }
     let actx;
     try {
@@ -633,6 +712,7 @@ window.SHORTS = (() => {
       st.textContent = "가격 이력 조회 · 여행지 사진 받는 중...";
       const photoP = getPhotos(row, hooks.photos, 5).catch((e) => ({ photos: [], err: e.message, cerr: "", src: "" }));
       let delta = null; try { delta = deltaFrom(hooks.history ? await hooks.history(row) : [], row); } catch {}
+      if (ja) { st.textContent = "엔화 환율 받는 중..."; row.jpy = await (hooks.fx || jpyRate)().catch(() => null); } // 못 받으면 원화(ウォン)로 보여 줘요
       const I = info(row, delta), texts = script(row, I);
       st.textContent = "나레이션 만드는 중..." + (want ? ` (${voiceName(want)})` : "");
       const AC = window.AudioContext || window.webkitAudioContext; actx = new AC(); await actx.resume();
@@ -652,7 +732,7 @@ window.SHORTS = (() => {
       const caps = texts.map((t, i) => chunksOf(wordsOf(t, aligns[i], clips[i] ? clips[i].duration : durs[i] - LEAD - TAIL)));
       st.textContent = "여행지 사진 받는 중...";
       const ph = await photoP;
-      const cr = credits(ph.photos);
+      const cr = credits(ph.photos, ja);
       const media = { photos: ph.photos, caps, credit: cr.short };
       row.credits = cr.long; row.descExtra = descLines(row, I); // 유튜브 설명란에 같이 적어요
 
@@ -760,7 +840,7 @@ window.SHORTS = (() => {
   document.getElementById("vclose").addEventListener("click", () => document.getElementById("vd").close());
   document.getElementById("vd").addEventListener("close", () => document.getElementById("vv").pause());
   // _draw/_info/_script/_caps 는 미리보기·점검용
-  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, COVER };
+  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, COVER };
 })();
 
 // ===== 유튜브 쇼츠 업로드 (YouTube Data API v3, 브라우저에서 구글 로그인) =====
@@ -890,6 +970,7 @@ window.SHORTS = (() => {
     });
 
     function meta(r) {
+      if (SHORTS.toKorea(r)) return metaJa(r);
       const price = r.price.toLocaleString("ko-KR"), md = (d) => d.slice(5).replace("-", "/");
       let title = `${r.dn}→${r.an} 왕복 ${price}원 ✈ ${md(r.dep_date)}~${md(r.ret_date)} ${r.nights}박${r.nights + 1}일 #Shorts`;
       if (title.length > 100) title = title.slice(0, 100);
@@ -904,6 +985,25 @@ window.SHORTS = (() => {
         "", (sky ? "스카이스캐너에서 확인: " : "네이버 항공권에서 확인: ") + link, ...(r.credits ? ["", r.credits] : []), "", "#Shorts #" + (SHORTS.toKorea(r) ? "한국여행" : "일본여행") + " #항공권특가 #" + r.an + "여행",
       ].join("\n");
       return { snippet: { title, description, tags: [SHORTS.toKorea(r) ? "한국여행" : "일본여행", "항공권", "특가", r.dn, r.an, "Shorts"], categoryId: "19", defaultLanguage: "ko", defaultAudioLanguage: "ko" },
+        status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false } };
+    }
+
+    // 일본 출발(한국행) 영상: 일본 시청자용 일본어 제목·설명. 가격은 원화 기준, 엔화는 환율로 바꾼 목안.
+    function metaJa(r) {
+      const I = SHORTS._info(r, null), md = (d) => d.slice(5).replace("-", "/"), yen = I.unit === "円";
+      const won = "₩" + r.price.toLocaleString("ko-KR");
+      let title = `${I.dn}→${I.an} 往復 ${I.m(r.price)}${yen ? "～" : ""} ✈ ${md(r.dep_date)}~${md(r.ret_date)} ${I.stay} #Shorts`;
+      if (title.length > 100) title = title.slice(0, 100);
+      const description = [
+        `${I.dn}(${r.dep}) ⇄ ${I.an}(${r.arr}) 直行便 往復 ${yen ? "約" + I.m(r.price) + "（" + won + "）" : I.m(r.price)}`,
+        `行き ${r.dep_date}(${I.od.slice(-2, -1)}) ・ 帰り ${r.ret_date}(${I.rd.slice(-2, -1)}) ・ ${I.stay}`,
+        "大人1名・エコノミー・往復総額。価格は韓国ウォンで集計した時点のもので、変わることがあります。",
+        ...(yen ? [`円の金額は ${r.jpy.date || "?"} の為替レート（${r.jpy.src}、Frankfurter API）で換算した目安です。実際の価格はスカイスキャナーでご確認ください。`] : []),
+        ...(r.descExtra || []),
+        "", "スカイスキャナーで確認: " + window.BOARD.skyscannerLink(r.dep, r.arr, r.dep_date, r.ret_date),
+        ...(r.credits ? ["", r.credits] : []), "", `#Shorts #韓国旅行 #格安航空券 #${I.an}旅行`,
+      ].join("\n");
+      return { snippet: { title, description, tags: ["韓国旅行", "航空券", "格安航空券", I.dn, I.an, "Shorts"], categoryId: "19", defaultLanguage: "ja", defaultAudioLanguage: "ja" },
         status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false } };
     }
 
@@ -1068,7 +1168,7 @@ window.SHORTS = (() => {
           if (!d && token && token.ch) msg(`완성되면 ${chName(token.ch)} 채널에 자동으로 올려요.`);
         }, (e) => { msg("⚠ 자동 업로드 준비 실패: " + e.message + " (영상이 완성되면 업로드 버튼으로 올릴 수 있어요)"); cur.tok = null; });
       },
-      _uploads: { find: upFind, add: upAdd, load: upLoad }, _upload: upload, _retry: RETRY, _thumb: setThumb, _thumbWait: THUMB_WAIT, // 점검용
+      _uploads: { find: upFind, add: upAdd, load: upLoad }, _upload: upload, _meta: meta, _retry: RETRY, _thumb: setThumb, _thumbWait: THUMB_WAIT, // 점검용
       finished(blob, info = {}) {
         if (!cur) return; cur.blob = blob; cur.cover = info.cover || null;
         if (cur.tok && (info.silent || info.missing)) { // 목소리가 빠진 영상이 저절로 올라가지 않게
