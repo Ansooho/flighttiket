@@ -893,14 +893,15 @@ window.SHORTS = (() => {
       const price = r.price.toLocaleString("ko-KR"), md = (d) => d.slice(5).replace("-", "/");
       let title = `${r.dn}→${r.an} 왕복 ${price}원 ✈ ${md(r.dep_date)}~${md(r.ret_date)} ${r.nights}박${r.nights + 1}일 #Shorts`;
       if (title.length > 100) title = title.slice(0, 100);
-      const a = r.dep_date.replaceAll("-", ""), b = r.ret_date.replaceAll("-", "");
-      const link = `https://flight.naver.com/flights/international/${r.dep}:airport-${r.arr}:airport-${a}/${r.arr}:airport-${r.dep}:airport-${b}?adult=1&isDirect=true&fareType=Y`;
+      // 일본 출발(한국행)은 스카이스캐너 일본판, 한국 출발은 네이버 항공권 (주소 모양은 ui/board.js)
+      const sky = SHORTS.toKorea(r), B = window.BOARD;
+      const link = sky ? B.skyscannerLink(r.dep, r.arr, r.dep_date, r.ret_date) : B.naverLink(r.dep, r.arr, r.dep_date, r.ret_date);
       const description = [
         `${r.dn}(${r.dep}) ↔ ${r.an}(${r.arr}) 직항 왕복 ${price}원`,
         `가는 날 ${r.dep_date}(${r.dwk}) · 오는 날 ${r.ret_date}(${r.rwk}) · ${r.nights}박 ${r.nights + 1}일`,
         `성인 1명 · 일반석 · 왕복 총액 기준. 가격은 수집 시점 기준이며 바뀔 수 있어요.`,
         ...(r.descExtra || []),
-        "", "네이버 항공권에서 확인: " + link, ...(r.credits ? ["", r.credits] : []), "", "#Shorts #" + (SHORTS.toKorea(r) ? "한국여행" : "일본여행") + " #항공권특가 #" + r.an + "여행",
+        "", (sky ? "스카이스캐너에서 확인: " : "네이버 항공권에서 확인: ") + link, ...(r.credits ? ["", r.credits] : []), "", "#Shorts #" + (SHORTS.toKorea(r) ? "한국여행" : "일본여행") + " #항공권특가 #" + r.an + "여행",
       ].join("\n");
       return { snippet: { title, description, tags: [SHORTS.toKorea(r) ? "한국여행" : "일본여행", "항공권", "특가", r.dn, r.an, "Shorts"], categoryId: "19", defaultLanguage: "ko", defaultAudioLanguage: "ko" },
         status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false } };

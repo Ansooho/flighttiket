@@ -233,6 +233,27 @@ def build_referer(dep_airport: str, arr_airport: str, dep_date: date, ret_date: 
     )
 
 
+SKYSCANNER_JP = "https://www.skyscanner.jp/transport/flights"
+
+
+def build_skyscanner_link(dep_airport: str, arr_airport: str, dep_date: date, ret_date: date) -> str:
+    """스카이스캐너 일본판에서 같은 노선·날짜 왕복을 여는 주소 (일본 출발 결과용).
+    모양: /transport/flights/{출발}/{도착}/{가는 날 YYMMDD}/{오는 날 YYMMDD}/, 공항 코드는 소문자."""
+    return (
+        f"{SKYSCANNER_JP}/{dep_airport.lower()}/{arr_airport.lower()}/"
+        f"{dep_date.strftime('%y%m%d')}/{ret_date.strftime('%y%m%d')}/"
+        f"?adultsv2={ADULT_COUNT}&cabinclass=economy&rtn=1&preferdirects={'true' if IS_NONSTOP else 'false'}"
+    )
+
+
+def build_link(dep_airport: str, arr_airport: str, dep_date: date, ret_date: date) -> str:
+    """사람이 열어 볼 주소. 한국 출발은 네이버 항공권, 일본 출발은 스카이스캐너 일본판.
+    (가격은 두 방향 모두 네이버에서 찾고, 일본 출발만 보여 주는 링크를 바꾼다.)"""
+    if direction_of(dep_airport) == "jp":
+        return build_skyscanner_link(dep_airport, arr_airport, dep_date, ret_date)
+    return build_referer(dep_airport, arr_airport, dep_date, ret_date)
+
+
 def build_payload(dep_airport: str, arr_airport: str, dep_date: date, ret_date: date) -> dict:
     dep_str = dep_date.strftime("%Y%m%d")
     ret_str = ret_date.strftime("%Y%m%d")
@@ -648,6 +669,7 @@ def build_results_from_progress(progress: dict, weekend_max: int = None, weekday
                     "가격기준": price_limit,
                     "부분 결과": "예" if entry.get("partial") else "",
                     "네이버항공권 링크": build_referer(dep, arr, dep_date, ret_date),
+                    "스카이스캐너 링크": build_skyscanner_link(dep, arr, dep_date, ret_date) if direction_of(dep) == "jp" else "",
                 }
             )
     results.sort(key=lambda r: r["가격(성인1인)"])

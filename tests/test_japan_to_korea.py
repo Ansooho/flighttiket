@@ -63,6 +63,14 @@ class DirectionTests(unittest.TestCase):
         self.assertTrue(nf.build_referer("FUK", "ICN", d, d + timedelta(days=2)).startswith(
             "https://flight.naver.com/flights/international/FUK:airport-ICN:airport-20270115/ICN:airport-FUK:airport-20270117"))
 
+    def test_links_by_direction(self):
+        d = date(2027, 1, 17)
+        sky = "https://www.skyscanner.jp/transport/flights/fuk/icn/270117/270119/?adultsv2=1&cabinclass=economy&rtn=1&preferdirects=true"
+        self.assertEqual(nf.build_skyscanner_link("FUK", "ICN", d, d + timedelta(days=2)), sky)
+        self.assertEqual(nf.build_link("FUK", "ICN", d, d + timedelta(days=2)), sky)  # 일본 출발: 스카이스캐너 일본판
+        self.assertEqual(nf.build_link("ICN", "FUK", d, d + timedelta(days=2)),       # 한국 출발: 네이버 그대로
+                         nf.build_referer("ICN", "FUK", d, d + timedelta(days=2)))
+
     def test_progress_keys_do_not_collide(self):
         d = date(2027, 1, 15)
         self.assertNotEqual(nf.task_key("ICN", "FUK", 2, d), nf.task_key("FUK", "ICN", 2, d))
@@ -78,6 +86,8 @@ class DirectionTests(unittest.TestCase):
             ("일본 출발 → 한국", "후쿠오카(FUK)", "인천(ICN)"),
             ("한국 출발 → 일본", "인천(ICN)", "후쿠오카(FUK)"),
         ])
+        self.assertTrue(rows[0]["스카이스캐너 링크"].startswith("https://www.skyscanner.jp/transport/flights/fuk/icn/"))
+        self.assertEqual(rows[1]["스카이스캐너 링크"], "")
 
     def test_notify_names_japan_departure(self):
         d = date(2027, 1, 18)  # 월
@@ -144,7 +154,8 @@ class UiServerTests(unittest.TestCase):
         self.assertEqual(rows["ICN"]["dir"], "kr")
         self.assertEqual(rows["FUK"]["dir"], "jp")
         self.assertEqual((rows["FUK"]["dep_label"], rows["FUK"]["arr_label"]), ("후쿠오카(FUK)", "인천(ICN)"))
-        self.assertIn("FUK:airport-ICN:airport-", rows["FUK"]["link"])
+        self.assertTrue(rows["FUK"]["link"].startswith("https://www.skyscanner.jp/transport/flights/fuk/icn/"))
+        self.assertTrue(rows["ICN"]["link"].startswith("https://flight.naver.com/flights/international/ICN:airport-FUK:airport-"))
 
     def test_japan_tab_defaults_are_swapped(self):
         d = flight_ui.ui_defaults()
