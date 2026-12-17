@@ -17,6 +17,8 @@
 - 같은 날 두 번 불려도 한 번만 검색합니다(--force 로 다시 돌릴 수 있음). 검색이 오류로 끝난 날은 다시 불리면 다시 합니다.
 - 검색 화면에서 검색이 돌고 있으면 끝날 때까지 기다렸다가 시작합니다(같은 파일을 동시에 쓰지 않도록).
 - 기록은 data/daily_search.log 에 남습니다.
+- 검색이 끝까지 돌면 auto_shorts.py 로 방향별 최저가 쇼츠를 만들어 유튜브에 올립니다
+  (settings.json 의 auto_shorts.enabled, 처음 한 번 youtube_setup.bat 필요).
 
 사용법 (저장소 폴더에서):
     python daily_search.py               # 오늘 몫 검색 (작업 스케줄러가 매일 부르는 것)
@@ -52,6 +54,7 @@ RUNNING_FILE = DATA_DIR / "daily_search.running"
 RUNNING_STALE_SEC = 3 * 3600  # 이보다 오래된 표시는 꺼진 것으로 본다(작업 스케줄러 제한 3시간)
 SEARCH_FILE = HERE / "naver_flights_japan.py"
 UPDATE_FILE = HERE / "update_from_github.py"
+AUTO_SHORTS_FILE = HERE / "auto_shorts.py"
 TASK_NAME = "flighttiket daily search"
 UI_PORT = int(os.environ.get("FLIGHT_UI_PORT", "8765"))
 WAIT_FOR_UI_MIN = 90       # 검색 화면에서 검색이 돌고 있으면 최대 이만큼(분) 기다림
@@ -264,9 +267,26 @@ def run_today(force=False, dry_run=False, update=True, today: date = None) -> in
     save_state(record(load_state(), pairs, day, today, "ok" if code == 0 else f"error_{code}"))
     if code == 0:
         say(f"끝났습니다. 내일은 {day + timedelta(days=1):%Y-%m-%d} 출발을 검색합니다.")
+        run_auto_shorts(settings, day)
     else:
         say(f"검색이 오류로 끝났습니다(코드 {code}). 오늘 다시 불리면 다시 합니다(해 둔 건 캐시로 건너뜀).")
     return code
+
+
+def auto_shorts_command(day: date, python: str = None) -> list:
+    return [python or sys.executable, "-u", str(AUTO_SHORTS_FILE), "--day", day.isoformat(), "--if-enabled"]
+
+
+def run_auto_shorts(settings: dict, day: date, run=None) -> int:
+    """검색이 끝난 뒤 쇼츠 자동 만들기·업로드. 따로 된 프로세스로 돌려서, 실패해도 검색 결과에는 영향이 없어요."""
+    if not settings.get("auto_shorts", {}).get("enabled", True) or not AUTO_SHORTS_FILE.exists():
+        return 0
+    say("방향별 최저가로 쇼츠를 만들어 유튜브에 올립니다 (기록: data/auto_shorts.log).")
+    try:
+        return (run or run_logged)(auto_shorts_command(day))
+    except Exception as e:
+        say(f"쇼츠 자동 만들기를 시작하지 못했습니다: {e!r}")
+        return 1
 
 
 # ------------------------------------------------------------------------------

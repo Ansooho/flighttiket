@@ -1,0 +1,723 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+새벽 자동 검색이 끝나면, 그날 찾은 최저가로 쇼츠를 만들어 유튜브에 바로 올리고 휴대폰(ntfy)으로 알려 줍니다.
+
+- 하루 두 개: 일본행(한국 출발 -> 일본) 최저가 1개, 한국행(일본 출발 -> 한국, 일본어 영상) 최저가 1개.
+  고르는 표는 그날 자동 검색이 본 날짜(오늘부터 30일 뒤)의 결과 가운데 방향별로 가장 싼 왕복 하나입니다.
+- 영상은 PC 검색 화면의 "동영상 만들기"와 똑같이 ui/shorts.js 로 만듭니다. 화면 없이 도는 크롬(또는 엣지)을
+  잠깐 띄워 이 파일이 연 작은 로컬 서버(127.0.0.1)의 화면을 열고, 완성된 영상을 받아 옵니다.
+  나레이션·사진은 검색 화면과 같은 방식(flight_ui.py 의 /api/tts, /api/photos)으로 만듭니다.
+- 업로드는 YouTube Data API 로 이 파일이 직접 합니다. 처음 한 번 youtube_setup.bat 으로 구글 로그인을 하면
+  youtube_token.json 에 업로드 권한(갱신 토큰)이 저장되고, 그 뒤로는 매일 알아서 올립니다.
+- 다 올리면(또는 실패하면) ntfy 로 영상 링크(또는 이유)를 보냅니다.
+- 설정: settings.json 의 auto_shorts (enabled, privacy, voice, browser). 기본은 켜짐, 공개.
+- 만든 영상은 data/auto_shorts/ 에 남습니다(업로드에 실패하면 이 파일을 직접 올릴 수 있어요).
+- 기록: data/auto_shorts.log, 오늘 올린 것: data/auto_shorts_state.json
+
+사용법 (저장소 폴더에서):
+    python auto_shorts.py --setup        # 구글 로그인 한 번 (youtube_setup.bat 이 부름)
+    python auto_shorts.py                # 오늘 결과로 만들고 올리기 (daily_search.py 가 검색 뒤 부름)
+    python auto_shorts.py --dry-run      # 어떤 표로 만들지만 보여 주고 끝
+    python auto_shorts.py --no-upload    # 영상만 만들어 data/auto_shorts/ 에 저장 (시험용)
+    python auto_shorts.py --force        # 오늘 이미 올렸어도 다시
+"""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+import webbrowser
+from datetime import date, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import flight_settings  # noqa: E402
+
+DATA_DIR = HERE / "data"
+OUT_DIR = DATA_DIR / "auto_shorts"
+LOG_FILE = DATA_DIR / "auto_shorts.log"
+STATE_FILE = DATA_DIR / "auto_shorts_state.json"
+CLIENT_FILE = HERE / "youtube_client.json"   # 구글 클라우드에서 받은 "데스크톱 앱" OAuth 클라이언트 (git 에 안 올라감)
+TOKEN_FILE = HERE / "youtube_token.json"     # 로그인 뒤 저장되는 업로드 권한 (git 에 안 올라감)
+UI_DIR = HERE / "ui"
+
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]
+AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+API = "https://www.googleapis.com/youtube/v3"
+UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
+THUMB_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?uploadType=media&videoId="
+
+DIR_NAMES = {"kr": "일본행", "jp": "한국행"}  # kr = 한국 출발 -> 일본, jp = 일본 출발 -> 한국
+WEEKDAYS = "월화수목금토일"
+RENDER_TIMEOUT_SEC = 8 * 60   # 영상 하나 만드는 데 기다리는 최대 시간 (보통 1~2분)
+RETRY = [5, 15, 30, 60]       # 업로드가 끊겼을 때 다시 시도하는 간격(초)
+NO_WINDOW = 0x08000000
+IS_WINDOWS = os.name == "nt"
+
+
+# ------------------------------------------------------------------------------
+# 기록·상태
+# ------------------------------------------------------------------------------
+
+def say(msg: str):
+    line = f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}"
+    if sys.stdout is not None:
+        try:
+            print(line, flush=True)
+        except (OSError, UnicodeEncodeError):
+            pass
+    try:
+        DATA_DIR.mkdir(exist_ok=True)
+        with LOG_FILE.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def load_json(path: Path, default):
+    try:
+        v = json.loads(path.read_text(encoding="utf-8-sig"))
+        return v if isinstance(v, type(default)) else default
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def save_json(path: Path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def done_today(state: dict, today: date, direction: str):
+    """오늘 이 방향을 이미 올렸으면 그 기록, 아니면 None."""
+    if state.get("date") != today.isoformat():
+        return None
+    return (state.get("done") or {}).get(direction)
+
+
+def mark_done(state: dict, today: date, direction: str, info: dict) -> dict:
+    if state.get("date") != today.isoformat():
+        state = {"date": today.isoformat(), "done": {}}
+    state.setdefault("done", {})[direction] = info
+    return state
+
+
+# ------------------------------------------------------------------------------
+# 오늘의 최저가 고르기
+# ------------------------------------------------------------------------------
+
+def fare_rows(progress: dict) -> list:
+    """progress.json -> [{dep, arr, nights, dep_date(date), price, out_flight, in_flight, scanned_at, partial}]"""
+    rows = []
+    for key, e in progress.items():
+        if not isinstance(e, dict) or not isinstance(e.get("price"), int) or e["price"] <= 0:
+            continue
+        try:
+            dep, arr, n, d = key.split("|")
+            rows.append({"dep": dep, "arr": arr, "nights": int(n), "dep_date": date.fromisoformat(d), "price": e["price"],
+                         "out_flight": e.get("out_flight", ""), "in_flight": e.get("in_flight", ""),
+                         "scanned_at": e.get("scanned_at") or "", "partial": bool(e.get("partial"))})
+        except ValueError:
+            continue
+    return rows
+
+
+def pick_fares(rows: list, day: date, today: date, direction_of, directions=("kr", "jp")) -> dict:
+    """방향별로, 오늘 검색한 day 출발 결과 중 가장 싼 왕복 하나. {"kr": row 또는 None, "jp": ...}
+    여행사 응답을 다 받기 전 값(partial)은 끝까지 받은 값이 하나도 없을 때만 씁니다."""
+    out = {}
+    for d in directions:
+        cands = [r for r in rows if r["dep_date"] == day and direction_of(r["dep"]) == d
+                 and r["scanned_at"][:10] == today.isoformat()]
+        full = [r for r in cands if not r["partial"]]
+        pool = full or cands
+        out[d] = min(pool, key=lambda r: (r["price"], r["nights"], r["dep"], r["arr"])) if pool else None
+    return out
+
+
+def peers_of(rows: list, r: dict, today: date) -> list:
+    """같은 노선 다른 날짜 가격 (영상의 가격 비교 장면, ui/shorts.js 의 peersOf 와 같은 규칙)."""
+    others = [x for x in rows if x["dep"] == r["dep"] and x["arr"] == r["arr"] and x["dep_date"] != r["dep_date"]
+              and x["dep_date"] >= today]
+    same = [x for x in others if x["nights"] == r["nights"]]
+    return [x["price"] for x in (same if len(same) >= 3 else others)]
+
+
+def video_row(r: dict, rows: list, today: date, label, weekend_max: int, weekday_max: int) -> dict:
+    """ui/shorts.js 의 SHORTS.make 에 넘길 한 줄 (PC 검색 화면 ui/app.js 의 makeShort 와 같은 모양)."""
+    dep_d, ret_d = r["dep_date"], r["dep_date"] + timedelta(days=r["nights"])
+    weekend = dep_d.weekday() in (4, 5, 6) or ret_d.weekday() in (4, 5, 6)
+    return {
+        "dep": r["dep"], "arr": r["arr"], "dn": label(r["dep"]).split("(")[0], "an": label(r["arr"]).split("(")[0],
+        "nights": r["nights"], "dep_date": dep_d.isoformat(), "ret_date": ret_d.isoformat(),
+        "dwk": WEEKDAYS[dep_d.weekday()], "rwk": WEEKDAYS[ret_d.weekday()], "price": r["price"],
+        "out_flight": r["out_flight"], "in_flight": r["in_flight"], "scanned_at": r["scanned_at"],
+        "ok": r["price"] <= (weekend_max if weekend else weekday_max),
+        "peers": peers_of(rows, r, today),
+    }
+
+
+def describe(r: dict) -> str:
+    """알림·기록용 한 줄: '인천→오사카 3박4일 1/16(토) 출발 198,000원'"""
+    d = date.fromisoformat(r["dep_date"])
+    return f"{r['dn']}→{r['an']} {r['nights']}박{r['nights'] + 1}일 {d.month}/{d.day}({r['dwk']}) 출발 {r['price']:,}원"
+
+
+# ------------------------------------------------------------------------------
+# 영상 만들기: 로컬 서버 + 화면 없는 크롬
+# ------------------------------------------------------------------------------
+
+def find_browser(setting: str = "") -> str:
+    """크롬(없으면 엣지) 실행 파일. settings.json 의 auto_shorts.browser 를 먼저 봅니다."""
+    cands = [setting] if setting else []
+    if IS_WINDOWS:
+        for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("LOCALAPPDATA")):
+            if base:
+                cands.append(os.path.join(base, "Google", "Chrome", "Application", "chrome.exe"))
+        for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
+            if base:
+                cands.append(os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe"))
+    for c in cands:
+        if c and Path(c).is_file():
+            return c
+    for name in ("google-chrome", "chrome", "chromium", "chromium-browser", "msedge", "microsoft-edge"):
+        hit = shutil.which(name)
+        if hit:
+            return hit
+    return ""
+
+
+def browser_args(exe: str, url: str, profile: str) -> list:
+    return [
+        exe, "--headless=new", f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
+        "--autoplay-policy=no-user-gesture-required",  # 클릭 없이 나레이션(AudioContext)을 켜려고
+        "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+        "--disable-backgrounding-occluded-windows", "--window-size=1200,2100", "--hide-scrollbars", url,
+    ]
+
+
+def make_handler(base):
+    """flight_ui.Handler(나레이션·사진·가격 이력)에 자동 만들기 화면과 영상 받기를 붙인 것."""
+
+    class AutoHandler(base):
+        def _host_ok(self):
+            host = (self.headers.get("Host") or "").lower()
+            port = self.server.server_port
+            return host in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+        def do_GET(self):
+            if not self._host_ok():
+                return self._json(403, {"error": "허용되지 않은 주소입니다."})
+            path = self.path.partition("?")[0]
+            if path in ("/auto", "/auto.js"):
+                name, ctype = ("auto.html", "text/html; charset=utf-8") if path == "/auto" else ("auto.js", "text/javascript; charset=utf-8")
+                try:
+                    return self._send(200, (UI_DIR / name).read_bytes(), ctype)
+                except OSError:
+                    return self._send(500, f"ui/{name} 이 없어요", "text/plain; charset=utf-8")
+            if path == "/auto/job":
+                return self._json(200, self.server.job)
+            return super().do_GET()
+
+        def do_POST(self):
+            # 이 서버는 자동 만들기 전용이라 검색 실행(/api/start) 같은 다른 POST 는 받지 않아요.
+            if not self._host_ok():
+                return self._json(403, {"error": "허용되지 않은 주소입니다."})
+            path = self.path.partition("?")[0]
+            n = int(self.headers.get("Content-Length") or 0)
+            if path in ("/auto/video", "/auto/cover"):
+                if n <= 0 or n > 500 * 1024 * 1024:
+                    return self._json(413, {"error": "크기가 이상해요"})
+                self.server.files[path.rsplit("/", 1)[1]] = self.rfile.read(n)
+                return self._json(200, {"ok": True})
+            if path == "/auto/done":
+                try:
+                    self.server.result = json.loads(self.rfile.read(min(n, 2_000_000)) or b"{}")
+                except json.JSONDecodeError:
+                    self.server.result = {"ok": False, "error": "화면이 보낸 결과를 읽지 못했어요"}
+                self._json(200, {"ok": True})
+                self.server.finished.set()
+                return
+            return self._json(404, {"error": "not found"})
+
+    return AutoHandler
+
+
+def start_server(handler):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    srv.daemon_threads = True
+    srv.job, srv.files, srv.result, srv.finished = {}, {}, None, threading.Event()
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def stop_process(proc):
+    if proc.poll() is not None:
+        return
+    if IS_WINDOWS:  # 크롬은 자식 프로세스가 많아서 통째로 끝내요
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, creationflags=NO_WINDOW)
+    else:
+        proc.terminate()
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+def render(srv, exe: str, row: dict, voice: str, privacy: str, timeout: float = RENDER_TIMEOUT_SEC) -> dict:
+    """영상 하나를 만들어 {ok, video(bytes), cover, type, meta, silent, missing, status} 또는 {ok: False, error} 로."""
+    srv.job = {"row": row, "voice": voice, "privacy": privacy}
+    srv.files, srv.result = {}, None
+    srv.finished.clear()
+    profile = tempfile.mkdtemp(prefix="flighttiket-chrome-")
+    kw = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if IS_WINDOWS:
+        kw["creationflags"] = NO_WINDOW
+    proc = subprocess.Popen(browser_args(exe, f"http://127.0.0.1:{srv.server_port}/auto", profile), **kw)
+    try:
+        if not srv.finished.wait(timeout):
+            return {"ok": False, "error": f"{int(timeout // 60)}분 안에 영상이 완성되지 않았어요"}
+        res = dict(srv.result or {})
+        if res.get("ok"):
+            res["video"] = srv.files.get("video")
+            res["cover"] = srv.files.get("cover")
+            if not res["video"]:
+                return {"ok": False, "error": "완성된 영상 파일을 받지 못했어요"}
+        return res
+    finally:
+        stop_process(proc)
+        shutil.rmtree(profile, ignore_errors=True)
+
+
+# ------------------------------------------------------------------------------
+# 구글 로그인 (처음 한 번) 과 토큰
+# ------------------------------------------------------------------------------
+
+def read_client(path: Path = None) -> dict:
+    """구글 클라우드에서 받은 OAuth 클라이언트 JSON -> {client_id, client_secret, kind}"""
+    path = path or CLIENT_FILE
+    raw = load_json(path, {})
+    for kind in ("installed", "web"):
+        c = raw.get(kind)
+        if isinstance(c, dict) and c.get("client_id") and c.get("client_secret"):
+            return {"client_id": c["client_id"], "client_secret": c["client_secret"], "kind": kind}
+    return {}
+
+
+def pkce_pair():
+    verifier = secrets.token_urlsafe(64)[:96]
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    return verifier, challenge
+
+
+def auth_url(client_id: str, redirect: str, state: str, challenge: str) -> str:
+    return AUTH_URL + "?" + urllib.parse.urlencode({
+        "client_id": client_id, "redirect_uri": redirect, "response_type": "code", "scope": " ".join(SCOPES),
+        "access_type": "offline", "prompt": "consent select_account", "state": state,
+        "code_challenge": challenge, "code_challenge_method": "S256",
+    })
+
+
+def wait_for_code(state: str, timeout: int = 300):
+    """구글 로그인 뒤 브라우저가 돌아오는 주소(http://127.0.0.1:포트/)를 잠깐 열어 code 를 받아요. (redirect, 받는 함수)"""
+    box = {}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            if (q.get("state") or [""])[0] != state:
+                self.send_response(400)
+                self.end_headers()
+                return
+            box["code"], box["error"] = (q.get("code") or [""])[0], (q.get("error") or [""])[0]
+            body = ("<meta charset=utf-8><h2>" + ("로그인 완료! 이 창을 닫고 검은 창으로 돌아가세요." if box["code"]
+                                                   else "로그인하지 못했어요: " + box["error"]) + "</h2>").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+
+    def get():
+        srv.timeout = 1
+        end = time.time() + timeout
+        try:
+            while "code" not in box and time.time() < end:
+                srv.handle_request()
+        finally:
+            srv.server_close()
+        return box.get("code") or "", box.get("error") or ("시간 초과" if "code" not in box else "")
+
+    return f"http://127.0.0.1:{srv.server_port}/", get
+
+
+def token_request(session, data: dict) -> dict:
+    r = session.post(TOKEN_URL, data=data, timeout=30)
+    try:
+        j = r.json()
+    except ValueError:
+        j = {}
+    if r.status_code != 200 or "access_token" not in j:
+        err = j.get("error") or r.status_code
+        if err == "invalid_grant":
+            raise RuntimeError("구글 로그인이 만료됐거나 취소됐어요. youtube_setup.bat 을 다시 실행해 주세요"
+                               " (구글 클라우드 OAuth 앱이 '테스트' 상태면 7일마다 만료돼요)")
+        raise RuntimeError(f"구글 토큰을 받지 못했어요 ({err}: {j.get('error_description', '')})")
+    return j
+
+
+def access_token(session, tok: dict) -> str:
+    j = token_request(session, {"client_id": tok["client_id"], "client_secret": tok["client_secret"],
+                                "refresh_token": tok["refresh_token"], "grant_type": "refresh_token"})
+    return j["access_token"]
+
+
+def my_channel(session, at: str):
+    r = session.get(API + "/channels?part=snippet&mine=true", headers={"Authorization": "Bearer " + at}, timeout=30)
+    items = r.json().get("items") if r.status_code == 200 else None
+    return {"id": items[0]["id"], "title": items[0]["snippet"]["title"]} if items else None
+
+
+SETUP_HELP = """
+youtube_client.json 이 없거나 형식이 맞지 않아요. 처음 한 번만 이렇게 만들어 주세요.
+
+ 1) https://console.cloud.google.com 에서 지금 쇼츠 업로드에 쓰는 프로젝트를 고릅니다
+    (PC 화면의 유튜브 설정에 넣은 클라이언트 ID가 있는 프로젝트, YouTube Data API v3 가 켜져 있는 곳).
+ 2) API 및 서비스 → 사용자 인증 정보 → + 사용자 인증 정보 만들기 → OAuth 클라이언트 ID
+ 3) 애플리케이션 유형: "데스크톱 앱" → 만들기 → "JSON 다운로드"
+ 4) 받은 파일 이름을 youtube_client.json 으로 바꿔 이 폴더에 넣습니다:
+      {folder}
+ 5) API 및 서비스 → OAuth 동의 화면(대상)에서 게시 상태가 "테스트"면 "앱 게시"로 프로덕션으로 바꿔 주세요.
+    테스트 상태로 두면 로그인이 7일마다 풀려서 자동 업로드가 멈춰요. (확인되지 않은 앱 경고는 본인만 쓰니 괜찮아요)
+ 그다음 youtube_setup.bat 을 다시 실행하세요.
+"""
+
+
+def setup(session=None) -> int:
+    import requests
+    session = session or requests.Session()
+    client = read_client()
+    if not client:
+        print(SETUP_HELP.format(folder=HERE))
+        return 1
+    if client["kind"] != "installed":
+        print("⚠ youtube_client.json 이 '웹 애플리케이션' 클라이언트예요. 로그인 주소가 맞지 않아 실패할 수 있어요.")
+        print("  구글 클라우드에서 '데스크톱 앱' 유형으로 새로 만들어 받는 것을 권해요.\n")
+    state = secrets.token_urlsafe(16)
+    verifier, challenge = pkce_pair()
+    redirect, get_code = wait_for_code(state)
+    url = auth_url(client["client_id"], redirect, state, challenge)
+    print("브라우저에서 구글 로그인 창을 엽니다. 쇼츠를 올릴 계정과 채널을 고르고,")
+    print("'YouTube 동영상 관리' 권한에 체크해 허용해 주세요. (창이 안 열리면 아래 주소를 브라우저에 붙여 넣으세요)\n")
+    print(url + "\n")
+    webbrowser.open(url)
+    code, err = get_code()
+    if not code:
+        print(f"로그인하지 못했어요: {err}")
+        return 1
+    j = token_request(session, {"client_id": client["client_id"], "client_secret": client["client_secret"], "code": code,
+                                "code_verifier": verifier, "redirect_uri": redirect, "grant_type": "authorization_code"})
+    if not j.get("refresh_token"):
+        print("구글이 업로드 권한(갱신 토큰)을 주지 않았어요. https://myaccount.google.com/permissions 에서 이 앱 접근을 지우고 다시 해 주세요.")
+        return 1
+    granted = set((j.get("scope") or "").split())
+    if SCOPES[0] not in granted:
+        print("'YouTube 동영상 관리'(업로드) 권한에 체크하지 않았어요. 다시 실행해서 체크해 주세요.")
+        return 1
+    ch = my_channel(session, j["access_token"])
+    save_json(TOKEN_FILE, {"client_id": client["client_id"], "client_secret": client["client_secret"],
+                           "refresh_token": j["refresh_token"], "channel": ch, "saved_at": datetime.now().isoformat(timespec="seconds")})
+    print(f"\n완료! 매일 새벽 자동 검색 뒤 {('「' + ch['title'] + '」 채널') if ch else '이 계정의 채널'}에 쇼츠를 올려요.")
+    print(f"업로드 권한은 {TOKEN_FILE.name} 에 저장했어요. 이 파일은 GitHub 에 올라가지 않아요. 남에게 주지 마세요.")
+    return 0
+
+
+# ------------------------------------------------------------------------------
+# 업로드
+# ------------------------------------------------------------------------------
+
+def api_error(r) -> RuntimeError:
+    reason, msg = "", ""
+    try:
+        e = r.json()["error"]
+        msg = e.get("message", "")
+        reason = (e.get("errors") or [{}])[0].get("reason", "")
+    except (ValueError, KeyError, TypeError, IndexError):
+        pass
+    if reason == "quotaExceeded":
+        return RuntimeError("오늘 유튜브 API 할당량을 다 썼어요 (내일 다시 돼요)")
+    if reason in ("uploadLimitExceeded",):
+        return RuntimeError("유튜브 채널의 하루 업로드 한도를 넘었어요")
+    if reason == "youtubeSignupRequired":
+        return RuntimeError("이 구글 계정에 유튜브 채널이 없어요")
+    if r.status_code == 401:
+        return RuntimeError("구글 로그인이 풀렸어요. youtube_setup.bat 을 다시 실행해 주세요")
+    return RuntimeError(f"업로드 실패 ({r.status_code} {reason}) {msg[:200]}".strip())
+
+
+def upload(session, at: str, data: bytes, mime: str, meta: dict, sleep=time.sleep) -> dict:
+    """유튜브 재개 가능 업로드. 끊기면 서버가 받은 곳부터 이어 보내요. 올라간 영상(videos 리소스)을 돌려줘요."""
+    auth = {"Authorization": "Bearer " + at}
+    size = len(data)
+    loc, start = None, 0
+    for attempt in range(len(RETRY) + 1):
+        try:
+            if not loc:
+                r = session.post(UPLOAD_URL, json=meta, timeout=60, headers={
+                    **auth, "X-Upload-Content-Type": mime, "X-Upload-Content-Length": str(size)})
+                if r.status_code != 200 or not r.headers.get("Location"):
+                    raise api_error(r)
+                loc, start = r.headers["Location"], 0
+            h = {**auth, "Content-Type": mime}
+            if start:
+                h["Content-Range"] = f"bytes {start}-{size - 1}/{size}"
+            r = session.put(loc, data=data[start:], headers=h, timeout=600)
+            if r.status_code in (200, 201):
+                return r.json()
+            if r.status_code < 500 and r.status_code != 308:
+                raise api_error(r)
+        except RuntimeError:
+            raise
+        except Exception as e:  # 연결 끊김 등: 아래에서 다시 시도
+            say(f"  업로드가 끊겼어요: {e!r}")
+        if attempt == len(RETRY):
+            break
+        sleep(RETRY[attempt])
+        if loc:  # 서버가 어디까지 받았는지 물어봐요
+            try:
+                q = session.put(loc, headers={**auth, "Content-Range": f"bytes */{size}"}, timeout=60)
+                if q.status_code in (200, 201):
+                    return q.json()
+                if q.status_code == 308:
+                    rng = q.headers.get("Range", "")
+                    start = int(rng.rsplit("-", 1)[1]) + 1 if rng.startswith("bytes=0-") else 0
+                elif q.status_code in (404, 410):
+                    loc, start = None, 0  # 세션이 만료됨: 처음부터
+            except Exception:
+                pass
+    raise RuntimeError("연결이 계속 끊겨서 업로드를 멈췄어요")
+
+
+def check_status(session, at: str, vid: str, tries: int = 18, every: int = 10, sleep=time.sleep) -> dict:
+    """유튜브가 영상을 처리할 때까지(최대 3분) 기다렸다가 status 를 돌려줘요."""
+    st = {}
+    for _ in range(tries):
+        sleep(every)
+        try:
+            r = session.get(f"{API}/videos?part=status,processingDetails&id={vid}",
+                            headers={"Authorization": "Bearer " + at}, timeout=30)
+            items = r.json().get("items") if r.status_code == 200 else None
+        except Exception:
+            items = None
+        if not items:
+            continue
+        st = dict(items[0].get("status") or {})
+        st["processing"] = (items[0].get("processingDetails") or {}).get("processingStatus", "")
+        if st.get("uploadStatus") in ("processed", "rejected", "failed") or st["processing"] in ("succeeded", "failed", "terminated"):
+            break
+    return st
+
+
+def problem_of(st: dict, want: str) -> str:
+    """올린 뒤 유튜브 상태에서 알려야 할 문제. 없으면 빈 문자열."""
+    if st.get("uploadStatus") == "rejected":
+        return f"유튜브가 영상을 거부했어요 ({st.get('rejectionReason', '이유 모름')})"
+    if st.get("uploadStatus") == "failed" or st.get("processing") in ("failed", "terminated"):
+        return f"유튜브가 영상 처리에 실패했어요 ({st.get('failureReason', '이유 모름')})"
+    got = st.get("privacyStatus")
+    if want == "public" and got and got != "public":
+        return ("공개로 올렸는데 유튜브가 비공개로 바꿨어요. 구글 클라우드 프로젝트가 YouTube API 감사를 받지 않으면 "
+                "API로 올린 영상은 비공개로만 남아요. YouTube 스튜디오에서 직접 공개로 바꿀 수 있는지 확인해 주세요")
+    return ""
+
+
+def set_thumbnail(session, at: str, vid: str, jpg: bytes) -> str:
+    """표지 사진을 썸네일로 (쇼츠 맞춤 썸네일을 허용하지 않는 채널이면 유튜브가 거절해요. 영상에는 영향 없음)."""
+    if not jpg:
+        return ""
+    try:
+        r = session.post(THUMB_URL + urllib.parse.quote(vid), data=jpg,
+                         headers={"Authorization": "Bearer " + at, "Content-Type": "image/jpeg"}, timeout=60)
+        return "썸네일도 올렸어요" if r.status_code == 200 else f"썸네일은 못 올렸어요 ({r.status_code})"
+    except Exception as e:
+        return f"썸네일은 못 올렸어요 ({e.__class__.__name__})"
+
+
+# ------------------------------------------------------------------------------
+# 알림
+# ------------------------------------------------------------------------------
+
+def notify(title: str, message: str, click: str = None, tags=None, priority: int = 3):
+    try:
+        import ntfy_notify
+        if not ntfy_notify.send(title, message, click=click, tags=tags or ["movie_camera"], priority=priority):
+            say("  (ntfy 설정이 없어서 알림은 보내지 않았어요)")
+    except Exception as e:
+        say(f"  알림 전송 실패: {e!r}")
+
+
+def short_url(vid: str) -> str:
+    return "https://youtube.com/shorts/" + urllib.parse.quote(vid)
+
+
+# ------------------------------------------------------------------------------
+# 실행
+# ------------------------------------------------------------------------------
+
+def run(day: date = None, today: date = None, force=False, dry_run=False, upload_on=True, session=None) -> int:
+    today = today or date.today()
+    settings = flight_settings.load_settings()
+    cfg = settings["auto_shorts"]
+    day = day or today + timedelta(days=settings["daily_search"]["horizon_days"])
+    directions = settings["daily_search"].get("directions") or ["kr"]
+
+    import flight_ui  # 나레이션·사진·가격 이력 (검색 화면 서버와 같은 코드)
+    search = flight_ui.search
+    rows = fare_rows(search.load_progress())
+    picks = pick_fares(rows, day, today, search.direction_of, directions)
+    state = load_json(STATE_FILE, {})
+
+    jobs = []
+    for d in directions:
+        r = picks.get(d)
+        if not r:
+            say(f"[{DIR_NAMES[d]}] {day} 출발 결과가 오늘 검색에 없어서 쇼츠를 만들지 않아요.")
+            if not dry_run:
+                notify(f"쇼츠 건너뜀 · {DIR_NAMES[d]}", f"오늘 검색에 {day:%m/%d} 출발 {DIR_NAMES[d]} 결과가 없어서 영상을 만들지 않았어요.",
+                       tags=["warning"])
+            continue
+        row = video_row(r, rows, today, search.airport_label, search.WEEKEND_MAX_PRICE, search.WEEKDAY_MAX_PRICE)
+        prev = done_today(state, today, d)
+        if prev and not force and not dry_run:
+            say(f"[{DIR_NAMES[d]}] 오늘 이미 올렸어요: {short_url(prev.get('id', ''))} (다시 하려면 --force)")
+            continue
+        say(f"[{DIR_NAMES[d]}] {describe(row)}" + (" (빠른 확인 값)" if r["partial"] else ""))
+        jobs.append((d, row))
+    if dry_run or not jobs:
+        return 0
+
+    tok = load_json(TOKEN_FILE, {})
+    if upload_on and not tok.get("refresh_token"):
+        msg = "유튜브 업로드 권한이 아직 없어요. PC에서 youtube_setup.bat 을 한 번 실행해 구글 로그인을 해 주세요."
+        say(msg)
+        notify("쇼츠 자동 업로드 준비 필요", msg, tags=["warning"], priority=4)
+        return 2
+    exe = find_browser(cfg["browser"])
+    if not exe:
+        msg = "크롬이나 엣지를 찾지 못해서 영상을 만들 수 없어요. settings.json 의 auto_shorts.browser 에 chrome.exe 경로를 적어 주세요."
+        say(msg)
+        notify("쇼츠 자동 만들기 실패", msg, tags=["warning"], priority=4)
+        return 2
+
+    if session is None:
+        import requests
+        session = requests.Session()
+    srv = start_server(make_handler(flight_ui.Handler))
+    code = 0
+    try:
+        for d, row in jobs:
+            name = DIR_NAMES[d]
+            what = describe(row)
+            say(f"[{name}] 영상 만드는 중... ({Path(exe).name})")
+            res = render(srv, exe, row, cfg["voice"], cfg["privacy"])
+            if not res.get("ok"):
+                code = 1
+                say(f"[{name}] 영상 만들기 실패: {res.get('error')}")
+                notify(f"쇼츠 만들기 실패 · {name}", f"{what}\n{res.get('error')}", tags=["warning"], priority=4)
+                continue
+            ext = "mp4" if "mp4" in (res.get("type") or "") else "webm"
+            OUT_DIR.mkdir(parents=True, exist_ok=True)
+            out = OUT_DIR / f"{today:%Y%m%d}_{d}_{row['dep']}-{row['arr']}_{row['dep_date'].replace('-', '')}.{ext}"
+            out.write_bytes(res["video"])
+            say(f"[{name}] 영상 완성: {out.name} ({len(res['video']) / 1e6:.1f}MB) · {res.get('status', '')[:300]}")
+            if res.get("silent") or res.get("missing"):
+                code = 1
+                why = "목소리가 없는" if res.get("silent") else "목소리가 일부 빠진"
+                say(f"[{name}] {why} 영상이라 올리지 않았어요.")
+                notify(f"쇼츠 업로드 안 함 · {name}", f"{what}\n{why} 영상이라 올리지 않았어요. 영상은 PC의 data/auto_shorts/{out.name} 에 있어요.",
+                       tags=["warning"], priority=4)
+                continue
+            if not upload_on:
+                continue
+            meta = res.get("meta") or {}
+            meta.setdefault("status", {})["privacyStatus"] = cfg["privacy"]
+            meta["status"]["selfDeclaredMadeForKids"] = False
+            try:
+                at = access_token(session, tok)
+                say(f"[{name}] 유튜브에 올리는 중...")
+                v = upload(session, at, res["video"], res.get("type") or "video/webm", meta)
+                vid = v["id"]
+                state = mark_done(load_json(STATE_FILE, {}), today, d, {"id": vid, "what": what, "at": datetime.now().isoformat(timespec="seconds")})
+                save_json(STATE_FILE, state)
+                st = check_status(session, at, vid)
+                thumb = set_thumbnail(session, at, vid, res.get("cover"))
+                problem = problem_of(st, cfg["privacy"])
+                priv = {"public": "공개", "unlisted": "일부 공개", "private": "비공개"}.get(st.get("privacyStatus") or cfg["privacy"], "")
+                say(f"[{name}] 업로드 완료 ({priv}): {short_url(vid)}" + (f" · {thumb}" if thumb else "") + (f" · ⚠ {problem}" if problem else ""))
+                if problem:
+                    code = 1
+                    notify(f"쇼츠 올렸지만 확인 필요 · {name}", f"{what}\n{problem}\n{short_url(vid)}", click=short_url(vid),
+                           tags=["warning"], priority=4)
+                else:
+                    notify(f"쇼츠 올렸어요 · {name}", f"{what}\n{priv} · {short_url(vid)}", click=short_url(vid))
+            except Exception as e:
+                code = 1
+                say(f"[{name}] 업로드 실패: {e}")
+                notify(f"쇼츠 업로드 실패 · {name}", f"{what}\n{e}\n영상은 PC의 data/auto_shorts/{out.name} 에 있어요.",
+                       tags=["warning"], priority=4)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    return code
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description="오늘 최저가로 쇼츠를 만들어 유튜브에 올리고 알림")
+    p.add_argument("--setup", action="store_true", help="구글 로그인 한 번 (업로드 권한 저장)")
+    p.add_argument("--day", help="출발일 (YYYY-MM-DD). 기본은 자동 검색이 본 날짜(오늘 + horizon_days)")
+    p.add_argument("--dry-run", action="store_true", help="어떤 표로 만들지만 보여 주고 끝")
+    p.add_argument("--no-upload", action="store_true", help="영상만 만들어 data/auto_shorts/ 에 저장")
+    p.add_argument("--force", action="store_true", help="오늘 이미 올렸어도 다시")
+    p.add_argument("--if-enabled", action="store_true", help="settings.json 에서 auto_shorts.enabled 가 false 면 아무것도 안 함")
+    args = p.parse_args(argv)
+    if args.setup:
+        return setup()
+    if args.if_enabled and not flight_settings.load_settings()["auto_shorts"]["enabled"]:
+        say("settings.json 에서 쇼츠 자동 업로드가 꺼져 있어요 (auto_shorts.enabled).")
+        return 0
+    day = None
+    if args.day:
+        try:
+            day = date.fromisoformat(args.day)
+        except ValueError:
+            p.error("--day 는 2027-01-16 처럼 적어 주세요.")
+    try:
+        return run(day=day, force=args.force, dry_run=args.dry_run, upload_on=not args.no_upload)
+    except Exception as e:  # 창 없이 돌 때도 이유가 기록과 알림에 남게
+        say(f"쇼츠 자동 만들기 실패: {e!r}")
+        notify("쇼츠 자동 만들기 실패", f"{e}", tags=["warning"], priority=4)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

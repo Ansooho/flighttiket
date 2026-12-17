@@ -51,5 +51,11 @@
     "max_calls": 400,
     "directions": ["kr", "jp"]
   },
+  "auto_shorts": {
+    "enabled": true,
+    "privacy": "public",
+    "voice": "",
+    "browser": ""
+  },
   "db_upload_partial": false
 }

@@ -87,6 +87,14 @@ DEFAULTS = {
         # 둘 다 두면 하루 호출 수가 두 배가 되고, 호출 한도도 방향 수만큼 곱해서 씁니다.
         "directions": ["kr", "jp"],
     },
+    # 자동 검색이 끝나면 방향별 최저가로 쇼츠를 만들어 유튜브에 올리기(auto_shorts.py).
+    # 처음 한 번 youtube_setup.bat 으로 구글 로그인을 해야 올라가요.
+    "auto_shorts": {
+        "enabled": True,            # false 면 자동 검색 뒤에 쇼츠를 만들지 않아요
+        "privacy": "public",        # "public" 공개, "unlisted" 일부 공개, "private" 비공개
+        "voice": "",                # 나레이션 목소리 (영상 창의 목소리 값, 예 "edge:ko-KR-InJoonNeural"). 비우면 기본
+        "browser": "",              # 영상을 만들 크롬/엣지 실행 파일 경로. 비우면 알아서 찾아요
+    },
     # Supabase price_history 에 partial(boolean) 열을 직접 만들었을 때만 true 로 바꾸세요.
     # false 면 부분 결과 표시는 올리지 않습니다(열이 없는 테이블에 보내면 업로드가 실패하므로).
     "db_upload_partial": False,
@@ -157,7 +165,7 @@ def _check(key, value):
         return _check_int_list(value, 1, 7)
     if key == "db_upload_partial":
         return value if isinstance(value, bool) else None
-    if key in ("ui_defaults", "daily_search"):
+    if key in ("ui_defaults", "daily_search", "auto_shorts"):
         return value if isinstance(value, dict) else None
     if key in _MIN:
         if not _is_number(value) or value < _MIN[key]:
@@ -227,6 +235,31 @@ def _check_daily_search(raw, base):
     return out
 
 
+_VOICE_RE = re.compile(r"(edge:[a-z]{2,3}-[A-Z]{2}-[A-Za-z]+Neural|xi:[A-Za-z0-9]{10,40})?")
+
+
+def _check_auto_shorts(raw, base):
+    out = copy.deepcopy(base)
+    checks = {
+        "enabled": lambda v: v if isinstance(v, bool) else None,
+        "privacy": lambda v: v if v in ("public", "unlisted", "private") else None,
+        "voice": lambda v: v.strip() if isinstance(v, str) and _VOICE_RE.fullmatch(v.strip()) else None,
+        "browser": lambda v: v.strip() if isinstance(v, str) else None,
+    }
+    for k, v in raw.items():
+        if k.startswith("_"):
+            continue
+        if k not in checks:
+            log.warning(f"settings.json: auto_shorts 안의 '{k}' 는 모르는 항목이라 무시합니다.")
+            continue
+        ok = checks[k](v)
+        if ok is None:
+            log.warning(f"settings.json: auto_shorts.{k} 값({v!r})이 올바르지 않아 기본값을 씁니다.")
+        else:
+            out[k] = ok
+    return out
+
+
 def load_settings(path=None) -> dict:
     """기본값에 settings.json 의 값을 덮어쓴 설정을 돌려준다. 파일이 없거나 깨졌으면 기본값."""
     path = Path(path) if path else SETTINGS_FILE
@@ -253,6 +286,9 @@ def load_settings(path=None) -> dict:
             continue
         if key == "daily_search" and isinstance(value, dict):
             settings[key] = _check_daily_search(value, DEFAULTS["daily_search"])
+            continue
+        if key == "auto_shorts" and isinstance(value, dict):
+            settings[key] = _check_auto_shorts(value, DEFAULTS["auto_shorts"])
             continue
         ok = _check(key, value)
         if ok is None:
