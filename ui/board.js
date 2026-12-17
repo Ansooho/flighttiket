@@ -31,6 +31,22 @@
   const DIRS = { kr: "한국 출발 → 일본", jp: "일본 출발 → 한국" };
   function dirOf(r, japan) { return r.dir || ((japan || []).includes(r.dep) ? "jp" : "kr"); }
 
+  // 사람이 열어 볼 주소 (naver_flights_japan.py 의 build_referer / build_skyscanner_link 와 같은 모양).
+  // 가격은 두 방향 모두 네이버에서 찾고, 일본 출발 결과만 스카이스캐너 일본판으로 연다. 날짜는 YYYY-MM-DD.
+  function naverLink(dep, arr, out, back) {
+    const a = out.replaceAll("-", ""), b = back.replaceAll("-", "");
+    return `https://flight.naver.com/flights/international/${dep}:airport-${arr}:airport-${a}/${arr}:airport-${dep}:airport-${b}?adult=1&isDirect=true&fareType=Y`;
+  }
+  function skyscannerLink(dep, arr, out, back) {
+    const yymmdd = (s) => s.replaceAll("-", "").slice(2);
+    return `https://www.skyscanner.jp/transport/flights/${dep.toLowerCase()}/${arr.toLowerCase()}/${yymmdd(out)}/${yymmdd(back)}/?adultsv2=1&cabinclass=economy&rtn=1&preferdirects=true`;
+  }
+  // r: {dep, arr, dep_date, ret_date 또는 ret}
+  function linkOf(r, japan) {
+    const back = r.ret_date || r.ret;
+    return dirOf(r, japan) === "jp" ? skyscannerLink(r.dep, r.arr, r.dep_date, back) : naverLink(r.dep, r.arr, r.dep_date, back);
+  }
+
   // o: { dir, japan(일본 공항 코드), hideDep, hideArr, nights, weekendMax, weekdayMax, today, onlyPeriod, daysAhead, days, onlyToday, bestPerDay }
   // 돌려줌: { all(조건에 맞는 표, r._ok = 금액 기준 이하), total(날짜별 최저가로 줄이기 전 수), hidden, range }
   function filter(rows, o) {
@@ -77,5 +93,5 @@
       : (range ? `${scope}기간에 검색된 가격이 없어요.` : "아직 검색된 가격이 없어요.");
   }
 
-  window.BOARD = { NIGHTS, DIRS, dirOf, manwon, md, addDays, periodRange, isWeekend, filter, shown, summary };
+  window.BOARD = { NIGHTS, DIRS, dirOf, naverLink, skyscannerLink, linkOf, manwon, md, addDays, periodRange, isWeekend, filter, shown, summary };
 })();

@@ -35,6 +35,7 @@ dialog#vd::backdrop { background: #0008; }
 #vc, #vv { display: block; width: 270px; max-width: 100%; margin: 8px auto; border-radius: 8px; background: #000; }
 #vs { min-height: 2.8em; font-size: 13px; }
 .err { color: #e5533d; min-height: 1.3em; }
+a.sky { display: block; font-size: 12px; margin-top: 2px; }
 /* 맨 위 한국/일본 탭 */
 .tabs { display: flex; gap: 8px; margin: 0 0 14px; }
 .tabs button { flex: 1; display: grid; gap: 1px; text-align: left; font-size: 17px; font-weight: 800; padding: 8px 12px; border-radius: 12px; }
@@ -153,8 +154,7 @@ function enrich(r) {
   e.setDate(e.getDate() + r.nights);
   r.ret = ymd(e); r.dwd = d.getDay(); r.rwd = e.getDay();
   r.weekend = [5, 6, 0].includes(r.dwd) || [5, 6, 0].includes(r.rwd);
-  const a = r.dep_date.replaceAll("-", ""), b = r.ret.replaceAll("-", "");
-  r.link = `https://flight.naver.com/flights/international/${r.dep}:airport-${r.arr}:airport-${a}/${r.arr}:airport-${r.dep}:airport-${b}?adult=1&isDirect=true&fareType=Y`;
+  r.link = BOARD.linkOf(r, Object.keys(JAPAN)); // 일본 출발은 스카이스캐너 일본판
   return r;
 }
 
@@ -239,6 +239,11 @@ function render() {
     const sm = document.createElement("small");
     sm.textContent = ` ${r.out_flight || "-"} / ${r.in_flight || "-"}`;
     c2.append(sm);
+    if (dir === "jp") { // 일본 탭: 네이버에서 찾은 가격을 스카이스캐너 일본판에서 열어 봄
+      const lk = document.createElement("a"); lk.href = r.link; lk.target = "_blank"; lk.rel = "noopener";
+      lk.className = "sky"; lk.textContent = "스카이스캐너에서 보기 ↗";
+      c2.append(lk);
+    }
     tr.insertCell().textContent = `${r.nights}박${r.nights + 1}일 · ${r.ret.slice(5).replace("-", "/")}(${WD[r.rwd]}) 귀국`;
     const p = tr.insertCell(); p.className = "p"; p.textContent = r.price.toLocaleString("ko-KR") + "원";
     const b = document.createElement("button"); b.type = "button"; b.className = "mk"; b.textContent = "🎬 동영상 만들기";

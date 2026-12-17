@@ -133,6 +133,11 @@
       const fl = document.createElement("small"); fl.className = "f-flights";
       fl.textContent = (r.out_flight || r.in_flight) ? `가는 편 ${r.out_flight || "-"} · 오는 편 ${r.in_flight || "-"}` : "편명 없음 (다시 검색하면 채워져요)";
       rt.appendChild(fl);
+      if (dir === "jp" && r.link) { // 일본 탭: 네이버에서 찾은 가격을 스카이스캐너 일본판에서 열어 봄
+        const lk = document.createElement("a"); lk.className = "f-sky"; lk.href = r.link;
+        lk.target = "_blank"; lk.rel = "noopener"; lk.textContent = "스카이스캐너에서 보기 ↗";
+        rt.appendChild(lk);
+      }
       if (r.partial) {
         // 연결이 끊겨 중간까지만 받은 가격: 늦게 오는 더 싼 요금이 빠졌을 수 있어 다음 검색 때 다시 확인한다
         const pt = document.createElement("small"); pt.className = "f-partial";
@@ -170,7 +175,7 @@
   function downloadCsv() {
     const { all } = visibleRows();
     const list = ($("only-ok").checked ? all.filter((r) => r._ok) : all).sort((a, b) => a.price - b.price);
-    const head = ["출발공항","도착공항","숙박","출발일","귀국일","가는 편명","오는 편명","주말/평일","가격(성인1인)","가격 찾은 날","부분 결과","네이버항공권 링크"];
+    const head = ["출발공항","도착공항","숙박","출발일","귀국일","가는 편명","오는 편명","주말/평일","가격(성인1인)","가격 찾은 날","부분 결과", dir === "jp" ? "스카이스캐너 링크" : "네이버항공권 링크"];
     const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
     const lines = [head.map(q).join(",")].concat(list.map((r) => [
       r.dep_label, r.arr_label, `${r.nights}박${r.nights + 1}일`,

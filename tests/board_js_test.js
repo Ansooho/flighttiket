@@ -45,6 +45,11 @@ assert.deepStrictEqual(res.all.map((x) => x.price).sort(), [120000, 95000]);
 assert.strictEqual(B.shown(res.all, true, "price")[0].dep, "FUK"); // 1/4(월) 2박 평일 95,000원 <= 15만
 assert.strictEqual(B.filter(both, { ...base, dir: "jp", japan: JP, hideDep: ["FUK"] }).all.length, 1);
 assert.strictEqual(B.filter(both, base).all.length, 5);
+// 링크: 일본 출발은 스카이스캐너 일본판 (공항 코드 소문자, 날짜 YYMMDD), 한국 출발은 네이버 그대로
+assert.strictEqual(B.linkOf({ dep: "FUK", arr: "ICN", dep_date: "2027-01-17", ret_date: "2027-01-19" }, JP),
+  "https://www.skyscanner.jp/transport/flights/fuk/icn/270117/270119/?adultsv2=1&cabinclass=economy&rtn=1&preferdirects=true");
+assert.strictEqual(B.linkOf({ dep: "ICN", arr: "FUK", dep_date: "2027-01-17", ret: "2027-01-19" }, JP),
+  "https://flight.naver.com/flights/international/ICN:airport-FUK:airport-20270117/FUK:airport-ICN:airport-20270119?adult=1&isDirect=true&fareType=Y");
 assert.strictEqual(B.manwon(150000), "15만원");
 assert.strictEqual(B.manwon(155000), "15만 5,000원");
 console.log("ALL OK");

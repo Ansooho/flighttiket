@@ -240,7 +240,7 @@ def read_results() -> dict:
             "weekend": weekend, "price": price,
             "scanned_at": entry.get("scanned_at"),
             "partial": bool(entry.get("partial")),  # 여행사 응답을 다 받기 전 값(빠른 확인 또는 연결 끊김)
-            "link": search.build_referer(dep, arr, dep_date, ret_date),
+            "link": search.build_link(dep, arr, dep_date, ret_date),  # 일본 출발은 스카이스캐너 일본판
         })
     return {"rows": rows}
 
