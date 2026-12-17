@@ -257,18 +257,10 @@ window.SHORTS = (() => {
   // 각 장면: (c, row, I, A, s, dur)  A(d) = d초부터 아래에서 떠오르는 {a, dy}
   // 어떤 장면을 쓸지는 info() 의 I.scenes 가 정해요 (가격 비교·볼거리는 자료가 있을 때만).
   const SCENES = {
-    hook: (c, r, I, A, s) => { // 훅: 도시 이름 도장 + 가격이 떨어지는 카운트다운 + 스티커
-      T(c, I.ja ? `${I.dn}発 ✈` : `${r.dn} 출발 ✈`, W / 2, 400, 52, "#ffffffdd", { ...A(0), w: 700, sh: "#000" });
-      const k = back(s / 0.5), a = clamp(s / 0.15);
-      c.save(); c.globalAlpha *= a; c.translate(W / 2, 560); c.scale(1.7 - 0.7 * k, 1.7 - 0.7 * k);
-      T(c, I.an, 0, 0, I.an.length > 4 ? 150 : 190, "#fff", { w: 900, sh: "#000c", blur: 40 }); c.restore();
-      const pa = A(0.45); glass(c, 120, 720, 840, 330, pa.a);
-      T(c, I.ja ? "往復総額" : "왕복 총액", W / 2, 790, 48, G1, { ...A(0.45), w: 700 });
-      const q = ease((s - 0.55) / 1.0), shown = Math.round((r.price * (1 + 0.35 * (1 - q))) / 100) * 100;
-      const bump = 1 + 0.09 * Math.max(0, 1 - Math.abs((s - 1.6) / 0.16));
-      priceLine(c, I.num(shown), 930, 190 * bump, pa, I.unit);
-      if (I.tag) sticker(c, I.tag.text, 760, 1100, -0.09, I.tag.bg, I.tag.fg, (s - 1.7) / 0.35);
-      notePill(c, I.ja ? "直行便・大人1名 エコノミー・往復総額" : "직항 · 성인 1명 일반석 · 왕복 총액", 1230, A(1.1).a);
+    hook: (c, r, I, A, s) => { // 훅: 표지와 같은 자리에 노선·가격·날짜가 처음부터 그대로 (첫 1초에 가격이 사라지지 않게)
+      // 나레이션이 가격을 말할 때 가격이 한 번 툭, 스티커가 뜨는 소리(딩)에 맞춰 스티커가 한 번 툭
+      hero(c, r, I, 1 + 0.08 * Math.max(0, 1 - Math.abs((s - 1.6) / 0.18)), 1 + 0.18 * Math.max(0, 1 - Math.abs((s - 1.7) / 0.18)));
+      notePill(c, I.ja ? "直行便・大人1名 エコノミー・往復総額" : "직항 · 성인 1명 일반석 · 왕복 총액", 1180, A(1.1).a);
     },
     compare: (c, r, I, A, s) => { // 가격 비교: 같은 노선 다른 날짜 평균 vs 이번 특가 막대
       const v = I.vs;
@@ -328,23 +320,34 @@ window.SHORTS = (() => {
   // 처음부터 모든 글자가 다 보이는 한 장. 첫 장면처럼 글자가 떠오르기 전의 빈 화면이 대표 사진이 되지 않게 해요.
   const COVER = 0.7; // 영상 맨 앞 표지 길이(초)
   function topBar(c, r, I) { rr(c, 340, 118, 400, 76, 38, "#0a0e2acc", "#f8e3a3aa"); T(c, I && I.ja ? "✈ 韓国行き 格安航空券" : `✈ ${dealWord(r)} 항공권 특가`, W / 2, 156, 36, G1, { w: 700 }); }
+  // 첫 화면의 주인공: 가격. 노선은 한 줄로, 가격은 화면 폭을 거의 다 쓰는 가장 큰 글씨로, 그 아래 날짜.
+  // 표지(0~0.7초)와 훅 장면이 같은 자리에 똑같이 그려서, 영상 첫 1초 내내 가격이 한 번도 사라지지 않아요.
+  // pop: 가격 크기 배율(훅에서 살짝 튀게), stk: 스티커 크기 배율
+  const HERO = { route: 300, box: [40, 380, 1000, 430], label: 445, price: 615, fx: 755, sticker: [770, 835], dates: 960, vs: 1085 };
+  function priceFit(c, str, unit, max, maxW) { // 가격+단위가 maxW 안에 들어가는 가장 큰 글자 크기 (max 이하)
+    c.save(); c.font = `900 100px ${FONT}`; const w1 = c.measureText(str).width; c.font = `900 48px ${FONT}`; const w2 = c.measureText(unit).width; c.restore();
+    return Math.min(max, ((maxW - 10) * 100) / Math.max(1, w1 + w2));
+  }
+  function hero(c, r, I, pop = 1, stk = 1) {
+    c.save(); c.font = `900 84px ${FONT}`; const rt = I.ja ? `${I.dn} → ${I.an} 往復 ✈` : `${r.dn} → ${r.an} 왕복 ✈`, kr = Math.min(1, 940 / c.measureText(rt).width); c.restore();
+    T(c, rt, W / 2, HERO.route, 84 * kr, "#fff", { w: 900, sh: "#000c", blur: 30 });
+    const [bx, by, bw, bh] = HERO.box; glass(c, bx, by, bw, bh);
+    T(c, I.ja ? "往復総額" : "왕복 총액", W / 2, HERO.label, 46, G1, { w: 700 });
+    priceLine(c, I.price, HERO.price, priceFit(c, I.price, I.unit, 300, 940) * pop, { a: 1, dy: 0 }, I.unit);
+    if (I.fx) T(c, I.fx, W / 2, HERO.fx, 28, "#e6d6ad", { w: 600 });
+    if (I.tag) { c.save(); c.translate(HERO.sticker[0], HERO.sticker[1]); c.scale(stk, stk); sticker(c, I.tag.text, 0, 0, -0.09, I.tag.bg, I.tag.fg, 1); c.restore(); }
+    c.save(); c.font = `900 60px ${FONT}`; const txt = `${I.od} ~ ${I.rd} · ${I.stay1}`;
+    const raw = c.measureText(txt).width, k = Math.min(1, 860 / raw), w = raw * k + 90; c.restore(); // 길면 글자를 줄여요
+    rr(c, W / 2 - w / 2, HERO.dates - 60, w, 120, 60, gold(c, HERO.dates, 120), null, true);
+    T(c, txt, W / 2, HERO.dates + 2, 60 * k, NAVY, { w: 900 });
+    if (I.vs) T(c, I.ja ? `他の日の平均より ${I.m(I.vs.save)} お得` : `다른 날짜 평균보다 ${won(I.vs.save)}원 싸요`, W / 2, HERO.vs, 52, "#fff", { w: 900, sh: "#000", blur: 20 });
+  }
   function cover(c, r, I, media) {
     const ph = media && media.photos && media.photos[0];
     FONT = I.ja ? FONT_JA : FONT_KO;
     if (ph) photoBg(c, ph.img, 0, 0, 0); else drawnBg(c, r, 0);
     topBar(c, r, I);
-    T(c, I.ja ? `${I.dn}発 往復 ✈` : `${r.dn} 출발 왕복 ✈`, W / 2, 380, 56, "#fff", { w: 800, sh: "#000", blur: 24 });
-    T(c, I.an, W / 2, 560, I.an.length > 4 ? 170 : 220, "#fff", { w: 900, sh: "#000c", blur: 40 });
-    glass(c, 110, 720, 860, 340);
-    T(c, I.ja ? "往復総額" : "왕복 총액", W / 2, 790, 48, G1, { w: 700 });
-    priceLine(c, I.price, 935, 200, { a: 1, dy: 0 }, I.unit);
-    if (I.fx) T(c, I.fx, W / 2, 1025, 28, "#e6d6ad", { w: 600 });
-    if (I.tag) sticker(c, I.tag.text, 760, 1110, -0.09, I.tag.bg, I.tag.fg, 1);
-    c.save(); c.font = `900 60px ${FONT}`; const txt = `${I.od} ~ ${I.rd} · ${I.stay1}`;
-    const raw = c.measureText(txt).width, k = Math.min(1, 860 / raw), w = raw * k + 90; c.restore(); // 길면 글자를 줄여요
-    rr(c, W / 2 - w / 2, 1210, w, 120, 60, gold(c, 1270, 120), null, true);
-    T(c, txt, W / 2, 1272, 60 * k, NAVY, { w: 900 });
-    if (I.vs) T(c, I.ja ? `他の日の平均より ${I.m(I.vs.save)} お得` : `다른 날짜 평균보다 ${won(I.vs.save)}원 싸요`, W / 2, 1410, 52, "#fff", { w: 900, sh: "#000", blur: 20 });
+    hero(c, r, I);
     if (media && media.credit) T(c, media.credit, W / 2, 1880, 24, "#ffffff88", { w: 500 });
   }
 
@@ -382,8 +385,8 @@ window.SHORTS = (() => {
     // 자막
     if (midScenes(durs, I).includes(i)) dealBand(c, r, I); // 장면이 흐려지는 동안에도 띠는 그대로
     const cap = media && media.caps && media.caps[i]; if (cap) caption(c, cap, s - LEAD, I.ja);
-    // 장면 바뀔 때 번쩍 (표지 → 첫 장면 포함)
-    if (s < 0.22) { c.fillStyle = `rgba(255,255,255,${0.45 * (1 - s / 0.22)})`; c.fillRect(0, 0, W, H); }
+    // 장면 바뀔 때 번쩍 (표지 → 훅은 같은 화면이 이어지니까 번쩍이지 않아요: 첫 1초에 가격이 하얗게 가려지지 않게)
+    if (i > 0 && s < 0.22) { c.fillStyle = `rgba(255,255,255,${0.45 * (1 - s / 0.22)})`; c.fillRect(0, 0, W, H); }
     if (media && media.credit) T(c, media.credit, W / 2, 1880, 24, "#ffffff88", { w: 500 });
   }
   // 표지를 JPEG 로 (유튜브 썸네일 올리기·내려받기용). 실패하면 null
