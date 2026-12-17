@@ -57,6 +57,22 @@ calls.length = 0;
 for (let t = 0; t < S.COVER + 19; t += 0.25) S._draw(ctx, row, I, t, durs, { photos: [{ img }, { img }], caps: [], credit: "Photos · x" });
 for (const want of ["이번 특가", "▼ 62,000원 (24%) 싸요", "제주항공 7C1302", "유니버설 스튜디오 재팬", "구독하고 매일 일본 특가 받기"]) assert(calls.includes(want), "장면에 없음: " + want);
 
+// 1-1) 가운데 장면(유튜브가 썸네일로 고르는 곳)에는 도시·가격·날짜 띠가 처음부터 다 보여요
+assert.deepStrictEqual(I.scenes, ["hook", "compare", "dates", "spots", "end"]);
+assert.deepStrictEqual(S._midScenes(durs, I), [1, 2, 3]); // 비교·일정·볼거리
+const band = ["오사카 왕복 198,000원", "01.15(금) ~ 01.18(월) · 3박4일"];
+const mid = S.COVER + durs.reduce((a, b) => a + b, 0) / 2;
+for (const t of [mid, S.COVER + 3.8 + 0.3, S.COVER + 3.8 * 4 - 0.05]) { // 장면 시작 직후·끝 직전에도
+  calls.length = 0; S._draw(ctx, row, I, t, durs, { photos: [{ img }], caps: [] });
+  for (const want of band) assert(calls.includes(want), `${t}초에 띠 없음: ` + want);
+}
+for (const t of [S.COVER + 1, S.COVER + 3.8 * 4 + 1]) { // 훅·마무리에는 없어요
+  calls.length = 0; S._draw(ctx, row, I, t, durs, { photos: [{ img }], caps: [] });
+  assert(!calls.includes(band[0]), `${t}초(훅·마무리)에 띠가 있음`);
+}
+// 짧은 영상(훅·일정·마무리)도 가운데 일정 장면에 띠가 있어요
+assert.deepStrictEqual(S._midScenes([3.4, 3.6, 3.8], { scenes: ["hook", "dates", "end"] }), [1]);
+
 // 2) 위키미디어 응답에서 자유 라이선스·큰 JPEG·2005년 이후 사진만 골라요
 const ii = (o) => ({ imageinfo: [{ mime: "image/jpeg", width: 3000, height: 4000, ...o }] });
 const md = (lic, extra = {}) => ({ LicenseShortName: { value: lic }, ...extra });
