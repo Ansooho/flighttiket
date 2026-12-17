@@ -770,8 +770,48 @@ def auto_db_sync():
         return None
 
 
-def auto_notify():
+NOTIFY_TITLE = "항공권 데이터 조회 완료"
+NOTIFY_FALLBACK_MESSAGE = "데이터 조회가 끝났습니다."
+
+
+def build_notify_message(progress: dict, tasks, weekend_max: int, weekday_max: int,
+                         top_n: int = 3, today: date = None):
+    """검색 완료 알림의 (제목, 본문). 이번 실행에서 다룬 tasks 중 가격을 찾은 건수와 가장 싼 top_n 건.
+
+    본문 예:
+        가격 찾은 조합 42건 (기준 이하 3건)
+        1. 128,000원 인천→후쿠오카 1/16(금) 2박
+        2. 135,500원 김포→오사카 1/16(금) 3박
+        3. 141,000원 부산→후쿠오카 1/17(토) 2박
+    """
+    today = today or date.today()
+    rows = []
+    for t in dict.fromkeys(tasks):  # 중복 제거 (같은 건을 1·2단계에서 두 번 다룰 수 있음)
+        dep, arr, nights, d = t[:4]
+        if d < today:
+            continue
+        entry = progress.get(task_key(dep, arr, nights, d)) or {}
+        price = entry.get("price")
+        if price is None:
+            continue
+        rows.append((price, dep, arr, nights, d))
+    if not rows:
+        return NOTIFY_TITLE, "데이터 조회가 끝났습니다. 이번에는 가격을 찾은 항공권이 없습니다."
+    rows.sort()
+    under = sum(1 for price, _, _, nights, d in rows
+                if price <= price_limit_for(d, nights, weekend_max, weekday_max))
+    lines = [f"가격 찾은 조합 {len(rows)}건 (기준 이하 {under}건)"]
+    for i, (price, dep, arr, nights, d) in enumerate(rows[:top_n], 1):
+        dep_name = airport_label(dep, DOMESTIC_AIRPORTS).split("(")[0]
+        arr_name = airport_label(arr, JAPAN_AIRPORTS).split("(")[0]
+        lines.append(f"{i}. {price:,}원 {dep_name}→{arr_name} "
+                     f"{d.month}/{d.day}({WEEKDAY_KR[d.weekday()]}) {nights}박")
+    return f"{NOTIFY_TITLE} · 최저 {rows[0][0]:,}원", "\n".join(lines)
+
+
+def auto_notify(progress: dict = None, tasks=None, weekend_max: int = None, weekday_max: int = None):
     """검색이 끝까지 다 끝났을 때만 휴대폰으로 '데이터 조회 완료' 알림(ntfy).
+    이번 실행에서 가격을 찾은 건수와 최저가 3건을 함께 보낸다. 요약을 못 만들면 예전처럼 완료 한 줄만 보낸다.
     중간에 멈춘 검색은 알리지 않는다. 설정이 없거나 실패해도 검색에는 영향 없음."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("ntfy_notify", Path(__file__).resolve().parent / "ntfy_notify.py")
@@ -779,9 +819,20 @@ def auto_notify():
     spec.loader.exec_module(ntfy)
     if not ntfy.is_configured():
         return
+    title, message = NOTIFY_TITLE, NOTIFY_FALLBACK_MESSAGE
+    if progress is not None and tasks is not None:
+        try:
+            title, message = build_notify_message(
+                progress, tasks,
+                WEEKEND_MAX_PRICE if weekend_max is None else weekend_max,
+                WEEKDAY_MAX_PRICE if weekday_max is None else weekday_max,
+            )
+        except Exception as e:  # 요약이 깨져도 완료 알림은 간다
+            log.error(f"[알림] 최저가 요약 실패, 완료 알림만 보냅니다: {e}")
+            title, message = NOTIFY_TITLE, NOTIFY_FALLBACK_MESSAGE
     try:
-        ntfy.send("항공권 데이터 조회 완료", "데이터 조회가 끝났습니다.", tags=["airplane"])
-        log.info("[알림] 휴대폰으로 데이터 조회 완료 알림을 보냈습니다.")
+        ntfy.send(title, message, tags=["airplane"])
+        log.info(f"[알림] 휴대폰으로 데이터 조회 완료 알림을 보냈습니다: {title}")
     except Exception as e:
         log.error(f"[알림] 휴대폰 알림 전송 실패: {e}")
 
@@ -1020,7 +1071,7 @@ def main():
         auto_db_sync()
 
     if not args.no_notify and not stop_flag.is_set() and not interrupted:
-        auto_notify()
+        auto_notify(progress, scanned, args.weekend_max, args.weekday_max)
 
 
 if __name__ == "__main__":

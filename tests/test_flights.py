@@ -454,5 +454,98 @@ class SettingsTests(unittest.TestCase):
         return Path(tmp.name)
 
 
+class NotifyMessageTests(unittest.TestCase):
+    """검색 완료 알림(ntfy)에 넣는 건수·최저가 요약."""
+
+    TODAY = date(2027, 1, 10)
+
+    def setUp(self):
+        self.d1 = date(2027, 1, 15)  # 금
+        self.d2 = date(2027, 1, 19)  # 화
+        self.progress = {
+            nf.task_key("ICN", "FUK", 2, self.d1): {"price": 180000},
+            nf.task_key("GMP", "KIX", 3, self.d1): {"price": 128000},
+            nf.task_key("PUS", "FUK", 2, self.d2): {"price": 141000},
+            nf.task_key("ICN", "NRT", 2, self.d2): {"price": 250000},
+            nf.task_key("ICN", "OKA", 2, self.d2): {"price": None},  # 직항 없음
+            nf.task_key("TAE", "FUK", 2, self.d2): {"price": 90000},  # 이번 실행에서 안 다룬 건
+        }
+        self.tasks = [
+            ("ICN", "FUK", 2, self.d1), ("GMP", "KIX", 3, self.d1), ("PUS", "FUK", 2, self.d2),
+            ("ICN", "NRT", 2, self.d2), ("ICN", "OKA", 2, self.d2),
+            ("GMP", "KIX", 3, self.d1),  # 2단계에서 한 번 더 다룬 건 (중복)
+        ]
+
+    def test_count_and_top3(self):
+        title, msg = nf.build_notify_message(self.progress, self.tasks, 200000, 150000, today=self.TODAY)
+        self.assertEqual(title, "항공권 데이터 조회 완료 · 최저 128,000원")
+        lines = msg.split("\n")
+        # 가격 있는 건 4건 (중복·가격 없음·이번에 안 다룬 건 제외), 기준 이하: 128,000(주말) 141,000(평일) 180,000(주말)
+        self.assertEqual(lines[0], "가격 찾은 조합 4건 (기준 이하 3건)")
+        self.assertEqual(lines[1], "1. 128,000원 김포→오사카 1/15(금) 3박")
+        self.assertEqual(lines[2], "2. 141,000원 부산→후쿠오카 1/19(화) 2박")
+        self.assertEqual(lines[3], "3. 180,000원 인천→후쿠오카 1/15(금) 2박")
+        self.assertEqual(len(lines), 4)
+        self.assertLess(len(msg), 200)  # 폰 알림에서 한눈에 보이는 길이
+
+    def test_nothing_priced(self):
+        title, msg = nf.build_notify_message({}, self.tasks, 200000, 150000, today=self.TODAY)
+        self.assertEqual(title, "항공권 데이터 조회 완료")
+        self.assertIn("가격을 찾은 항공권이 없습니다", msg)
+
+    def test_past_departures_skipped(self):
+        title, msg = nf.build_notify_message(self.progress, self.tasks, 200000, 150000, today=date(2027, 1, 16))
+        self.assertTrue(msg.startswith("가격 찾은 조합 2건"))
+        self.assertIn("최저 141,000원", title)
+
+    def test_exact_task_tuples_accepted(self):
+        tasks = [t + ("exact",) for t in self.tasks]
+        _, msg = nf.build_notify_message(self.progress, tasks, 200000, 150000, today=self.TODAY)
+        self.assertTrue(msg.startswith("가격 찾은 조합 4건"))
+
+    def _run_auto_notify(self, *args):
+        sent = []
+
+        class FakeNtfy:
+            @staticmethod
+            def is_configured():
+                return True
+
+            @staticmethod
+            def send(title, message, **kw):
+                sent.append((title, message))
+
+        class FakeLoader:
+            def create_module(self, spec):
+                return None
+
+            def exec_module(self, module):
+                module.is_configured = FakeNtfy.is_configured
+                module.send = FakeNtfy.send
+
+        import importlib.util
+        from unittest import mock
+        spec = importlib.util.spec_from_loader("ntfy_notify", FakeLoader())
+        with mock.patch("importlib.util.spec_from_file_location", return_value=spec):
+            nf.auto_notify(*args)
+        return sent
+
+    def test_auto_notify_sends_summary(self):
+        future = date.today() + timedelta(days=5)
+        progress = {nf.task_key("ICN", "FUK", 2, future): {"price": 99000}}
+        sent = self._run_auto_notify(progress, [("ICN", "FUK", 2, future)], 200000, 150000)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("최저 99,000원", sent[0][0])
+        self.assertIn("1. 99,000원 인천→후쿠오카", sent[0][1])
+
+    def test_auto_notify_still_sends_when_summary_fails(self):
+        broken = {nf.task_key("ICN", "FUK", 2, date.today() + timedelta(days=5)): {"price": "알수없음"}}
+        sent = self._run_auto_notify(broken, [("ICN", "FUK", 2, date.today() + timedelta(days=5))])
+        self.assertEqual(sent, [(nf.NOTIFY_TITLE, nf.NOTIFY_FALLBACK_MESSAGE)])
+
+    def test_auto_notify_without_data_sends_plain_alert(self):
+        self.assertEqual(self._run_auto_notify(), [(nf.NOTIFY_TITLE, nf.NOTIFY_FALLBACK_MESSAGE)])
+
+
 if __name__ == "__main__":
     unittest.main()
