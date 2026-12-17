@@ -50,8 +50,20 @@ const durs = I.scenes.map(() => 3.8);
 
 // 1) 첫 화면(표지)에는 도시·가격·날짜가 처음부터 다 그려져요
 calls.length = 0; S._draw(ctx, row, I, 0, durs, { photos: [{ img }], caps: [] });
-for (const want of ["오사카", "198,000", "왕복 총액", "01.15(금) ~ 01.18(월) · 3박4일", "▼ 12,000원 내림", "다른 날짜 평균보다 62,000원 싸요"]) assert(calls.includes(want), "표지에 없음: " + want);
-// 사진이 없어도 표지는 그려져요, 모든 시각에서 오류 없이 그려져요
+for (const want of ["인천 → 오사카 왕복 ✈", "198,000", "왕복 총액", "01.15(금) ~ 01.18(월) · 3박4일", "▼ 12,000원 내림", "다른 날짜 평균보다 62,000원 싸요"]) assert(calls.includes(want), "표지에 없음: " + want);
+// 1-0) 첫 1초(표지 → 훅): 노선과 진짜 가격이 매 순간 크게 보이고, 부풀린 가격이나 하얀 번쩍임으로 가려지지 않아요
+let flashes = 0;
+ctx.fillRect = () => { if (String(ctx.fillStyle).startsWith("rgba(255,255,255")) flashes++; };
+for (let t = 0; t <= S.COVER + 1.6; t += 0.05) {
+  calls.length = 0; S._draw(ctx, row, I, t, durs, { photos: [{ img }], caps: [] });
+  for (const want of ["인천 → 오사카 왕복 ✈", "198,000", "01.15(금) ~ 01.18(월) · 3박4일"]) assert(calls.includes(want), `${t.toFixed(2)}초에 없음: ` + want);
+  const prices = calls.filter((x) => /^\d{1,3}(,\d{3})+$/.test(x));
+  assert.deepStrictEqual([...new Set(prices)], ["198,000"], `${t.toFixed(2)}초에 다른 가격이 보임: ` + prices);
+}
+assert.strictEqual(flashes, 0, "표지 → 훅 사이에 하얗게 번쩍여요");
+calls.length = 0; S._draw(ctx, row, I, S.COVER + durs[0] + 0.05, durs, { photos: [{ img }], caps: [] }); // 다음 장면부터는 그대로 번쩍
+assert(flashes > 0, "장면 전환 번쩍임이 사라졌어요");
+delete ctx.fillRect;
 S._draw(ctx, row, I, 0, durs, { photos: [] });
 calls.length = 0;
 for (let t = 0; t < S.COVER + 19; t += 0.25) S._draw(ctx, row, I, t, durs, { photos: [{ img }, { img }], caps: [], credit: "Photos · x" });
@@ -105,12 +117,12 @@ assert(jt.every((t) => !/[가-힣]/.test(t)), "일본어 나레이션에 한글�
 assert(S._desc(jrow, J).some((l) => l.includes("お得") && l.includes("円")), S._desc(jrow, J));
 calls.length = 0;
 for (let t = 0; t < S.COVER + 19; t += 0.25) S._draw(ctx, jrow, J, t, J.scenes.map(() => 3.8), { photos: [{ img }], caps: [] });
-for (const want of ["ソウル", "福岡発 ✈", "往復総額", "10,360", "円", "この価格、安いの？", "今回の特価", "行き", "帰り", "2泊3日",
+for (const want of ["福岡 → ソウル 往復 ✈", "往復総額", "10,360", "円", "この価格、安いの？", "今回の特価", "行き", "帰り", "2泊3日",
   "スカイスキャナーで チェック ›", "チャンネル登録で 毎日 韓国行きセール", "✈ 韓国行き 格安航空券", "ソウル 往復 10,360円"]) assert(calls.includes(want), "일본어 장면에 없음: " + want);
 const jdrawn = calls.filter((x) => /[가-힣]/.test(x) && !x.startsWith("Photos"));
 assert.deepStrictEqual(jdrawn, [], "일본어 영상 화면에 한글이 있음");
 calls.length = 0; S._draw(ctx, jrow, J, 0, J.scenes.map(() => 3.8), { photos: [{ img }], caps: [] });
-for (const want of ["福岡発 往復 ✈", "ソウル", "10,360", "01.16(土) ~ 01.18(月) · 2泊3日"]) assert(calls.includes(want), "일본어 표지에 없음: " + want);
+for (const want of ["福岡 → ソウル 往復 ✈", "10,360", "01.16(土) ~ 01.18(月) · 2泊3日"]) assert(calls.includes(want), "일본어 표지에 없음: " + want);
 // 자막: 일본어 문장 부호로 문장을 나눠요
 const jc = S._caps("ソウル往復が、 約10,360円？ 今 この価格です！ 直行便で、 出発。", null, 6);
 assert.deepStrictEqual(jc.map((k) => k.ws.map((w) => w.w).join("")), ["ソウル往復が、約10,360円？", "今この価格です！", "直行便で、出発。"]);
