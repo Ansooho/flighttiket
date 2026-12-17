@@ -241,6 +241,8 @@ class ShortsFileTest(unittest.TestCase):
         self.assertIn("if (t < COVER) return cover(c, r, I, media);", shared)  # 첫 화면은 다 보이는 표지
         self.assertIn("youtube/v3/thumbnails/set", shared)  # 업로드 뒤 표지를 썸네일로
         self.assertIn("cover: coverBlob", shared)
+        self.assertIn("part=processingDetails", shared)  # 쇼츠는 처리가 끝난 뒤에 썸네일을 올려야 적용돼요
+        self.assertLess(shared.index("await waitReady("), shared.index("youtube/v3/thumbnails/set"))
 
 
 @unittest.skipUnless(shutil.which("node"), "node 가 없어서 건너뜀")

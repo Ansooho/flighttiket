@@ -563,7 +563,7 @@ window.SHORTS = (() => {
   }
 
   let vUrl = null, cvUrl = null;
-  (function coverLink() { // 영상 받기 링크 옆에 "표지 사진 받기" (유튜브 앱에서 썸네일로 고를 때 쓰세요)
+  (function coverLink() { // 영상 받기 링크 옆에 "표지 사진 받기" (YouTube 스튜디오에서 썸네일로 넣을 때 쓰세요)
     const dl = vEl("vdl"); if (!dl || vEl("vcover")) return;
     const a = document.createElement("a"); a.id = "vcover"; a.hidden = true; a.textContent = "표지 사진 받기"; a.style.marginLeft = "10px";
     dl.after(a);
@@ -722,6 +722,7 @@ window.SHORTS = (() => {
     const SCOPE = "https://www.googleapis.com/auth/youtube.upload";
     // 어느 채널에 올라가는지 보여 주려고 채널 이름 읽기 권한도 같이 물어봐요. 거절해도 업로드는 돼요.
     const RO = "https://www.googleapis.com/auth/youtube.readonly";
+    const THUMB_WAIT = { every: 10, tries: 36, blind: 90 }; // 썸네일 전 처리 기다리기: 10초마다 최대 6분, 상태를 못 보면 90초
     const g = (id) => document.getElementById(id);
     const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
     const cid = () => (g("yt-cid").value || YT_CLIENT_ID).trim();
@@ -934,14 +935,38 @@ window.SHORTS = (() => {
       return new Error(`업로드 실패 (${x.status}) ${m}`);
     }
 
-    // 표지 사진을 유튜브 썸네일로 (실패해도 영상 업로드는 그대로). 채널 휴대폰 인증이 안 돼 있으면 유튜브가 거절해요.
-    async function setThumb(tok, id, jpg) {
+    // 유튜브가 영상 처리를 끝낼 때까지 기다려요. 쇼츠는 처리 전에 썸네일을 올리면 적용이 안 될 수 있다고 유튜브 문서에 나와 있어요.
+    // 처리 상태는 youtube.readonly 권한이 있어야 볼 수 있어서, 없으면 일정 시간만 기다려요.
+    async function waitReady(tok, id, show) {
+      const url = "https://www.googleapis.com/youtube/v3/videos?part=processingDetails&id=" + encodeURIComponent(id);
+      for (let n = 0; n < THUMB_WAIT.tries; n++) {
+        await sleep(THUMB_WAIT.every);
+        let st = "";
+        try {
+          const r = await fetch(url, { headers: { Authorization: "Bearer " + tok } });
+          if (r.status === 401 || r.status === 403) { show(`${THUMB_WAIT.blind}초쯤`); await sleep(THUMB_WAIT.blind); return "blind"; }
+          const it = r.ok && (await r.json()).items; const pd = it && it[0] && it[0].processingDetails;
+          st = (pd && pd.processingStatus) || "";
+        } catch {}
+        if (st === "succeeded") return "ok";
+        if (st === "failed" || st === "terminated") return "bad";
+        show(`${(n + 1) * THUMB_WAIT.every}초째`);
+      }
+      return "slow";
+    }
+    // 표지 사진을 유튜브 썸네일로 (실패해도 영상 업로드는 그대로).
+    // 쇼츠 맞춤 썸네일은 유튜브가 일부 채널(파트너 프로그램 등)에만 허용해요. 허용되지 않으면 유튜브가 거절해요.
+    async function setThumb(tok, id, jpg, show = () => {}) {
+      const fail = "⚠ 표지 사진은 썸네일로 못 올렸어요";
+      const hint = ". 쇼츠 맞춤 썸네일은 유튜브가 허용한 채널만 넣을 수 있어요. 허용된 채널이면 '표지 사진 받기'로 받아 PC의 YouTube 스튜디오(콘텐츠 → Shorts)에서 넣을 수 있어요";
       try {
+        const w = await waitReady(tok, id, (s) => show(`유튜브가 영상을 처리하는 중이라 기다렸다가 썸네일을 올려요 (${s}, 이 창을 닫지 마세요)`));
+        if (w === "bad") return fail + " · 유튜브가 영상 처리를 끝내지 못했어요";
         const x = await xhr("POST", "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?uploadType=media&videoId=" + encodeURIComponent(id), tok, { "Content-Type": "image/jpeg" }, jpg);
-        if (x.status === 200) return "표지 사진도 썸네일로 올렸어요";
+        if (x.status === 200) return "표지 사진도 썸네일로 올렸어요 (쇼츠 피드에는 썸네일이 안 보이고, 채널 Shorts 탭 등에 보여요)" + (w === "slow" ? ". 유튜브 처리가 오래 걸려서 적용이 안 될 수도 있어요" : "");
         let why = ""; try { const e = JSON.parse(x.responseText).error; why = (e.errors && e.errors[0] && e.errors[0].reason) || e.message || ""; } catch {}
-        return "⚠ 표지 사진은 썸네일로 못 올렸어요" + (x.status === 403 ? " (유튜브 채널 휴대폰 인증이 필요할 수 있어요)" : "") + (why ? ` · ${why}` : ` · ${x.status}`) + ". '표지 사진 받기'로 받아 유튜브 앱에서 넣을 수 있어요";
-      } catch (e) { return "⚠ 표지 사진은 썸네일로 못 올렸어요 · " + e.message; }
+        return fail + (why ? ` · ${why}` : ` · ${x.status}`) + (x.status === 403 ? hint : "");
+      } catch (e) { return fail + " · " + e.message; }
     }
     async function send(tokP) {
       const job = cur; // 업로드 도중 새 영상을 만들어도 이 영상 기록은 섞이지 않게
@@ -956,8 +981,8 @@ window.SHORTS = (() => {
         if (ch) chKeep(ch);
         const priv = { private: "비공개", unlisted: "일부 공개", public: "공개" }[(v.status && v.status.privacyStatus) || g("yt-priv").value] || "";
         const done = `✅ ${ch ? esc(chName(ch)) + " 채널에 " : ""}업로드 완료 (${priv}) · ${link(v.id)}`;
-        if (job === cur) { msg(done + (job.cover ? " · 썸네일 올리는 중..." : ""), true); b.hidden = true; }
-        if (job.cover) { const t = await setThumb(tok, v.id, job.cover); if (job === cur) msg(done + " · " + esc(t), true); }
+        if (job === cur) { msg(done + (job.cover ? " · 썸네일 올릴 준비 중..." : ""), true); b.hidden = true; }
+        if (job.cover) { const t = await setThumb(tok, v.id, job.cover, (s) => { if (job === cur) msg(done + " · " + esc(s), true); }); if (job === cur) msg(done + " · " + esc(t), true); }
         job.done = true;
       } catch (e) {
         if (job !== cur) return;
@@ -991,7 +1016,7 @@ window.SHORTS = (() => {
           if (!d && token && token.ch) msg(`완성되면 ${chName(token.ch)} 채널에 자동으로 올려요.`);
         }, (e) => { msg("⚠ 자동 업로드 준비 실패: " + e.message + " (영상이 완성되면 업로드 버튼으로 올릴 수 있어요)"); cur.tok = null; });
       },
-      _uploads: { find: upFind, add: upAdd, load: upLoad }, _upload: upload, _retry: RETRY, // 점검용
+      _uploads: { find: upFind, add: upAdd, load: upLoad }, _upload: upload, _retry: RETRY, _thumb: setThumb, _thumbWait: THUMB_WAIT, // 점검용
       finished(blob, info = {}) {
         if (!cur) return; cur.blob = blob; cur.cover = info.cover || null;
         if (cur.tok && (info.silent || info.missing)) { // 목소리가 빠진 영상이 저절로 올라가지 않게
