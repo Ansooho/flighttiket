@@ -276,6 +276,21 @@ window.SHORTS = (() => {
     if (media && media.credit) T(c, media.credit, W / 2, 1880, 24, "#ffffff88", { w: 500 });
   }
 
+  // ---------- 가운데 장면 특가 띠 ----------
+  // 쇼츠는 유튜브가 영상 중간쯤 장면을 대표 사진(썸네일)으로 골라요. 어느 장면이 잡힐지 정확히 알 수 없어서,
+  // 훅·마무리를 뺀 가운데 장면 내내 아래쪽에 도시·가격·날짜 띠를 그려요 (훅·마무리는 이미 도시와 가격이 크게 나와요).
+  // 맞춤 썸네일이 안 되는 채널이어도 목록에서 특가가 보이게 하려는 것이에요.
+  const midScenes = (durs, I) => durs.map((d, i) => i).filter((i) => !["hook", "end"].includes(I.scenes[i]));
+  function dealBand(c, r, I) {
+    glass(c, 80, 1545, 920, 280);
+    c.save(); c.font = `900 92px ${FONT}`; const t1 = `${r.an} 왕복 ${I.price}원`, k1 = Math.min(1, 840 / c.measureText(t1).width); c.restore();
+    T(c, t1, W / 2, 1635, 92 * k1, G1, { w: 900, sh: "#000", blur: 20 });
+    c.save(); c.font = `900 54px ${FONT}`; const t2 = `${I.od} ~ ${I.rd} · ${r.nights}박${r.nights + 1}일`;
+    const raw = c.measureText(t2).width, k2 = Math.min(1, 780 / raw), w = raw * k2 + 80; c.restore();
+    rr(c, W / 2 - w / 2, 1700, w, 100, 50, gold(c, 1750, 100), null, true);
+    T(c, t2, W / 2, 1752, 54 * k2, NAVY, { w: 900 });
+  }
+
   function draw(c, r, I, t, durs, media) {
     if (t < COVER) return cover(c, r, I, media);
     const TOT = COVER + durs.reduce((a, b) => a + b, 0), t0 = t;
@@ -292,6 +307,7 @@ window.SHORTS = (() => {
     c.save(); c.globalAlpha = last ? 1 : clamp((durs[i] - s) / 0.25);
     SCENES[I.scenes[i]](c, r, I, (d) => { const p = ease((s - d) / 0.5); return { a: p, dy: (1 - p) * 60 }; }, s, durs[i]); c.restore();
     // 자막
+    if (midScenes(durs, I).includes(i)) dealBand(c, r, I); // 장면이 흐려지는 동안에도 띠는 그대로
     const cap = media && media.caps && media.caps[i]; if (cap) caption(c, cap, s - LEAD);
     // 장면 바뀔 때 번쩍 (표지 → 첫 장면 포함)
     if (s < 0.22) { c.fillStyle = `rgba(255,255,255,${0.45 * (1 - s / 0.22)})`; c.fillRect(0, 0, W, H); }
@@ -709,7 +725,7 @@ window.SHORTS = (() => {
   document.getElementById("vclose").addEventListener("click", () => document.getElementById("vd").close());
   document.getElementById("vd").addEventListener("close", () => document.getElementById("vv").pause());
   // _draw/_info/_script/_caps 는 미리보기·점검용
-  return { make, readTts, voice: chosenVoice, VOICES, peersOf, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, COVER };
+  return { make, readTts, voice: chosenVoice, VOICES, peersOf, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, COVER };
 })();
 
 // ===== 유튜브 쇼츠 업로드 (YouTube Data API v3, 브라우저에서 구글 로그인) =====
