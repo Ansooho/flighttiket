@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>쇼츠 자동 만들기</title>
+<!-- auto_shorts.py 가 보이지 않는 크롬으로 여는 화면. 사람이 열 일은 없어요.
+     PC 검색 화면의 영상 창과 같은 칸(id)이 있어야 ui/shorts.js 가 그대로 돌아요. -->
+</head>
+<body>
+<dialog id="vd">
+  <strong>쇼츠 자동 만들기</strong>
+  <canvas id="vc" width="1080" height="1920"></canvas>
+  <video id="vv" playsinline hidden></video>
+  <div id="yt">
+    <label><input type="checkbox" id="yt-auto"> 자동 업로드</label>
+    <select id="yt-priv"><option value="private">비공개</option><option value="unlisted">일부 공개</option><option value="public">공개</option></select>
+    <button type="button" id="yt-up" hidden>업로드</button>
+    <div id="yt-msg"></div>
+    <input id="yt-cid" autocomplete="off">
+  </div>
+  <div id="vs"></div>
+  <a id="vdl" href="#" hidden>다운로드</a>
+  <button type="button" id="vclose">닫기</button>
+</dialog>
+<script src="/board.js"></script>
+<script src="/shorts.js"></script>
+<script src="/auto.js"></script>
+</body>
+</html>

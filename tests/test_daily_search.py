@@ -161,6 +161,7 @@ class RunTodayTests(unittest.TestCase):
             mock.patch.object(ds, "LOG_FILE", data / "daily.log"),
             mock.patch.object(ds, "RUNNING_FILE", data / "daily_search.running"),
             mock.patch.object(ds, "SEARCH_FILE", fake),
+            mock.patch.object(ds, "AUTO_SHORTS_FILE", self.tmp / "no_auto_shorts.py"),  # 쇼츠 자동 만들기는 test_auto_shorts.py 에서
             mock.patch.object(ds, "ui_search_running", lambda: False),
             mock.patch.object(ds.flight_settings, "load_settings", lambda: json.loads(json.dumps(flight_settings.DEFAULTS))),
             mock.patch.dict(os.environ, {"FAKE_ARGS_OUT": str(self.args_out), "FAKE_EXIT": "0"}),
