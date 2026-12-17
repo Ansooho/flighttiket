@@ -81,7 +81,8 @@ DEFAULTS = {
     "daily_search": {
         "time": "09:00",            # 작업 스케줄러에 등록할 시각 (daily_search_setup.bat 이 씀)
         "horizon_days": 30,         # 오늘부터 이 날수 뒤인 날짜를 검색
-        "max_calls": 300,           # 하루 실행의 최대 호출 수 (40개 노선 x 2·3박이면 보통 80~130회)
+        "nights": [2, 3, 4],        # 자동 검색이 볼 숙박일수 (2박3일, 3박4일, 4박5일)
+        "max_calls": 400,           # 하루 실행의 최대 호출 수 (40개 노선 x 2·3·4박이면 보통 120~180회)
     },
     # Supabase price_history 에 partial(boolean) 열을 직접 만들었을 때만 true 로 바꾸세요.
     # false 면 부분 결과 표시는 올리지 않습니다(열이 없는 테이블에 보내면 업로드가 실패하므로).
@@ -195,6 +196,7 @@ def _check_daily_search(raw, base):
         "time": lambda v: (lambda m: f"{int(m.group(1)):02d}:{m.group(2)}" if m else None)(
             _TIME_RE.fullmatch(v.strip()) if isinstance(v, str) else None),
         "horizon_days": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 300 else None,
+        "nights": lambda v: _check_int_list(v, 1, 5),  # 화면의 숙박 버튼처럼 1~5박
         "max_calls": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 5000 else None,
     }
     for k, v in raw.items():
