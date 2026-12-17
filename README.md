@@ -156,6 +156,11 @@ python naver_flights_japan.py --weekend-max 250000 --weekday-max 180000 --max-ca
   검색 화면의 [검색 시작]이 "자동 검색이 돌고 있어요"라고 알려 줍니다(같은 결과 파일을 동시에 쓰지 않도록).
 - 진행 기록은 `data/daily_search.log`, 마지막 실행은 `data/daily_search_state.json`에 남습니다.
 
+**PC 없이 GitHub에서 한 번 검색:** GitHub 앱이나 웹에서 이 저장소 > Actions > "항공권 검색 (GitHub에서 한 번)" > Run workflow.
+기본값은 4박, 30일 뒤 하루, 모든 노선이고 칸을 바꿔 숙박일수·날짜·공항을 고를 수 있습니다. 결과는 실행 화면의 표와 첨부 파일로 보이고,
+저장소 Secrets에 `SUPABASE_SERVICE_KEY`(PC `supabase_config.json`의 `service_key`와 같은 값)를 넣어 두면 Supabase에도 올라가 폰 대시보드에 보입니다.
+PC의 `data/progress.json`에는 들어가지 않습니다.
+
 명령줄에서도 쓸 수 있습니다.
 
 ```bat

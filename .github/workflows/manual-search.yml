@@ -26,8 +26,6 @@ on:
       max_calls:
         description: "최대 호출 수"
         default: "200"
-  push:
-    branches: [actions-search]  # 이 브랜치에 올리면 기본값(4박, 30일 뒤 하루, 전 노선)으로 한 번 검색
 
 concurrency:
   group: manual-search
