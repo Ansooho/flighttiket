@@ -22,6 +22,7 @@
 | `tests/` | 네트워크 없이 도는 테스트. 가격 추출과 부분 결과 표시가 제대로 되는지 확인합니다. |
 | `flight_ui.py` | 내 PC에서만 열리는 검색 화면(http://localhost:8765)의 서버. 검색 실행, 결과·가격 이력 전달, 나레이션 음성을 맡고, 화면은 `ui/` 폴더의 파일을 보여 줍니다. |
 | `ui/index.html`, `ui/style.css`, `ui/app.js` | 위 검색 화면의 모양(HTML), 디자인(CSS), 동작(JS). 결과 표가 여기 있습니다. 고친 뒤 브라우저에서 새로고침만 하면 바로 반영됩니다. |
+| `ui/board.js` | 결과 표를 거르는 조건(공항, 숙박일수, 최대 금액, 검색 기간, 날짜별 최저가, 오늘 검색한 것만, 기준 이하만, 정렬). PC 검색 화면과 폰 대시보드가 이 파일 하나를 같이 써서 같은 조건에 같은 결과가 나옵니다. |
 | `ui/shorts.js` | 쇼츠 영상(장면, 자막, 사진 배경, 나레이션)을 만들고 유튜브에 올리는 코드. PC 검색 화면과 폰 대시보드가 이 파일 하나를 같이 씁니다. |
 | `shorts_config.example.json` | 쇼츠용 ElevenLabs·Pexels 키 설정 예시. `shorts_config.json`으로 복사해서 씁니다. |
 | `start_flight_ui.vbs` | 검은 cmd 창 없이 화면을 켜는 실행 파일 (평소엔 이것). 하는 일은 bat 과 같고, 실제 작업은 `launch_flight_ui.pyw` 가 합니다. |
@@ -356,7 +357,7 @@ Postgres 뷰는 만들 때의 열 목록을 고정하므로, `latest_prices`에�
 
 ### 뷰 `latest_prices`
 
-`index.html`이 `select("*")`로 읽고 `price`가 null이 아닌 것, 출발일이 오늘 이후인 것을 가격순으로 보여 줍니다.
+`index.html`이 `select("*")`로 읽고 `price`가 null이 아닌 것, 출발일이 오늘 이후인 것을 1000줄씩 나눠 모두 받은 뒤, PC 검색 화면과 같은 조회 조건(`ui/board.js`)으로 걸러 보여 줍니다. 폰에서 고른 조건은 그 브라우저에 저장됩니다.
 화면이 쓰는 열은 `dep, arr, nights, dep_date, price, out_flight, in_flight, scanned_at`입니다.
 이름으로 보아 `price_history`에서 (dep, arr, nights, dep_date)마다 가장 최근 `scanned_at` 행만 고른 뷰로 짐작됩니다.
 

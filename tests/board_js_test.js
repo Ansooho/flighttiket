@@ -1,0 +1,38 @@
+// ui/board.js (PC 검색 화면과 폰 대시보드가 같이 쓰는 결과 거르기)를 node 에서 돌려 보는 테스트
+// 사용: node tests/board_js_test.js ui/board.js   (tests/test_board.py 가 node 가 있을 때 불러요)
+const fs = require("fs"), assert = require("assert");
+global.window = global;
+eval(fs.readFileSync(process.argv[2], "utf8"));
+const B = window.BOARD;
+const today = "2027-01-01";
+const r = (dep, arr, nights, dep_date, price, extra = {}) =>
+  ({ dep, arr, nights, dep_date, price, weekend: B.isWeekend(dep_date, nights), scanned_at: today + "T09:00:00", ...extra });
+const rows = [
+  r("ICN", "FUK", 2, "2027-01-02", 100000),             // 토 출발 -> 주말
+  r("ICN", "FUK", 3, "2027-01-02", 90000),              // 같은 날 더 싼 3박
+  r("ICN", "FUK", 2, "2027-01-04", 140000),             // 월 출발 수 귀국 -> 평일
+  r("ICN", "FUK", 2, "2027-01-01", 50000),              // 오늘 출발: 기본 기간(1일 뒤부터) 밖
+  r("ICN", "FUK", 1, "2027-01-05", 60000),              // 1박은 기본 숙박(2·3박) 아님
+  r("PUS", "KIX", 2, "2027-02-01", 70000),              // 2/1 은 30일(1/2~1/31) 밖
+  r("PUS", "KIX", 2, "2027-01-30", 80000, { scanned_at: "2026-12-29T09:00:00" }),
+];
+assert.strictEqual(B.isWeekend("2027-01-02", 2), true);
+assert.strictEqual(B.isWeekend("2027-01-04", 2), false);
+assert.strictEqual(B.isWeekend("2027-01-04", 4), true); // 금 귀국
+assert.deepStrictEqual(B.periodRange(today, 1, 30), { from: "2027-01-02", to: "2027-02-01" });
+const base = { nights: [2, 3], weekendMax: 200000, weekdayMax: 150000, today, onlyPeriod: true, daysAhead: 1, days: 30, bestPerDay: true };
+let res = B.filter(rows, base);
+assert.deepStrictEqual(res.all.map((x) => x.price).sort(), [140000, 80000, 90000]);
+assert.strictEqual(res.hidden, 1);
+assert.strictEqual(B.summary(res, false), "01/02~01/31 출발 3건 중 최저가 80,000원 (01/30 출발) · 같은 날 다른 숙박 1건 숨김");
+res = B.filter(rows, { ...base, weekdayMax: 130000 });
+assert.deepStrictEqual(B.shown(res.all, true, "price").map((x) => x.price), [80000, 90000]);
+assert.deepStrictEqual(B.shown(res.all, false, "date").map((x) => x.dep_date), ["2027-01-02", "2027-01-04", "2027-01-30"]);
+res = B.filter(rows, { ...base, onlyToday: true, hideArr: ["FUK"] });
+assert.strictEqual(res.all.length, 0);
+assert.strictEqual(B.summary(res, true), "01/02~01/31 출발 오늘 검색한 기간에 검색된 가격이 없어요.");
+res = B.filter(rows, { ...base, onlyPeriod: false, bestPerDay: false, nights: [1, 2, 3], hideDep: ["PUS"] });
+assert.strictEqual(res.all.length, 5);
+assert.strictEqual(B.manwon(150000), "15만원");
+assert.strictEqual(B.manwon(155000), "15만 5,000원");
+console.log("ALL OK");
