@@ -87,6 +87,43 @@ const withComma = Object.assign(Array(8).fill(200), { comma: [false, false, true
 assert.deepStrictEqual(S._capLines(withComma, 20).rows, [[0, 3], [3, 8]]);
 L = S._capLines(Array(24).fill(200), 20); assert.strictEqual(L.rows.length, 3); assert(L.size <= 60);
 
+// 1-3) 일본 출발(한국행) 영상은 일본 시청자용: 일본어 화면·자막·나레이션, 엔화 환산(근거 표시), 한국 도시 사진
+const jrow = { dep: "FUK", arr: "ICN", dn: "후쿠오카", an: "인천", nights: 2, dep_date: "2027-01-16", ret_date: "2027-01-18", dwk: "토", rwk: "월",
+  price: 98000, out_flight: "7C1401", in_flight: "7C1402", scanned_at: "2026-12-16T09:00:00", ok: true,
+  peers: [140000, 150000, 160000], jpy: { rate: 0.1057, date: "2026-12-16", src: "欧州中央銀行" } };
+const J = S._info(jrow, { abs: 12000, up: false });
+assert.strictEqual(J.ja, true); assert.strictEqual(S._info(row, null).ja, false);
+assert.strictEqual(J.an, "ソウル"); assert.strictEqual(J.dn, "福岡"); assert.strictEqual(J.unit, "円");
+assert.strictEqual(J.price, "10,360"); assert.strictEqual(J.m(12000), "1,270円"); // 98,000원 x 0.1057 = 10,358.6 -> 10엔 단위
+assert.strictEqual(J.od, "01.16(土)"); assert.strictEqual(J.fo, "チェジュ航空 7C1401");
+assert(J.fx.includes("₩98,000") && J.fx.includes("1円=9.46ウォン") && J.fx.includes("12.16 欧州中央銀行"), J.fx);
+const jt = S._script(jrow, J);
+assert(jt[0].startsWith("ソウル往復が、 約10,360円？") && jt[0].includes("前回より 約1,270円 値下がり"), jt[0]);
+assert(jt[2].includes("チェジュ航空の 直行便で") && jt[2].includes("1月16日 土曜日") && jt[2].includes("週末旅行"), jt[2]);
+assert(jt[3].includes("ミョンドン"), jt[3]); assert(jt[4].includes("スカイスキャナー") && jt[4].includes("チャンネル登録"), jt[4]);
+assert(jt.every((t) => !/[가-힣]/.test(t)), "일본어 나레이션에 한글이 섞임: " + jt.join(" / "));
+assert(S._desc(jrow, J).some((l) => l.includes("お得") && l.includes("円")), S._desc(jrow, J));
+calls.length = 0;
+for (let t = 0; t < S.COVER + 19; t += 0.25) S._draw(ctx, jrow, J, t, J.scenes.map(() => 3.8), { photos: [{ img }], caps: [] });
+for (const want of ["ソウル", "福岡発 ✈", "往復総額", "10,360", "円", "この価格、安いの？", "今回の特価", "行き", "帰り", "2泊3日",
+  "スカイスキャナーで チェック ›", "チャンネル登録で 毎日 韓国行きセール", "✈ 韓国行き 格安航空券", "ソウル 往復 10,360円"]) assert(calls.includes(want), "일본어 장면에 없음: " + want);
+const jdrawn = calls.filter((x) => /[가-힣]/.test(x) && !x.startsWith("Photos"));
+assert.deepStrictEqual(jdrawn, [], "일본어 영상 화면에 한글이 있음");
+calls.length = 0; S._draw(ctx, jrow, J, 0, J.scenes.map(() => 3.8), { photos: [{ img }], caps: [] });
+for (const want of ["福岡発 往復 ✈", "ソウル", "10,360", "01.16(土) ~ 01.18(月) · 2泊3日"]) assert(calls.includes(want), "일본어 표지에 없음: " + want);
+// 자막: 일본어 문장 부호로 문장을 나눠요
+const jc = S._caps("ソウル往復が、 約10,360円？ 今 この価格です！ 直行便で、 出発。", null, 6);
+assert.deepStrictEqual(jc.map((k) => k.ws.map((w) => w.w).join("")), ["ソウル往復が、約10,360円？", "今この価格です！", "直行便で、出発。"]);
+// 환율을 못 받으면 원화 그대로 (ウォン)
+const J0 = S._info({ ...jrow, jpy: null }, null);
+assert.strictEqual(J0.unit, "ウォン"); assert.strictEqual(J0.price, "98,000"); assert.strictEqual(J0.fx, "");
+assert(S._script({ ...jrow, jpy: null }, J0)[0].includes("98,000ウォン？"));
+// 목소리: 한국어 무료 목소리는 일본어 목소리로, ElevenLabs 는 그대로
+assert.strictEqual(S._jaVoice(""), "edge:ja-JP-NanamiNeural"); assert.strictEqual(S._jaVoice("edge:ko-KR-SunHiNeural"), "edge:ja-JP-NanamiNeural");
+assert.strictEqual(S._jaVoice("edge:ko-KR-InJoonNeural"), "edge:ja-JP-KeitaNeural"); assert.strictEqual(S._jaVoice("xi:abcdefghij12"), "xi:abcdefghij12");
+// 사진 출처도 일본어
+assert(S._credits([{ src: "pexels", by: "A" }], true).long.startsWith("写真: A / Pexels"));
+
 // 2) 위키미디어 응답에서 자유 라이선스·큰 JPEG·2005년 이후 사진만 골라요
 const ii = (o) => ({ imageinfo: [{ mime: "image/jpeg", width: 3000, height: 4000, ...o }] });
 const md = (lic, extra = {}) => ({ LicenseShortName: { value: lic }, ...extra });
@@ -136,5 +173,19 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   states = ["failed"]; xs = []; xs.sent = 0;
   t = await T._thumb("tok", "vid3", { size: 1 });
   assert(t.includes("처리를 끝내지 못했어요") && xs.sent === 0, t);
+  // 8) 환율: 유럽중앙은행 기준율을 먼저, 이상한 값은 버리고, 다 안 되면 null
+  let urls = [];
+  let fx = await S._jpyRate(async (u) => { urls.push(u); return { ok: true, json: async () => ({ date: "2026-12-16", base: "KRW", quote: "JPY", rate: 0.1057 }) }; });
+  assert.deepStrictEqual([fx.rate, fx.date, fx.src], [0.1057, "2026-12-16", "欧州中央銀行"]); assert(urls[0].includes("providers=ecb"), urls[0]);
+  // 일본어 유튜브 제목·설명 (스카이스캐너 링크, 엔화는 목안이라고 적어요)
+  window.BOARD = { skyscannerLink: (d, a, o, b) => `https://www.skyscanner.jp/transport/flights/${d.toLowerCase()}/${a.toLowerCase()}/x/`, naverLink: () => "https://flight.naver.com/x" };
+  el("yt-priv").value = "private";
+  const jm = T._meta({ ...jrow, descExtra: ["便名: 行き X"] }).snippet;
+  assert(jm.title.startsWith("福岡→ソウル 往復 10,360円～") && jm.title.includes("2泊3日"), jm.title);
+  assert(jm.description.includes("約10,360円（₩98,000）") && jm.description.includes("為替レート") && jm.description.includes("skyscanner.jp/transport/flights/fuk/icn"), jm.description);
+  assert(!/[가-힣]/.test(jm.title + jm.description), "일본어 설명에 한글: " + jm.description);
+  assert.strictEqual(jm.defaultLanguage, "ja"); assert.strictEqual(jm.defaultAudioLanguage, "ja"); assert(jm.tags.includes("韓国旅行"));
+  const km = T._meta(row).snippet; assert.strictEqual(km.defaultLanguage, "ko"); assert(km.title.startsWith("인천→오사카 왕복 198,000원"), km.title);
+  urls = []; global.fetch = undefined;
   console.log("ALL OK");
 })().catch((e) => { console.error(e); process.exit(1); });
