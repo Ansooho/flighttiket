@@ -156,30 +156,55 @@ window.SHORTS = (() => {
     for (const w of toks) { const s = (acc / n) * span; acc += w.length + 1; out.push({ w, s, e: (acc / n) * span }); }
     return out;
   }
-  function chunksOf(words) { // 한 화면에 보여 줄 덩어리 (12자 안팎, 문장부호에서 끊기)
-    const out = []; let cur = [], len = 0;
-    for (const w of words) {
-      if (cur.length && len + w.w.length > 12) { out.push(cur); cur = []; len = 0; }
-      cur.push(w); len += w.w.length + 1;
-      if (/[.!?,]$/.test(w.w)) { out.push(cur); cur = []; len = 0; }
-    }
+  // 한 화면에 보여 줄 덩어리 = 한 문장 (. ! ? 에서만 끊어요. 문장 중간에서 끊기면 어색해서요)
+  function chunksOf(words) {
+    const out = []; let cur = [];
+    for (const w of words) { cur.push(w); if (/[.!?]$/.test(w.w)) { out.push(cur); cur = []; } }
     if (cur.length) out.push(cur);
     return out.map((ws, i, all) => ({ ws, s: ws[0].s, e: i + 1 < all.length ? all[i + 1][0].s : ws[ws.length - 1].e + 0.6 }));
   }
+  // 문장을 줄로 나눠요: 76px 로 한 줄에 들어가면 한 줄, 아니면 한 줄로 줄였을 때 64px 이상이면 한 줄,
+  // 그보다 작아지면 두 줄(쉼표 뒤에서 끊는 걸 더 좋아해요), 그래도 46px 보다 작아지면 세 줄(최대 60px).
+  // 줄 폭을 고르게 나누고 글자 크기는 가장 긴 줄이 940px 안에 들어가게 맞춰요.
+  const CAP = { max: 76, one: 64, two: 46, three: 60, w: 940 };
+  function capLines(ws, sp) { // ws: 76px 기준 단어 폭, sp: 띄어쓰기 폭 -> {rows: [[시작, 끝)...], size}
+    const n = ws.length, widthOf = (i, j) => ws.slice(i, j).reduce((x, y) => x + y, 0) + sp * Math.max(0, j - i - 1);
+    const bonus = (cuts) => 1 + 0.15 * cuts.filter((k) => ws.comma && ws.comma[k - 1]).length; // 쉼표 뒤에서 끊으면 가산점
+    const fit = (rows) => Math.min(CAP.max, (CAP.max * CAP.w) / Math.max(...rows.map(([i, j]) => widthOf(i, j))));
+    const one = [[0, n]];
+    if (n < 2 || fit(one) >= CAP.one) return { rows: one, size: fit(one) };
+    let best2 = null;
+    for (let k = 1; k < n; k++) {
+      const rows = [[0, k], [k, n]], sz = fit(rows) * bonus([k]);
+      if (!best2 || sz > best2.score) best2 = { rows, score: sz };
+    }
+    if (n < 3 || fit(best2.rows) >= CAP.two) return { rows: best2.rows, size: fit(best2.rows) };
+    let best3 = null;
+    for (let a = 1; a < n - 1; a++) for (let b = a + 1; b < n; b++) {
+      const rows = [[0, a], [a, b], [b, n]], sz = Math.min(CAP.three, fit(rows));
+      if (!best3 || sz * bonus([a, b]) > best3.score) best3 = { rows, size: sz, score: sz * bonus([a, b]) };
+    }
+    return best3;
+  }
   function caption(c, chunks, t) { // t: 말 시작 기준 시간
     const ch = chunks.find((k) => t >= k.s - 0.05 && t < k.e); if (!ch) return;
-    let size = 76; c.save(); c.font = `900 ${size}px ${FONT}`;
+    c.save(); c.font = `900 ${CAP.max}px ${FONT}`;
     const sp = c.measureText(" ").width, ws = ch.ws.map((w) => c.measureText(w.w).width);
-    let total = ws.reduce((a, b) => a + b, 0) + sp * (ws.length - 1);
-    const k = Math.min(1, 940 / total); size *= k; total *= k;
-    const pop = 0.88 + 0.12 * back((t - ch.s) / 0.16), y = 1455;
-    c.translate(W / 2, y); c.scale(pop, pop); c.font = `900 ${size}px ${FONT}`; c.textBaseline = "middle"; c.textAlign = "left";
+    ws.comma = ch.ws.map((w) => /,$/.test(w.w));
+    const { rows, size } = capLines(ws, sp), k = size / CAP.max, lh = size * 1.22;
+    // 한 줄이면 1455, 여러 줄이면 마지막 줄을 1500 에 두고 위로 쌓아요 (가운데 장면 특가 띠 1545 위)
+    const y0 = rows.length === 1 ? 1455 : 1500 - lh * (rows.length - 1), cy = y0 + (lh * (rows.length - 1)) / 2;
+    const pop = 0.88 + 0.12 * back((t - ch.s) / 0.16);
+    c.translate(W / 2, cy); c.scale(pop, pop); c.font = `900 ${size}px ${FONT}`; c.textBaseline = "middle"; c.textAlign = "left";
     c.lineJoin = "round"; c.lineWidth = 16 * k; c.strokeStyle = "rgba(0,0,0,0.85)";
-    let x = -total / 2;
-    ch.ws.forEach((w, i) => {
-      const on = t >= w.s && t < w.e + 0.05;
-      c.strokeText(w.w, x, 0); c.fillStyle = on ? HL : "#fff"; c.fillText(w.w, x, 0);
-      x += ws[i] * k + sp * k;
+    rows.forEach(([i0, i1], r) => {
+      const y = y0 + lh * r - cy, total = (ws.slice(i0, i1).reduce((x, w) => x + w, 0) + sp * (i1 - i0 - 1)) * k;
+      let x = -total / 2;
+      for (let i = i0; i < i1; i++) {
+        const w = ch.ws[i], on = t >= w.s && t < w.e + 0.05;
+        c.strokeText(w.w, x, y); c.fillStyle = on ? HL : "#fff"; c.fillText(w.w, x, y);
+        x += ws[i] * k + sp * k;
+      }
     });
     c.restore();
   }
@@ -725,7 +750,7 @@ window.SHORTS = (() => {
   document.getElementById("vclose").addEventListener("click", () => document.getElementById("vd").close());
   document.getElementById("vd").addEventListener("close", () => document.getElementById("vv").pause());
   // _draw/_info/_script/_caps 는 미리보기·점검용
-  return { make, readTts, voice: chosenVoice, VOICES, peersOf, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, COVER };
+  return { make, readTts, voice: chosenVoice, VOICES, peersOf, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, COVER };
 })();
 
 // ===== 유튜브 쇼츠 업로드 (YouTube Data API v3, 브라우저에서 구글 로그인) =====

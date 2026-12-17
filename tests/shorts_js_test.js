@@ -73,6 +73,20 @@ for (const t of [S.COVER + 1, S.COVER + 3.8 * 4 + 1]) { // 훅·마무리에는 
 // 짧은 영상(훅·일정·마무리)도 가운데 일정 장면에 띠가 있어요
 assert.deepStrictEqual(S._midScenes([3.4, 3.6, 3.8], { scenes: ["hook", "dates", "end"] }), [1]);
 
+// 1-2) 자막은 한 문장씩: 문장 중간에서 끊지 않고, 길면 줄을 나눠 한 화면에 다 보여요
+const caps = S._caps("오사카 왕복이 19만 8천 원? 같은 노선 다른 날짜는 평균 26만 원인데, 이 날짜는 6만 2천 원 더 싸요.", null, 6);
+assert.deepStrictEqual(caps.map((k) => k.ws.map((w) => w.w).join(" ")), ["오사카 왕복이 19만 8천 원?", "같은 노선 다른 날짜는 평균 26만 원인데, 이 날짜는 6만 2천 원 더 싸요."]);
+calls.length = 0; S._caption(ctx, caps, caps[1].s + 0.1);
+for (const w of caps[1].ws) assert.strictEqual(calls.filter((x) => x === w.w).length >= 1, true, "자막에 단어가 빠짐: " + w.w);
+assert(!calls.includes("오사카"), "다른 문장이 같이 보임");
+// 짧으면 한 줄, 길면 두 줄로 나누고 글자가 940px 안에 들어가요, 쉼표 뒤에서 끊는 걸 좋아해요
+let L = S._capLines([200, 200], 20); assert.strictEqual(L.rows.length, 1); assert.strictEqual(L.size, 76);
+const eight = Array(8).fill(200); L = S._capLines(eight, 20);
+assert.strictEqual(L.rows.length, 2); assert(L.size >= 46 && Math.max(...L.rows.map(([a, b]) => (200 * (b - a) + 20 * (b - a - 1)) * L.size / 76)) <= 940 + 1e-6);
+const withComma = Object.assign(Array(8).fill(200), { comma: [false, false, true, false, false, false, false, false] });
+assert.deepStrictEqual(S._capLines(withComma, 20).rows, [[0, 3], [3, 8]]);
+L = S._capLines(Array(24).fill(200), 20); assert.strictEqual(L.rows.length, 3); assert(L.size <= 60);
+
 // 2) 위키미디어 응답에서 자유 라이선스·큰 JPEG·2005년 이후 사진만 골라요
 const ii = (o) => ({ imageinfo: [{ mime: "image/jpeg", width: 3000, height: 4000, ...o }] });
 const md = (lic, extra = {}) => ({ LicenseShortName: { value: lic }, ...extra });
