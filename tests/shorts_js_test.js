@@ -87,5 +87,24 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   // 6) 둘 다 안 되면 사진 없이, 두 이유를 다 돌려줘요
   r = await S._getPhotos(row, undefined, 4, async () => { throw new Error("검색 오류 503"); });
   assert.strictEqual(r.photos.length, 0); assert(r.err && r.cerr === "검색 오류 503");
+  // 7) 썸네일은 유튜브 처리가 끝난 뒤에 올려요 (쇼츠는 처리 전에 올리면 적용이 안 될 수 있어요)
+  const T = window.YT; Object.assign(T._thumbWait, { every: 0, blind: 0, tries: 5 });
+  let states = [], xs = [], fetched = 0;
+  global.fetch = async () => { fetched++; const st = states.shift(); return st === 403 ? { ok: false, status: 403 } : { ok: true, status: 200, json: async () => ({ items: [{ processingDetails: { processingStatus: st } }] }) }; };
+  global.XMLHttpRequest = class { open(m, u) { this.u = u; } setRequestHeader() {} getResponseHeader() { return null; }
+    send() { const r = xs.shift(); this.status = r.status; this.responseText = r.body || ""; xs.sent = (xs.sent || 0) + 1; setTimeout(() => this.onload(), 0); } };
+  const shows = [];
+  states = ["processing", "processing", "succeeded"]; xs = [{ status: 200 }];
+  let t = await T._thumb("tok", "vid1", { size: 1 }, (m) => shows.push(m));
+  assert(t.startsWith("표지 사진도 썸네일로 올렸어요"), t); assert.strictEqual(fetched, 3); assert.strictEqual(xs.sent, 1);
+  assert(shows.some((m) => m.includes("이 창을 닫지 마세요")), JSON.stringify(shows));
+  // 처리 상태를 볼 권한이 없으면 잠깐 기다렸다가 올리고, 유튜브가 거절하면 이유와 안내를 보여요
+  states = [403]; xs = [{ status: 403, body: JSON.stringify({ error: { errors: [{ reason: "forbidden" }] } }) }];
+  t = await T._thumb("tok", "vid2", { size: 1 });
+  assert(t.includes("못 올렸어요 · forbidden") && t.includes("YouTube 스튜디오"), t);
+  // 처리가 실패하면 썸네일을 올리지 않아요
+  states = ["failed"]; xs = []; xs.sent = 0;
+  t = await T._thumb("tok", "vid3", { size: 1 });
+  assert(t.includes("처리를 끝내지 못했어요") && xs.sent === 0, t);
   console.log("ALL OK");
 })().catch((e) => { console.error(e); process.exit(1); });
