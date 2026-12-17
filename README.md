@@ -32,7 +32,7 @@
 | `daily_search.py` | 하루 한 번 자동 검색. 모든 노선을 오늘부터 30일 뒤 날짜로 검색합니다(아래 "하루 한 번 자동 검색"). |
 | `daily_search_setup.bat`, `daily_search_off.bat` | 위 자동 검색을 윈도우 작업 스케줄러에 등록하거나 지웁니다. |
 | `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 검색이 끝나면 자동으로 불리고, 직접 실행해 다시 올릴 수도 있습니다. |
-| `ntfy_notify.py`, `ntfy_setup.bat` | 검색이 끝나면 휴대폰으로 조회 완료 알림(ntfy)을 보냅니다. 처음 한 번 `ntfy_setup.bat`으로 토픽을 만들고 폰 앱에서 구독하세요. |
+| `ntfy_notify.py`, `ntfy_setup.bat` | 검색이 끝나면 휴대폰으로 조회 완료 알림(ntfy)을 최저가 3건과 함께 보냅니다. 처음 한 번 `ntfy_setup.bat`으로 토픽을 만들고 폰 앱에서 구독하세요. |
 | `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). 위 `ui/index.html`(PC 검색 화면)과는 다른 파일입니다. |
 | `supabase/functions/tts` | 폰 대시보드용 나레이션 음성을 만드는 Supabase Edge Function. |
 | `supabase/functions/photos` | 폰 대시보드용 쇼츠 배경 사진(Pexels)을 찾는 Supabase Edge Function. |
@@ -247,7 +247,18 @@ python db_sync.py
 
 ### 검색이 끝나면 휴대폰 알림 받기 (ntfy)
 
-검색(데이터 조회)이 끝날 때마다 폰으로 `항공권 데이터 조회 완료` 알림을 보냅니다.
+검색(데이터 조회)이 끝까지 끝날 때마다 폰으로 `항공권 데이터 조회 완료` 알림을 보냅니다.
+알림에는 이번 검색에서 가격을 찾은 조합 수(가격 기준 이하 건수 포함)와 가장 싼 3건이 같이 나옵니다.
+
+```
+항공권 데이터 조회 완료 · 최저 128,000원
+가격 찾은 조합 42건 (기준 이하 3건)
+1. 128,000원 김포→오사카 1/15(금) 3박
+2. 141,000원 부산→후쿠오카 1/19(화) 2박
+3. 180,000원 인천→후쿠오카 1/15(금) 2박
+```
+
+가격을 하나도 못 찾았으면 그렇다고 알려 주고, 요약을 만들다 문제가 생기면 예전처럼 완료 한 줄만 보냅니다.
 
 1. `ntfy_setup.bat`을 더블클릭하면 남이 추측하기 어려운 토픽 이름을 만들어 `ntfy_config.json`에 저장하고 화면에 보여 줍니다.
 2. 폰에 ntfy 앱을 설치하고(Play 스토어/App Store에서 `ntfy`), `+` → 그 토픽 이름 입력 → Subscribe.
