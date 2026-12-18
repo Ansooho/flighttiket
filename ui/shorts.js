@@ -972,9 +972,17 @@ window.UPLOADS = (() => {
     const g = (id) => document.getElementById(id);
     const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
     const cid = () => (g("yt-cid").value || YT_CLIENT_ID).trim();
-    let gis = null, client = null, clientFor = "", pending = null, token = null, cur = null;
-    let pick = false; // true면 다음 로그인 때 구글 계정·채널을 고르는 창을 띄워요
-    try { const t = JSON.parse(sessionStorage.getItem("yt_tok")); if (t && t.exp > Date.now()) token = t; } catch {}
+    // 채널은 언어별로 따로예요: 한국어 영상(한국 출발 일본행) = "kr", 일본어 영상(일본 출발 한국행) = "jp".
+    // 로그인(토큰)과 올릴 채널 기억도 언어별로 따로 둬요. 한국어는 예전 저장 이름(yt_tok, yt_channel)을 그대로 써요.
+    const DIRS = ["kr", "jp"], LANG = { kr: "한국어", jp: "일본어" };
+    const dirOf = (r) => (SHORTS.toKorea(r) ? "jp" : "kr");
+    const other = (d) => (d === "jp" ? "kr" : "jp");
+    const TOK_KEY = { kr: "yt_tok", jp: "yt_tok_jp" };
+    let gis = null, client = null, clientFor = "", pending = null, cur = null;
+    const toks = { kr: null, jp: null };
+    let pick = ""; // "kr"/"jp": 다음 그 언어 로그인 때 구글 계정·채널을 고르는 창을 띄워요
+    DIRS.forEach((d) => { try { const t = JSON.parse(sessionStorage.getItem(TOK_KEY[d])); if (t && t.exp > Date.now()) toks[d] = t; } catch {} });
+    const dropTok = (d) => { (d ? [d] : DIRS).forEach((x) => { toks[x] = null; try { sessionStorage.removeItem(TOK_KEY[x]); } catch {} }); };
 
     g("yt-cid").value = ls.get("yt_cid") || "";
     g("yt-auto").checked = ls.get("yt_auto") === "1";
@@ -983,23 +991,25 @@ window.UPLOADS = (() => {
     g("yt-auto").addEventListener("change", () => { ls.set("yt_auto", g("yt-auto").checked ? "1" : "0"); loadGis(); });
     g("yt-priv").addEventListener("change", () => ls.set("yt_priv", g("yt-priv").value));
     // ---------- 올릴 채널 ----------
-    // 마지막으로 고르거나 올린 채널을 이 브라우저의 localStorage "yt_channel" 에 남겨서, 영상 창에 늘 보여 줘요.
-    const CH_KEY = "yt_channel";
+    // 마지막으로 고르거나 올린 채널을 이 브라우저의 localStorage 에 언어별로 남겨서("yt_channel", "yt_channel_jp"), 영상 창에 늘 보여 줘요.
+    const CH_KEY = { kr: "yt_channel", jp: "yt_channel_jp" };
     const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-    const chSaved = () => { try { const c = JSON.parse(ls.get(CH_KEY) || "null"); return c && c.title ? c : null; } catch { return null; } };
-    const chNow = () => (token && token.ch) || chSaved();
+    const chSaved = (d = "kr") => { try { const c = JSON.parse(ls.get(CH_KEY[d]) || "null"); return c && c.title ? c : null; } catch { return null; } };
+    const chNow = (d = "kr") => (toks[d] && toks[d].ch) || chSaved(d);
     const chName = (c) => (c && c.title ? `「${c.title}」` : "");
-    function chKeep(c) { if (c && c.title) ls.set(CH_KEY, JSON.stringify({ id: c.id || "", title: c.title })); chShow(); }
+    // 일본어 쇼츠가 한국어 쇼츠 채널에 섞이지 않게: 일본어로 고른 채널이 한국어 채널과 같으면 true
+    const sameAsKr = (d, c) => d === "jp" && !!(c && c.id && chSaved("kr") && chSaved("kr").id === c.id);
+    function chKeep(c, d = "kr") { if (c && c.title && !sameAsKr(d, c)) ls.set(CH_KEY[d], JSON.stringify({ id: c.id || "", title: c.title })); chShow(); }
     (() => { // 영상 창의 유튜브 칸 안, 메시지 줄 위에 "올릴 채널" 줄을 넣어요 (PC 화면과 폰 대시보드 둘 다)
       const m = g("yt-msg"); if (!m || g("yt-acct")) return;
       const d = document.createElement("div"); d.id = "yt-acct"; d.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap";
-      d.innerHTML = '<span id="yt-acct-txt"></span><button type="button" id="yt-switch">계정·채널 바꾸기</button>';
+      d.innerHTML = '<span id="yt-acct-txt"></span><button type="button" id="yt-switch">한국어 채널 바꾸기</button><button type="button" id="yt-switch-jp">일본어 채널 바꾸기</button>';
       m.before(d);
     })();
     function chShow() {
       const el = g("yt-acct-txt"); if (!el) return;
-      const c = chNow();
-      el.textContent = c ? `올릴 채널: ${chName(c)}` + (token && token.ch ? "" : " (지난번 기준)") : "올릴 채널: 처음 올릴 때 구글 계정과 채널을 골라요";
+      const one = (d) => { const c = chNow(d); return `${LANG[d]} ${c ? chName(c) + (toks[d] && toks[d].ch ? "" : "(지난번 기준)") : d === "jp" ? "처음 올릴 때 새 일본어 채널을 골라요" : "처음 올릴 때 골라요"}`; };
+      el.textContent = `올릴 채널: ${one("kr")} · ${one("jp")}`;
     }
     async function myChannel(t) { // youtube.readonly 권한이 있을 때만 불러요
       try {
@@ -1041,8 +1051,10 @@ window.UPLOADS = (() => {
       }));
     }
     // 팝업 차단을 피하려면 버튼을 누른 그 순간(사용자 동작 안)에 호출돼야 해요.
-    function getToken() {
-      if (token && token.exp > Date.now() + 60000) return Promise.resolve(token.t);
+    // d: 어느 언어 채널로 올릴지 ("kr" 한국어, "jp" 일본어). 언어마다 로그인이 따로예요.
+    function getToken(d = "kr") {
+      const T = toks[d];
+      if (T && T.exp > Date.now() + 60000) return Promise.resolve(T.t);
       if (!(window.google && google.accounts && google.accounts.oauth2)) {
         return loadGis().then(() => Promise.reject(new Error("구글 로그인을 준비했어요. 한 번 더 눌러 주세요.")));
       }
@@ -1054,29 +1066,37 @@ window.UPLOADS = (() => {
             const p = pending; pending = null; if (!p) return;
             if (r.error || !r.access_token) return p.no(new Error("구글 로그인 실패: " + (r.error_description || r.error || "토큰 없음")));
             if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return p.no(new Error("유튜브 업로드 권한에 체크해 주세요."));
-            const t = { t: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000, ch: null };
+            const d = p.d, t = { t: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000, ch: null };
             if (google.accounts.oauth2.hasGrantedAnyScope(r, RO)) t.ch = await myChannel(t.t);
-            const was = chSaved(); // 바꾸기를 누르지 않았는데 지난번과 다른 채널이면 표시해 둬요 (자동 업로드 멈춤)
-            if (!pick && was && was.id && t.ch && t.ch.id !== was.id) t.other = was.title;
-            token = t; pick = false;
-            try { sessionStorage.setItem("yt_tok", JSON.stringify(token)); } catch {}
-            if (t.ch) chKeep(t.ch); else chShow();
-            p.ok(token.t);
+            const was = chSaved(d); // 바꾸기를 누르지 않았는데 지난번과 다른 채널이면 표시해 둬요 (자동 업로드 멈춤)
+            if (pick !== d && was && was.id && t.ch && t.ch.id !== was.id) t.other = was.title;
+            if (sameAsKr(d, t.ch)) t.same = t.ch.title; // 일본어인데 한국어 채널을 고름: 올리지 않아요
+            toks[d] = t; if (pick === d) pick = "";
+            try { sessionStorage.setItem(TOK_KEY[d], JSON.stringify(t)); } catch {}
+            if (t.ch && !t.other) chKeep(t.ch, d); else chShow();
+            p.ok(t.t);
           },
           error_callback: (e) => { const p = pending; pending = null; p && p.no(new Error(e && e.type === "popup_closed" ? "구글 로그인 창이 닫혔어요." : "구글 로그인 창을 열지 못했어요 (팝업 차단 확인).")); },
         });
       }
-      return new Promise((ok, no) => { pending = { ok, no }; client.requestAccessToken({ prompt: pick || !chSaved() ? "select_account consent" : "" }); });
+      // 처음이거나 바꾸기를 누르면 계정·채널 고르는 창. 두 언어 채널을 다 쓰기 시작했으면 늘 고르는 창을 띄워요
+      // (구글이 지난번에 고른 다른 언어 채널을 저절로 주지 않게).
+      const prompt = pick === d || !chSaved(d) ? "select_account consent" : chSaved(other(d)) ? "select_account" : "";
+      return new Promise((ok, no) => { pending = { ok, no, d }; client.requestAccessToken({ prompt }); });
     }
-    // "계정·채널 바꾸기": 지금 로그인을 버리고 계정·채널 고르는 창을 바로 띄워요 (버튼 누른 순간이라 팝업이 막히지 않아요)
-    g("yt-switch").addEventListener("click", () => {
+    // "한국어/일본어 채널 바꾸기": 그 언어 로그인을 버리고 계정·채널 고르는 창을 바로 띄워요 (버튼 누른 순간이라 팝업이 막히지 않아요)
+    const switchTo = (d) => () => {
       if (cur && cur.busy) return msg("⚠ 업로드가 끝난 뒤에 바꿔 주세요.");
-      token = null; pick = true; try { sessionStorage.removeItem("yt_tok"); } catch {}
+      dropTok(d); pick = d;
       chShow();
-      let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); }
-      p.then(() => msg(token && token.ch ? `이제 ${chName(token.ch)} 채널에 올려요.` : "계정을 바꿨어요. 채널 이름은 첫 업로드 뒤에 보여 드려요."),
+      let p; try { p = getToken(d); } catch (e) { p = Promise.reject(e); }
+      p.then(() => { const t = toks[d];
+        msg(t && t.same ? `⚠ ${chName(t.ch)}은 한국어 쇼츠 채널이에요. 일본어 쇼츠는 새로 만든 채널을 골라 주세요.`
+          : t && t.ch ? `이제 ${LANG[d]} 쇼츠는 ${chName(t.ch)} 채널에 올려요.` : "계정을 바꿨어요. 채널 이름은 첫 업로드 뒤에 보여 드려요."); },
         (e) => msg("⚠ " + e.message));
-    });
+    };
+    g("yt-switch").addEventListener("click", switchTo("kr"));
+    g("yt-switch-jp").addEventListener("click", switchTo("jp"));
 
     function meta(r) {
       if (SHORTS.toKorea(r)) return metaJa(r);
@@ -1190,7 +1210,7 @@ window.UPLOADS = (() => {
     function apiErr(x) {
       let m = "", why = "";
       try { const e = JSON.parse(x.responseText).error; m = e.message; why = (e.errors && e.errors[0] && e.errors[0].reason) || ""; } catch {}
-      if (x.status === 401) { token = null; try { sessionStorage.removeItem("yt_tok"); } catch {} return new Error("구글 로그인이 만료됐어요. 업로드 버튼을 다시 눌러 주세요."); }
+      if (x.status === 401) { dropTok(); return new Error("구글 로그인이 만료됐어요. 업로드 버튼을 다시 눌러 주세요."); }
       if (why === "quotaExceeded") return new Error("오늘 유튜브 API 할당량을 다 썼어요. 내일 다시 시도해 주세요.");
       if (why === "youtubeSignupRequired") return new Error("이 구글 계정에 유튜브 채널이 없어요. 유튜브에서 채널을 먼저 만들어 주세요.");
       return new Error(`업로드 실패 (${x.status}) ${m}`);
@@ -1265,13 +1285,26 @@ window.UPLOADS = (() => {
       const job = cur; // 업로드 도중 새 영상을 만들어도 이 영상 기록은 섞이지 않게
       if (!job || !job.blob || job.busy) return;
       const b = g("yt-up"); b.disabled = true; job.busy = true; job.want = g("yt-priv").value;
+      const d = dirOf(job.row);
       try {
         msg("구글 로그인 확인 중...");
         const tok = await tokP;
+        const T = toks[d] || {};
+        if (T.same) { // 일본어 영상이 한국어 채널로 가려 함: 올리지 않아요
+          msg(`⚠ 일본어 쇼츠가 한국어 쇼츠와 같은 ${chName(T.ch)} 채널로 로그인됐어요. "일본어 채널 바꾸기"로 새로 만든 채널을 고른 뒤 다시 눌러 주세요.`);
+          if (job === cur) upBtn(job.dupe && job.dupe.same, !!job.loc);
+          return;
+        }
+        if (T.other && !job.otherOk && !job.loc) { // 지난번과 다른 채널: 한 번 알려 주고, 다시 누르면 올려요
+          job.otherOk = true;
+          msg(`⚠ ${LANG[d]} 쇼츠는 지난번에 「${T.other}」에 올렸는데, 지금은 ${chName(T.ch)} 채널로 로그인됐어요. 맞으면 한 번 더 누르고, 아니면 "${LANG[d]} 채널 바꾸기"를 누르세요.`);
+          if (job === cur) upBtn(job.dupe && job.dupe.same);
+          return;
+        }
         const v = await upload(tok, job);
         job.loc = null; upAdd(job.row, v);
         const ch = v.snippet && v.snippet.channelTitle ? { id: v.snippet.channelId, title: v.snippet.channelTitle } : null;
-        if (ch) chKeep(ch);
+        if (ch && (!T.other || job.otherOk)) { chKeep(ch, d); T.other = ""; } // 다른 채널이라도 확인하고 올렸으면 이제 그 채널을 기억해요
         const want = (v.status && v.status.privacyStatus) || job.want;
         const done = `✅ ${ch ? esc(chName(ch)) + " 채널에 " : ""}업로드 완료 (${PRIV[want] || ""}) · ${link(v.id)}`;
         const show = (t) => { if (job === cur) msg(done + " · " + esc(t), true); };
@@ -1301,12 +1334,12 @@ window.UPLOADS = (() => {
     // PC 자동 업로드로 올라간 것도 같은 채널이면 보여요. youtube.readonly 권한이 필요해요. 할당량은 한 번에 3 정도.
     async function api(tok, path) {
       const r = await fetch("https://www.googleapis.com/youtube/v3/" + path, { headers: { Authorization: "Bearer " + tok } });
-      if (r.status === 401) { token = null; try { sessionStorage.removeItem("yt_tok"); } catch {} throw new Error("구글 로그인이 만료됐어요. 한 번 더 눌러 주세요."); }
-      if (r.status === 403) throw new Error("채널 읽기 권한이 없어요. 영상 창의 '계정·채널 바꾸기'로 다시 로그인하면서 채널 보기 권한에 체크해 주세요.");
+      if (r.status === 401) { dropTok(); throw new Error("구글 로그인이 만료됐어요. 한 번 더 눌러 주세요."); }
+      if (r.status === 403) throw new Error("채널 읽기 권한이 없어요. 영상 창의 '채널 바꾸기'로 다시 로그인하면서 채널 보기 권한에 체크해 주세요.");
       if (!r.ok) throw new Error("유튜브 조회 오류 " + r.status);
       return r.json();
     }
-    async function recent(tokP, n = 10) {
+    async function recent(tokP, n = 10, d = "kr") {
       const tok = await tokP;
       const ch = ((await api(tok, "channels?part=contentDetails,snippet&mine=true")).items || [])[0];
       if (!ch) throw new Error("이 구글 계정에 유튜브 채널이 없어요.");
@@ -1324,10 +1357,10 @@ window.UPLOADS = (() => {
           privacy: st.privacy, state, bad: vd.bad || state === "거부됨" || state === "처리 실패", note: vd.bad ? vd.text.replace(/^⚠ /, "") : "" };
       });
       items.sort((a, b) => (a.at < b.at ? 1 : -1));
-      chKeep({ id: ch.id, title: ch.snippet && ch.snippet.title });
-      return { channel: ch.snippet && ch.snippet.title, items };
+      chKeep({ id: ch.id, title: ch.snippet && ch.snippet.title }, d);
+      return { channel: ch.snippet && ch.snippet.title, lang: LANG[d], items };
     }
-    g("yt-up").addEventListener("click", () => { let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); } send(p); });
+    g("yt-up").addEventListener("click", () => { let p; try { p = getToken(cur ? dirOf(cur.row) : "kr"); } catch (e) { p = Promise.reject(e); } send(p); });
     if (cid() && g("yt-auto").checked) loadGis().catch(() => {});
     chShow();
 
@@ -1342,19 +1375,26 @@ window.UPLOADS = (() => {
         }
         if (d) msg(`이 노선·날짜는 ${when(d.uploaded_at)}에 ${Number(d.price).toLocaleString("ko-KR")}원으로 올린 적이 있어요 · ${link(d.video_id)}`, true);
         if (!g("yt-auto").checked) return null;
-        let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); }
+        const dir = dirOf(row);
+        let p; try { p = getToken(dir); } catch (e) { p = Promise.reject(e); }
         cur.tok = p; p.catch(() => {});
         return p.then(() => {
-          if (token && token.other) { // 지난번과 다른 채널로 로그인됨: 저절로 엉뚱한 채널에 올라가지 않게
-            msg(`⚠ 지난번(「${token.other}」)과 다른 ${chName(token.ch)} 채널로 로그인됐어요. 자동 업로드는 하지 않아요. 맞으면 완성 뒤 버튼으로 올리고, 아니면 "계정·채널 바꾸기"를 누르세요.`);
+          const T = toks[dir];
+          if (T && T.same) { // 일본어 영상인데 한국어 채널로 로그인됨
+            msg(`⚠ 일본어 쇼츠가 한국어 쇼츠와 같은 ${chName(T.ch)} 채널로 로그인됐어요. 자동 업로드는 하지 않아요. "일본어 채널 바꾸기"로 새로 만든 채널을 골라 주세요.`);
             cur.tok = null; return;
           }
-          if (!d && token && token.ch) msg(`완성되면 ${chName(token.ch)} 채널에 자동으로 올려요.`);
+          if (T && T.other) { // 지난번과 다른 채널로 로그인됨: 저절로 엉뚱한 채널에 올라가지 않게
+            msg(`⚠ ${LANG[dir]} 쇼츠는 지난번(「${T.other}」)과 다른 ${chName(T.ch)} 채널로 로그인됐어요. 자동 업로드는 하지 않아요. 맞으면 완성 뒤 버튼으로 올리고, 아니면 "${LANG[dir]} 채널 바꾸기"를 누르세요.`);
+            cur.tok = null; cur.otherOk = true; return;
+          }
+          if (!d && T && T.ch) msg(`완성되면 ${chName(T.ch)} 채널에 자동으로 올려요.`);
         }, (e) => { msg("⚠ 자동 업로드 준비 실패: " + e.message + " (영상이 완성되면 업로드 버튼으로 올릴 수 있어요)"); cur.tok = null; });
       },
       // 버튼을 누른 그 순간에 불러야 해요 (구글 로그인 창이 팝업 차단에 걸리지 않게)
-      recent(n) { let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); } return recent(p, n); },
-      _uploads: { find: upFind, add: upAdd, load: upLoad, all: () => window.UPLOADS.all(), mark: upMark }, _upload: upload, _meta: meta, _retry: RETRY, _thumb: setThumb, _thumbPost: thumbPost, _thumbWait: THUMB_WAIT, _wait: waitReady, _verdict: verdict, _recent: recent, // 점검용
+      // d: "kr" 한국어 쇼츠 채널, "jp" 일본어 쇼츠 채널
+      recent(n, d = "kr") { let p; try { p = getToken(d); } catch (e) { p = Promise.reject(e); } return recent(p, n, d); },
+      _uploads: { find: upFind, add: upAdd, load: upLoad, all: () => window.UPLOADS.all(), mark: upMark }, _upload: upload, _meta: meta, _retry: RETRY, _thumb: setThumb, _thumbPost: thumbPost, _thumbWait: THUMB_WAIT, _wait: waitReady, _verdict: verdict, _recent: recent, _dirOf: dirOf, _toks: toks, _getToken: getToken, _chSaved: chSaved, _chKeep: chKeep, _send: send, _cur: (c) => (c === undefined ? cur : (cur = c)), // 점검용
       finished(blob, info = {}) {
         if (!cur) return; cur.blob = blob; cur.cover = info.cover || null;
         if (cur.tok && (info.silent || info.missing)) { // 목소리가 빠진 영상이 저절로 올라가지 않게

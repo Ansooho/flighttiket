@@ -254,6 +254,46 @@ class FakeSession:
         return self._next("GET", url, **kw)
 
 
+class SetupTests(unittest.TestCase):
+    """--setup: 언어별로 다른 파일에 저장하고, 일본어를 한국어와 같은 채널로 고르면 저장하지 않아요."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        patches = [
+            mock.patch.object(au, "TOKEN_FILE", self.tmp / "youtube_token.json"),
+            mock.patch.object(au, "TOKEN_FILE_JP", self.tmp / "youtube_token_jp.json"),
+            mock.patch.object(au, "read_client", lambda path=None: {"client_id": "c", "client_secret": "s", "kind": "installed"}),
+            mock.patch.object(au, "wait_for_code", lambda state, timeout=300: ("http://127.0.0.1:1/", lambda: ("CODE", ""))),
+            mock.patch.object(au.webbrowser, "open", lambda url: True),
+            mock.patch("builtins.print", lambda *a, **k: None),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def session(self, ch_id, title):
+        tok = Resp(200, {"access_token": "AT", "refresh_token": "R-" + ch_id, "scope": " ".join(au.SCOPES)})
+        return FakeSession([tok, Resp(200, {"items": [{"id": ch_id, "snippet": {"title": title}}]})])
+
+    def test_japanese_channel_saved_separately(self):
+        self.assertEqual(au.setup(self.session("UCkr", "항아리")), 0)
+        self.assertEqual(au.setup(self.session("UCjp", "格安"), direction="jp"), 0)
+        kr, jp = au.load_json(au.TOKEN_FILE, {}), au.load_json(au.TOKEN_FILE_JP, {})
+        self.assertEqual((kr["refresh_token"], kr["channel"]["id"]), ("R-UCkr", "UCkr"))
+        self.assertEqual((jp["refresh_token"], jp["channel"]["id"]), ("R-UCjp", "UCjp"))
+
+    def test_same_channel_for_japanese_is_refused(self):
+        au.setup(self.session("UCkr", "항아리"))
+        self.assertEqual(au.setup(self.session("UCkr", "항아리"), direction="jp"), 1)
+        self.assertFalse(au.TOKEN_FILE_JP.exists())
+
+    def test_command_line_direction(self):
+        with mock.patch.object(au, "setup", lambda direction="kr": {"jp": 7, "kr": 3}[direction]):
+            self.assertEqual(au.main(["--setup", "--direction", "jp"]), 7)
+            self.assertEqual(au.main(["--setup"]), 3)
+
+
 class UploadTests(unittest.TestCase):
     META = {"snippet": {"title": "t"}, "status": {"privacyStatus": "public"}}
 
@@ -311,7 +351,11 @@ class RunTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         data = self.tmp / "data"
         self.token = self.tmp / "youtube_token.json"
-        self.token.write_text(json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": "r"}), encoding="utf-8")
+        self.token.write_text(json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": "r",
+                                          "channel": {"id": "UCkr", "title": "항아리"}}), encoding="utf-8")
+        self.token_jp = self.tmp / "youtube_token_jp.json"  # 일본어 쇼츠는 따로 만든 채널
+        self.token_jp.write_text(json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": "rj",
+                                             "channel": {"id": "UCjp", "title": "格安航空券"}}), encoding="utf-8")
         self.alerts, self.renders = [], []
         settings = json.loads(json.dumps(flight_settings.DEFAULTS))
 
@@ -323,7 +367,7 @@ class RunTests(unittest.TestCase):
         patches = [
             mock.patch.object(au, "DATA_DIR", data), mock.patch.object(au, "OUT_DIR", data / "auto_shorts"),
             mock.patch.object(au, "LOG_FILE", data / "auto.log"), mock.patch.object(au, "STATE_FILE", data / "state.json"),
-            mock.patch.object(au, "TOKEN_FILE", self.token),
+            mock.patch.object(au, "TOKEN_FILE", self.token), mock.patch.object(au, "TOKEN_FILE_JP", self.token_jp),
             mock.patch.object(au.flight_settings, "load_settings", lambda: settings),
             mock.patch.object(flight_ui.search, "load_progress", lambda: json.loads(json.dumps(PROGRESS))),
             mock.patch.object(au, "find_browser", lambda s: "/fake/chrome"),
@@ -396,10 +440,41 @@ class RunTests(unittest.TestCase):
 
     def test_no_login_yet(self):
         self.token.unlink()
+        self.token_jp.unlink()
         self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([])), 2)
         self.assertEqual(self.renders, [])
-        self.assertEqual(self.alerts[0][0], "쇼츠 자동 업로드 준비 필요")
+        self.assertEqual([a[0] for a in self.alerts], ["쇼츠 자동 업로드 준비 필요 · 일본행", "쇼츠 자동 업로드 준비 필요 · 한국행"])
         self.assertIn("youtube_setup.bat", self.alerts[0][1])
+        self.assertIn("youtube_setup_jp.bat", self.alerts[1][1])
+
+    def test_each_language_goes_to_its_own_channel(self):
+        s = self.youtube()
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=s), 0)
+        refreshes = [c[2]["data"]["refresh_token"] for c in s.calls if c[1] == au.TOKEN_URL]
+        self.assertEqual(refreshes, ["r", "rj"])  # 일본행(한국어)은 한국어 채널, 한국행(일본어)은 일본어 채널 권한으로
+        self.assertIn("「항아리」", self.alerts[0][1])
+        self.assertIn("「格安航空券」", self.alerts[1][1])
+        ups = au.shorts_log.all_uploads()["uploads"]
+        self.assertEqual([u.get("channel") for u in ups], ["항아리", "格安航空券"])
+
+    def test_japanese_waits_for_its_own_login(self):
+        self.token_jp.unlink()  # 일본어 채널 로그인 전: 한국어 채널에 일본어 영상을 올리지 않아요
+        token = Resp(200, {"access_token": "AT"})
+        s = FakeSession([token, Resp(200, {}, {"Location": "https://up/1"}), Resp(200, {"id": "VID1"}), Resp(404)])
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=s), 2)
+        self.assertEqual([r[0]["dep"] for r in self.renders], ["GMP"])
+        self.assertEqual([a[0] for a in self.alerts], ["쇼츠 자동 업로드 준비 필요 · 한국행", "쇼츠 올렸어요 · 일본행"])
+        self.assertIn("youtube_setup_jp.bat", self.alerts[0][1])
+        self.assertNotIn("jp", au.load_json(au.STATE_FILE, {}).get("done", {}))
+
+    def test_japanese_on_same_channel_is_not_uploaded(self):
+        self.token_jp.write_text(json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": "rj",
+                                             "channel": {"id": "UCkr", "title": "항아리"}}), encoding="utf-8")
+        token = Resp(200, {"access_token": "AT"})
+        s = FakeSession([token, Resp(200, {}, {"Location": "https://up/1"}), Resp(200, {"id": "VID1"}), Resp(404)])
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=s), 2)
+        self.assertEqual([r[0]["dep"] for r in self.renders], ["GMP"])
+        self.assertIn("같은 「항아리」 채널", self.alerts[0][1])
 
     def test_upload_failure_alert_keeps_video(self):
         s = FakeSession([Resp(200, {"access_token": "AT"}), Resp(403, {"error": {"errors": [{"reason": "quotaExceeded"}]}}),

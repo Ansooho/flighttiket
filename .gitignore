@@ -7,4 +7,4 @@ __pycache__/
 *.pyc
 shorts_config.json
 youtube_client.json
-youtube_token.json
+youtube_token*.json

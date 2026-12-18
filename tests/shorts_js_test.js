@@ -237,6 +237,36 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   assert(seen[2].includes("id=a,mine,c,d") && seen[2].includes("part=snippet,status,processingDetails"), seen[2]);
   global.fetch = async () => ({ ok: false, status: 403 });
   await assert.rejects(T._recent(Promise.resolve("tok")), /채널 읽기 권한/);
+  // 7-3) 언어별 채널: 일본어 쇼츠(한국행)는 따로 로그인한 채널로, 한국어 채널과 같으면 올리지 않아요
+  {
+    const store = {}; global.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+    const prompts = [], chans = []; let cfg;
+    global.google = { accounts: { oauth2: {
+      initTokenClient: (c) => { cfg = c; return { requestAccessToken: (o) => { prompts.push(o.prompt); setTimeout(() => cfg.callback({ access_token: "AT" + prompts.length, expires_in: 3600 }), 0); } }; },
+      hasGrantedAllScopes: () => true, hasGrantedAnyScope: () => true } } };
+    global.fetch = async () => { const c = chans.shift(); return { ok: true, status: 200, json: async () => ({ items: [{ id: c[0], snippet: { title: c[1] } }] }) }; };
+    T._chKeep({ id: "UCkr", title: "항아리" }, "kr"); // 한국어는 원래 채널
+    assert.strictEqual(T._dirOf(jrow), "jp"); assert.strictEqual(T._dirOf(row), "kr");
+    chans.push(["UCkr", "항아리"]); // 일본어인데 한국어 채널을 고름
+    await T._getToken("jp");
+    assert.strictEqual(prompts.pop(), "select_account consent"); // 일본어 채널은 처음: 고르는 창
+    assert.strictEqual(T._toks.jp.same, "항아리"); assert.strictEqual(T._chSaved("jp"), null); // 기억하지 않아요
+    // 이 상태로 일본어 영상 업로드 버튼을 누르면 올리지 않고 알려요
+    let opened = 0; global.XMLHttpRequest = class { open() { opened++; } setRequestHeader() {} send() {} };
+    T._cur({ row: jrow, blob: { size: 1, type: "video/webm" } });
+    await T._send(Promise.resolve("AT1"));
+    assert.strictEqual(opened, 0); assert(el("yt-msg").textContent.includes("일본어 채널 바꾸기"), el("yt-msg").textContent);
+    // 새 채널로 다시 고르면 일본어 채널로 기억
+    T._toks.jp = null; chans.push(["UCjp", "格安航空券"]);
+    await T._getToken("jp");
+    assert(!T._toks.jp.same); assert.strictEqual(T._chSaved("jp").id, "UCjp"); assert.strictEqual(T._chSaved("kr").id, "UCkr");
+    // 두 채널을 다 쓰면, 한국어도 로그인할 때 늘 고르는 창을 띄워요 (구글이 일본어 채널을 저절로 주지 않게)
+    T._toks.kr = null; chans.push(["UCjp", "格安航空券"]);
+    await T._getToken("kr");
+    assert.strictEqual(prompts.pop(), "select_account");
+    assert.strictEqual(T._toks.kr.other, "항아리"); assert.strictEqual(T._chSaved("kr").id, "UCkr"); // 잘못 고르면 표시만, 기억은 그대로
+    T._cur(null); delete global.google;
+  }
   // 8) 환율: 유럽중앙은행 기준율을 먼저, 이상한 값은 버리고, 다 안 되면 null
   let urls = [];
   let fx = await S._jpyRate(async (u) => { urls.push(u); return { ok: true, json: async () => ({ date: "2026-12-16", base: "KRW", quote: "JPY", rate: 0.1057 }) }; });
