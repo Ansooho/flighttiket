@@ -28,6 +28,10 @@ assert.strictEqual(B.summary(res, false), "01/02~01/31 출발 3건 중 최저가
 res = B.filter(rows, { ...base, weekdayMax: 130000 });
 assert.deepStrictEqual(B.shown(res.all, true, "price").map((x) => x.price), [80000, 90000]);
 assert.deepStrictEqual(B.shown(res.all, false, "date").map((x) => x.dep_date), ["2027-01-02", "2027-01-04", "2027-01-30"]);
+// 유튜브 올린 것만: keep 조건에 맞는 표만, 기준 이하만과 같이 걸려요
+assert.deepStrictEqual(B.shown(res.all, false, "price", (x) => x.price !== 90000).map((x) => x.price), [80000, 140000]);
+assert.deepStrictEqual(B.shown(res.all, true, "price", (x) => x.price === 140000), []);
+assert.deepStrictEqual(B.shown(res.all, false, "price", null).length, 3);
 res = B.filter(rows, { ...base, onlyToday: true, hideArr: ["FUK"] });
 assert.strictEqual(res.all.length, 0);
 assert.strictEqual(B.summary(res, true), "01/02~01/31 출발 오늘 검색한 기간에 검색된 가격이 없어요.");
