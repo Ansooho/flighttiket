@@ -257,18 +257,10 @@ window.SHORTS = (() => {
   // 각 장면: (c, row, I, A, s, dur)  A(d) = d초부터 아래에서 떠오르는 {a, dy}
   // 어떤 장면을 쓸지는 info() 의 I.scenes 가 정해요 (가격 비교·볼거리는 자료가 있을 때만).
   const SCENES = {
-    hook: (c, r, I, A, s) => { // 훅: 도시 이름 도장 + 가격이 떨어지는 카운트다운 + 스티커
-      T(c, I.ja ? `${I.dn}発 ✈` : `${r.dn} 출발 ✈`, W / 2, 400, 52, "#ffffffdd", { ...A(0), w: 700, sh: "#000" });
-      const k = back(s / 0.5), a = clamp(s / 0.15);
-      c.save(); c.globalAlpha *= a; c.translate(W / 2, 560); c.scale(1.7 - 0.7 * k, 1.7 - 0.7 * k);
-      T(c, I.an, 0, 0, I.an.length > 4 ? 150 : 190, "#fff", { w: 900, sh: "#000c", blur: 40 }); c.restore();
-      const pa = A(0.45); glass(c, 120, 720, 840, 330, pa.a);
-      T(c, I.ja ? "往復総額" : "왕복 총액", W / 2, 790, 48, G1, { ...A(0.45), w: 700 });
-      const q = ease((s - 0.55) / 1.0), shown = Math.round((r.price * (1 + 0.35 * (1 - q))) / 100) * 100;
-      const bump = 1 + 0.09 * Math.max(0, 1 - Math.abs((s - 1.6) / 0.16));
-      priceLine(c, I.num(shown), 930, 190 * bump, pa, I.unit);
-      if (I.tag) sticker(c, I.tag.text, 760, 1100, -0.09, I.tag.bg, I.tag.fg, (s - 1.7) / 0.35);
-      notePill(c, I.ja ? "直行便・大人1名 エコノミー・往復総額" : "직항 · 성인 1명 일반석 · 왕복 총액", 1230, A(1.1).a);
+    hook: (c, r, I, A, s) => { // 훅: 표지와 같은 자리에 노선·가격·날짜가 처음부터 그대로 (첫 1초에 가격이 사라지지 않게)
+      // 나레이션이 가격을 말할 때 가격이 한 번 툭, 스티커가 뜨는 소리(딩)에 맞춰 스티커가 한 번 툭
+      hero(c, r, I, 1 + 0.08 * Math.max(0, 1 - Math.abs((s - 1.6) / 0.18)), 1 + 0.18 * Math.max(0, 1 - Math.abs((s - 1.7) / 0.18)));
+      notePill(c, I.ja ? "直行便・大人1名 エコノミー・往復総額" : "직항 · 성인 1명 일반석 · 왕복 총액", 1180, A(1.1).a);
     },
     compare: (c, r, I, A, s) => { // 가격 비교: 같은 노선 다른 날짜 평균 vs 이번 특가 막대
       const v = I.vs;
@@ -328,23 +320,34 @@ window.SHORTS = (() => {
   // 처음부터 모든 글자가 다 보이는 한 장. 첫 장면처럼 글자가 떠오르기 전의 빈 화면이 대표 사진이 되지 않게 해요.
   const COVER = 0.7; // 영상 맨 앞 표지 길이(초)
   function topBar(c, r, I) { rr(c, 340, 118, 400, 76, 38, "#0a0e2acc", "#f8e3a3aa"); T(c, I && I.ja ? "✈ 韓国行き 格安航空券" : `✈ ${dealWord(r)} 항공권 특가`, W / 2, 156, 36, G1, { w: 700 }); }
+  // 첫 화면의 주인공: 가격. 노선은 한 줄로, 가격은 화면 폭을 거의 다 쓰는 가장 큰 글씨로, 그 아래 날짜.
+  // 표지(0~0.7초)와 훅 장면이 같은 자리에 똑같이 그려서, 영상 첫 1초 내내 가격이 한 번도 사라지지 않아요.
+  // pop: 가격 크기 배율(훅에서 살짝 튀게), stk: 스티커 크기 배율
+  const HERO = { route: 300, box: [40, 380, 1000, 430], label: 445, price: 615, fx: 755, sticker: [770, 835], dates: 960, vs: 1085 };
+  function priceFit(c, str, unit, max, maxW) { // 가격+단위가 maxW 안에 들어가는 가장 큰 글자 크기 (max 이하)
+    c.save(); c.font = `900 100px ${FONT}`; const w1 = c.measureText(str).width; c.font = `900 48px ${FONT}`; const w2 = c.measureText(unit).width; c.restore();
+    return Math.min(max, ((maxW - 10) * 100) / Math.max(1, w1 + w2));
+  }
+  function hero(c, r, I, pop = 1, stk = 1) {
+    c.save(); c.font = `900 84px ${FONT}`; const rt = I.ja ? `${I.dn} → ${I.an} 往復 ✈` : `${r.dn} → ${r.an} 왕복 ✈`, kr = Math.min(1, 940 / c.measureText(rt).width); c.restore();
+    T(c, rt, W / 2, HERO.route, 84 * kr, "#fff", { w: 900, sh: "#000c", blur: 30 });
+    const [bx, by, bw, bh] = HERO.box; glass(c, bx, by, bw, bh);
+    T(c, I.ja ? "往復総額" : "왕복 총액", W / 2, HERO.label, 46, G1, { w: 700 });
+    priceLine(c, I.price, HERO.price, priceFit(c, I.price, I.unit, 300, 940) * pop, { a: 1, dy: 0 }, I.unit);
+    if (I.fx) T(c, I.fx, W / 2, HERO.fx, 28, "#e6d6ad", { w: 600 });
+    if (I.tag) { c.save(); c.translate(HERO.sticker[0], HERO.sticker[1]); c.scale(stk, stk); sticker(c, I.tag.text, 0, 0, -0.09, I.tag.bg, I.tag.fg, 1); c.restore(); }
+    c.save(); c.font = `900 60px ${FONT}`; const txt = `${I.od} ~ ${I.rd} · ${I.stay1}`;
+    const raw = c.measureText(txt).width, k = Math.min(1, 860 / raw), w = raw * k + 90; c.restore(); // 길면 글자를 줄여요
+    rr(c, W / 2 - w / 2, HERO.dates - 60, w, 120, 60, gold(c, HERO.dates, 120), null, true);
+    T(c, txt, W / 2, HERO.dates + 2, 60 * k, NAVY, { w: 900 });
+    if (I.vs) T(c, I.ja ? `他の日の平均より ${I.m(I.vs.save)} お得` : `다른 날짜 평균보다 ${won(I.vs.save)}원 싸요`, W / 2, HERO.vs, 52, "#fff", { w: 900, sh: "#000", blur: 20 });
+  }
   function cover(c, r, I, media) {
     const ph = media && media.photos && media.photos[0];
     FONT = I.ja ? FONT_JA : FONT_KO;
     if (ph) photoBg(c, ph.img, 0, 0, 0); else drawnBg(c, r, 0);
     topBar(c, r, I);
-    T(c, I.ja ? `${I.dn}発 往復 ✈` : `${r.dn} 출발 왕복 ✈`, W / 2, 380, 56, "#fff", { w: 800, sh: "#000", blur: 24 });
-    T(c, I.an, W / 2, 560, I.an.length > 4 ? 170 : 220, "#fff", { w: 900, sh: "#000c", blur: 40 });
-    glass(c, 110, 720, 860, 340);
-    T(c, I.ja ? "往復総額" : "왕복 총액", W / 2, 790, 48, G1, { w: 700 });
-    priceLine(c, I.price, 935, 200, { a: 1, dy: 0 }, I.unit);
-    if (I.fx) T(c, I.fx, W / 2, 1025, 28, "#e6d6ad", { w: 600 });
-    if (I.tag) sticker(c, I.tag.text, 760, 1110, -0.09, I.tag.bg, I.tag.fg, 1);
-    c.save(); c.font = `900 60px ${FONT}`; const txt = `${I.od} ~ ${I.rd} · ${I.stay1}`;
-    const raw = c.measureText(txt).width, k = Math.min(1, 860 / raw), w = raw * k + 90; c.restore(); // 길면 글자를 줄여요
-    rr(c, W / 2 - w / 2, 1210, w, 120, 60, gold(c, 1270, 120), null, true);
-    T(c, txt, W / 2, 1272, 60 * k, NAVY, { w: 900 });
-    if (I.vs) T(c, I.ja ? `他の日の平均より ${I.m(I.vs.save)} お得` : `다른 날짜 평균보다 ${won(I.vs.save)}원 싸요`, W / 2, 1410, 52, "#fff", { w: 900, sh: "#000", blur: 20 });
+    hero(c, r, I);
     if (media && media.credit) T(c, media.credit, W / 2, 1880, 24, "#ffffff88", { w: 500 });
   }
 
@@ -382,8 +385,8 @@ window.SHORTS = (() => {
     // 자막
     if (midScenes(durs, I).includes(i)) dealBand(c, r, I); // 장면이 흐려지는 동안에도 띠는 그대로
     const cap = media && media.caps && media.caps[i]; if (cap) caption(c, cap, s - LEAD, I.ja);
-    // 장면 바뀔 때 번쩍 (표지 → 첫 장면 포함)
-    if (s < 0.22) { c.fillStyle = `rgba(255,255,255,${0.45 * (1 - s / 0.22)})`; c.fillRect(0, 0, W, H); }
+    // 장면 바뀔 때 번쩍 (표지 → 훅은 같은 화면이 이어지니까 번쩍이지 않아요: 첫 1초에 가격이 하얗게 가려지지 않게)
+    if (i > 0 && s < 0.22) { c.fillStyle = `rgba(255,255,255,${0.45 * (1 - s / 0.22)})`; c.fillRect(0, 0, W, H); }
     if (media && media.credit) T(c, media.credit, W / 2, 1880, 24, "#ffffff88", { w: 500 });
   }
   // 표지를 JPEG 로 (유튜브 썸네일 올리기·내려받기용). 실패하면 null
@@ -875,11 +878,11 @@ window.UPLOADS = (() => {
         privacy: u.priv || "", channel: u.ch || "", uploaded_at: u.at || "" };
     });
   }
-  function keepLocal(e) {
+  function keepLocal(e, want) {
     let raw = []; try { raw = JSON.parse(ls.get(LEGACY) || "[]"); } catch {}
     if (!Array.isArray(raw)) raw = [];
     const t = ymd(new Date());
-    raw.push({ key: keyOf(e), id: e.video_id, price: e.price, ret: e.ret_date, at: e.uploaded_at, priv: e.privacy, ch: e.channel, how: e.how });
+    raw.push({ key: keyOf(e), id: e.video_id, price: e.price, ret: e.ret_date, at: e.uploaded_at, priv: e.privacy, want: want || e.privacy, ch: e.channel, how: e.how });
     ls.set(LEGACY, JSON.stringify(raw.filter((u) => u && (!u.ret || u.ret >= t)).slice(-KEEP)));
   }
   function merge(...groups) {
@@ -912,7 +915,7 @@ window.UPLOADS = (() => {
     const e = { video_id: v.id, dep: r.dep, arr: r.arr, dep_date: r.dep_date, ret_date: retOf(r), nights: r.nights ?? null, price: r.price,
       how: more.how || (back && back.how) || "pc", privacy: (v.status && v.status.privacyStatus) || more.privacy || "",
       channel: (v.snippet && v.snippet.channelTitle) || "", uploaded_at: new Date().toISOString() };
-    list = merge(list, [e]); keepLocal(e); emit();
+    list = merge(list, [e]); keepLocal(e, more.want); emit();
     if (back && back.save) {
       try { await back.save(e); }
       catch (err) { note = "올린 기록을 이 브라우저에만 남겼어요 (" + err.message + ")"; emit(); }
@@ -1009,9 +1012,21 @@ window.UPLOADS = (() => {
     const upBtn = (dupe, resume) => { const b = g("yt-up"); b.textContent = resume ? "▶ 이어서 올리기" : dupe ? "▶ 그래도 유튜브에 올리기" : "▶ 유튜브 업로드"; b.hidden = false; };
 
     // ---------- 업로드 기록 (같은 특가를 두 번 올리지 않게) ----------
-    // 기록은 위 window.UPLOADS 가 맡아요 (자동·PC·폰에서 올린 것을 함께 봐요).
-    const upFind = (r) => window.UPLOADS.find(r);
-    const upAdd = (r, v) => window.UPLOADS.add(r, v, { privacy: g("yt-priv").value });
+    // 찾기·남기기는 위 window.UPLOADS 가 맡아요 (자동·PC·폰에서 올린 것을 함께 봐요).
+    // 이 브라우저 localStorage "yt_uploads" 에도 같은 모양으로 남아서, 공개로 올리려던 것(want)·확인 결과는 여기서 읽고 고쳐요.
+    const UP_KEY = "yt_uploads", UP_MAX = 300;
+    const upKey = (r) => [r.dep, r.arr, r.dep_date, r.ret_date].join("|");
+    const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    function upLoad() {
+      let list = []; try { list = JSON.parse(ls.get(UP_KEY) || "[]"); } catch {}
+      return Array.isArray(list) ? list.filter((u) => u && u.key && u.id) : [];
+    }
+    function upSave(list) { // 돌아오는 날이 지난 기록은 지우고, 최근 것만 남겨요
+      const t = today(); ls.set(UP_KEY, JSON.stringify(list.filter((u) => !u.ret || u.ret >= t).slice(-UP_MAX)));
+    }
+    const upFind = (r) => window.UPLOADS.find(r); // same: 가격까지 같은지
+    const upAdd = (r, v) => window.UPLOADS.add(r, v, { privacy: g("yt-priv").value, want: (v.status && v.status.privacyStatus) || g("yt-priv").value });
+    function upMark(id, f) { const list = upLoad(), u = list.filter((x) => x.id === id).pop(); if (u) { Object.assign(u, f); upSave(list); } }
     const shortUrl = (id) => "https://youtube.com/shorts/" + encodeURIComponent(id);
     const when = (iso) => { const d = new Date(iso); return isNaN(d) ? "예전" : `${d.getMonth() + 1}월 ${d.getDate()}일`; };
     const link = (id) => `<a href="${shortUrl(id)}" target="_blank" rel="noopener">${shortUrl(id)}</a>`;
@@ -1181,43 +1196,75 @@ window.UPLOADS = (() => {
       return new Error(`업로드 실패 (${x.status}) ${m}`);
     }
 
-    // 유튜브가 영상 처리를 끝낼 때까지 기다려요. 쇼츠는 처리 전에 썸네일을 올리면 적용이 안 될 수 있다고 유튜브 문서에 나와 있어요.
-    // 처리 상태는 youtube.readonly 권한이 있어야 볼 수 있어서, 없으면 일정 시간만 기다려요.
+    // 유튜브가 영상 처리를 끝낼 때까지 기다리면서 올라간 상태(거부, 처리 실패, 공개 범위)도 같이 읽어요.
+    // 쇼츠는 처리 전에 썸네일을 올리면 적용이 안 될 수 있다고 유튜브 문서에 나와 있어요.
+    // 상태는 youtube.readonly 권한이 있어야 볼 수 있어서, 없으면 일정 시간만 기다려요 (r: "blind").
+    // 돌려주는 값: { r: "ok" | "bad" | "slow" | "blind", st: 마지막으로 읽은 상태 }
+    const STATUS_URL = "https://www.googleapis.com/youtube/v3/videos?part=status,processingDetails&id=";
+    const stOf = (v) => {
+      const s = (v && v.status) || {}, pd = (v && v.processingDetails) || {};
+      return { upload: s.uploadStatus || "", privacy: s.privacyStatus || "", rejection: s.rejectionReason || "", failure: s.failureReason || "", processing: pd.processingStatus || "" };
+    };
     async function waitReady(tok, id, show) {
-      const url = "https://www.googleapis.com/youtube/v3/videos?part=processingDetails&id=" + encodeURIComponent(id);
+      let st = null;
       for (let n = 0; n < THUMB_WAIT.tries; n++) {
         await sleep(THUMB_WAIT.every);
-        let st = "";
         try {
-          const r = await fetch(url, { headers: { Authorization: "Bearer " + tok } });
-          if (r.status === 401 || r.status === 403) { show(`${THUMB_WAIT.blind}초쯤`); await sleep(THUMB_WAIT.blind); return "blind"; }
-          const it = r.ok && (await r.json()).items; const pd = it && it[0] && it[0].processingDetails;
-          st = (pd && pd.processingStatus) || "";
+          const r = await fetch(STATUS_URL + encodeURIComponent(id), { headers: { Authorization: "Bearer " + tok } });
+          if (r.status === 401 || r.status === 403) { show(`${THUMB_WAIT.blind}초쯤`); await sleep(THUMB_WAIT.blind); return { r: "blind", st }; }
+          const it = r.ok && (await r.json()).items; if (it && it[0]) st = stOf(it[0]);
         } catch {}
-        if (st === "succeeded") return "ok";
-        if (st === "failed" || st === "terminated") return "bad";
+        if (st && (st.upload === "rejected" || st.upload === "failed" || st.processing === "failed" || st.processing === "terminated")) return { r: "bad", st };
+        if (st && (st.processing === "succeeded" || st.upload === "processed")) return { r: "ok", st };
         show(`${(n + 1) * THUMB_WAIT.every}초째`);
       }
-      return "slow";
+      return { r: "slow", st };
+    }
+    const PRIV = { private: "비공개", unlisted: "일부 공개", public: "공개" };
+    // 올린 뒤 확인 결과를 한 줄로 (PC 자동 업로드 auto_shorts.py 의 problem_of 와 같은 기준).
+    // bad: 사람이 봐야 하는 문제가 있으면 true
+    function verdict(w, want) {
+      const st = w.st || {};
+      if (st.upload === "rejected") return { bad: true, text: `⚠ 유튜브가 영상을 거부했어요 (${st.rejection || "이유 모름"})` };
+      if (st.upload === "failed" || st.processing === "failed" || st.processing === "terminated") return { bad: true, text: `⚠ 유튜브가 영상 처리에 실패했어요 (${st.failure || "이유 모름"})` };
+      if (want && want !== "private" && st.privacy === "private") {
+        return { bad: true, text: `⚠ ${PRIV[want]}로 올렸는데 유튜브가 비공개로 바꿨어요. 구글 클라우드 프로젝트가 YouTube API 감사를 받지 않으면 API로 올린 영상은 비공개로만 남아요. YouTube 스튜디오에서 공개로 바꿀 수 있는지 확인해 주세요` };
+      }
+      if (w.r === "blind") return { bad: false, text: "유튜브 상태는 확인하지 못했어요 (채널 읽기 권한이 없어요). 링크를 열어 직접 확인해 주세요" };
+      if (w.r === "slow") return { bad: false, text: "유튜브가 아직 영상을 처리하는 중이에요. 잠시 뒤 링크를 열어 확인해 주세요" };
+      return { bad: false, text: `유튜브 확인 완료: ${PRIV[st.privacy] || PRIV[want] || ""}로 잘 올라갔어요` };
     }
     // 표지 사진을 유튜브 썸네일로 (실패해도 영상 업로드는 그대로).
-    // 쇼츠 맞춤 썸네일은 유튜브가 일부 채널(파트너 프로그램 등)에만 허용해요. 허용되지 않으면 유튜브가 거절해요.
-    async function setThumb(tok, id, jpg, show = () => {}) {
-      const fail = "⚠ 표지 사진은 썸네일로 못 올렸어요";
-      const hint = ". 쇼츠 맞춤 썸네일은 유튜브가 허용한 채널만 넣을 수 있어요. 허용된 채널이면 '표지 사진 받기'로 받아 PC의 YouTube 스튜디오(콘텐츠 → Shorts)에서 넣을 수 있어요";
+    // 쇼츠 맞춤 썸네일은 전화번호 인증을 마친 채널만 넣을 수 있고(YouTube 고급 기능), 채널마다 하루에 넣을 수 있는 개수도 정해져 있어요.
+    // 썸네일은 쇼츠 피드(넘겨 보는 화면)에는 안 보이고, 채널 Shorts 탭 같은 목록에 보여요. 바뀐 게 보이기까지 시간이 걸릴 수 있어요.
+    const THUMB_FAIL = "⚠ 표지 사진은 썸네일로 못 올렸어요";
+    const THUMB_HINT = ". 쇼츠 맞춤 썸네일은 전화번호 인증을 마친 채널만 넣을 수 있고(youtube.com/verify), 하루에 넣을 수 있는 개수도 정해져 있어요. '표지 사진 받기'로 받아 PC의 YouTube 스튜디오(콘텐츠 → Shorts)에서 직접 넣을 수도 있어요";
+    async function thumbPost(tok, id, jpg) { // 한 번 올리기. 연결이 끊기거나 유튜브 서버 오류면 두 번 더 해 봐요
+      let x = null;
+      for (let n = 0; n < 3; n++) {
+        try { x = await xhr("POST", "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?uploadType=media&videoId=" + encodeURIComponent(id), tok, { "Content-Type": "image/jpeg" }, jpg); }
+        catch (e) { x = { status: 0, responseText: "", err: e.message }; }
+        if (x.status === 200 || (x.status && x.status < 500 && x.status !== 429)) break;
+        await sleep(THUMB_WAIT.every);
+      }
+      let why = ""; try { const e = JSON.parse(x.responseText).error; why = (e.errors && e.errors[0] && e.errors[0].reason) || e.message || ""; } catch {}
+      return { ok: x.status === 200, status: x.status, why: why || x.err || String(x.status) };
+    }
+    const thumbText = (t, w) => t.ok
+      ? "표지 사진도 썸네일로 올렸어요 (쇼츠 피드에는 안 보이고 채널 Shorts 탭 등에 보여요. 바뀐 게 보이기까지 시간이 걸릴 수 있어요)" + (w && w.r === "slow" ? ". 유튜브 처리가 오래 걸려서 적용이 안 될 수도 있어요" : "")
+      : THUMB_FAIL + ` · ${t.why}` + (t.status === 403 ? THUMB_HINT : "");
+    // 처리가 끝난 뒤에 올리기 (쇼츠는 처리 전에 올리면 적용이 안 될 수 있다고 유튜브 문서에 나와 있어요). w: 이미 기다린 결과가 있으면 다시 기다리지 않아요
+    async function setThumb(tok, id, jpg, show = () => {}, w = null) {
       try {
-        const w = await waitReady(tok, id, (s) => show(`유튜브가 영상을 처리하는 중이라 기다렸다가 썸네일을 올려요 (${s}, 이 창을 닫지 마세요)`));
-        if (w === "bad") return fail + " · 유튜브가 영상 처리를 끝내지 못했어요";
-        const x = await xhr("POST", "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?uploadType=media&videoId=" + encodeURIComponent(id), tok, { "Content-Type": "image/jpeg" }, jpg);
-        if (x.status === 200) return "표지 사진도 썸네일로 올렸어요 (쇼츠 피드에는 썸네일이 안 보이고, 채널 Shorts 탭 등에 보여요)" + (w === "slow" ? ". 유튜브 처리가 오래 걸려서 적용이 안 될 수도 있어요" : "");
-        let why = ""; try { const e = JSON.parse(x.responseText).error; why = (e.errors && e.errors[0] && e.errors[0].reason) || e.message || ""; } catch {}
-        return fail + (why ? ` · ${why}` : ` · ${x.status}`) + (x.status === 403 ? hint : "");
-      } catch (e) { return fail + " · " + e.message; }
+        if (!w) w = await waitReady(tok, id, (s) => show(`유튜브가 영상을 처리하는 중이라 기다렸다가 썸네일을 올려요 (${s}, 이 창을 닫지 마세요)`));
+        if (w.r === "bad") return THUMB_FAIL + " · 유튜브가 영상 처리를 끝내지 못했어요";
+        return thumbText(await thumbPost(tok, id, jpg), w);
+      } catch (e) { return THUMB_FAIL + " · " + e.message; }
     }
     async function send(tokP) {
       const job = cur; // 업로드 도중 새 영상을 만들어도 이 영상 기록은 섞이지 않게
       if (!job || !job.blob || job.busy) return;
-      const b = g("yt-up"); b.disabled = true; job.busy = true;
+      const b = g("yt-up"); b.disabled = true; job.busy = true; job.want = g("yt-priv").value;
       try {
         msg("구글 로그인 확인 중...");
         const tok = await tokP;
@@ -1225,10 +1272,23 @@ window.UPLOADS = (() => {
         job.loc = null; upAdd(job.row, v);
         const ch = v.snippet && v.snippet.channelTitle ? { id: v.snippet.channelId, title: v.snippet.channelTitle } : null;
         if (ch) chKeep(ch);
-        const priv = { private: "비공개", unlisted: "일부 공개", public: "공개" }[(v.status && v.status.privacyStatus) || g("yt-priv").value] || "";
-        const done = `✅ ${ch ? esc(chName(ch)) + " 채널에 " : ""}업로드 완료 (${priv}) · ${link(v.id)}`;
-        if (job === cur) { msg(done + (job.cover ? " · 썸네일 올릴 준비 중..." : ""), true); b.hidden = true; }
-        if (job.cover) { const t = await setThumb(tok, v.id, job.cover, (s) => { if (job === cur) msg(done + " · " + esc(s), true); }); if (job === cur) msg(done + " · " + esc(t), true); }
+        const want = (v.status && v.status.privacyStatus) || job.want;
+        const done = `✅ ${ch ? esc(chName(ch)) + " 채널에 " : ""}업로드 완료 (${PRIV[want] || ""}) · ${link(v.id)}`;
+        const show = (t) => { if (job === cur) msg(done + " · " + esc(t), true); };
+        if (job === cur) b.hidden = true;
+        // 썸네일은 올리자마자 한 번 넣어 둬요. 폰 화면이 꺼지거나 창을 닫아 아래 확인이 끊겨도 썸네일은 들어가 있게요.
+        let early = null;
+        if (job.cover) { show("표지 사진을 썸네일로 넣는 중..."); early = await thumbPost(tok, v.id, job.cover); }
+        // 올린 뒤 유튜브가 처리를 끝낼 때까지 상태를 확인해요 (거부, 처리 실패, 비공개로 바뀜).
+        // 처리가 끝나면 썸네일을 한 번 더 넣어요 (쇼츠는 처리 전에 넣은 썸네일이 적용 안 될 수 있어서).
+        const again = early && early.ok;
+        const w = await waitReady(tok, v.id, (s) => show(`유튜브가 영상을 처리하는지 확인하는 중 (${s}${again ? ", 끝나면 썸네일을 한 번 더 넣어요" : ""})`));
+        const vd = verdict(w, want);
+        upMark(v.id, { priv: (w.st && w.st.privacy) || want, chk: vd.bad ? "bad" : w.r });
+        let thumb = "";
+        if (early && !early.ok) thumb = thumbText(early, w); // 거절됐으면(인증 안 된 채널, 하루 개수 초과) 다시 해도 같아요
+        else if (again && w.r !== "bad") { show(vd.text + " · 썸네일 한 번 더 넣는 중..."); const t2 = await thumbPost(tok, v.id, job.cover); thumb = thumbText(t2.ok ? t2 : early, w); }
+        show(vd.text + (thumb ? " · " + thumb : ""));
         job.done = true;
       } catch (e) {
         if (job !== cur) return;
@@ -1236,6 +1296,36 @@ window.UPLOADS = (() => {
         msg("⚠ " + (e.retry ? "연결이 계속 끊겨서 멈췄어요: " : "") + e.message + left);
         upBtn(job.dupe && job.dupe.same, !!job.loc);
       } finally { job.busy = false; b.disabled = false; }
+    }
+    // ---------- 채널에 최근 올라간 쇼츠와 상태 (폰 대시보드 "올린 쇼츠 확인") ----------
+    // PC 자동 업로드로 올라간 것도 같은 채널이면 보여요. youtube.readonly 권한이 필요해요. 할당량은 한 번에 3 정도.
+    async function api(tok, path) {
+      const r = await fetch("https://www.googleapis.com/youtube/v3/" + path, { headers: { Authorization: "Bearer " + tok } });
+      if (r.status === 401) { token = null; try { sessionStorage.removeItem("yt_tok"); } catch {} throw new Error("구글 로그인이 만료됐어요. 한 번 더 눌러 주세요."); }
+      if (r.status === 403) throw new Error("채널 읽기 권한이 없어요. 영상 창의 '계정·채널 바꾸기'로 다시 로그인하면서 채널 보기 권한에 체크해 주세요.");
+      if (!r.ok) throw new Error("유튜브 조회 오류 " + r.status);
+      return r.json();
+    }
+    async function recent(tokP, n = 10) {
+      const tok = await tokP;
+      const ch = ((await api(tok, "channels?part=contentDetails,snippet&mine=true")).items || [])[0];
+      if (!ch) throw new Error("이 구글 계정에 유튜브 채널이 없어요.");
+      const pl = ch.contentDetails && ch.contentDetails.relatedPlaylists && ch.contentDetails.relatedPlaylists.uploads;
+      const ids = pl ? ((await api(tok, `playlistItems?part=contentDetails&maxResults=${n}&playlistId=${encodeURIComponent(pl)}`)).items || [])
+        .map((it) => it.contentDetails && it.contentDetails.videoId).filter(Boolean) : [];
+      const vids = ids.length ? (await api(tok, "videos?part=snippet,status,processingDetails&id=" + ids.map(encodeURIComponent).join(","))).items || [] : [];
+      const mine = upLoad();
+      const items = vids.map((v) => {
+        const st = stOf(v), rec = mine.filter((u) => u.id === v.id).pop();
+        const vd = verdict({ r: st.processing === "succeeded" || st.upload === "processed" ? "ok" : "slow", st }, rec && rec.want);
+        const state = st.upload === "rejected" ? "거부됨" : st.upload === "failed" || st.processing === "failed" || st.processing === "terminated" ? "처리 실패"
+          : st.processing && st.processing !== "succeeded" && st.upload !== "processed" ? "처리 중" : PRIV[st.privacy] || st.privacy || "?";
+        return { id: v.id, url: shortUrl(v.id), title: (v.snippet && v.snippet.title) || "", at: (v.snippet && v.snippet.publishedAt) || "",
+          privacy: st.privacy, state, bad: vd.bad || state === "거부됨" || state === "처리 실패", note: vd.bad ? vd.text.replace(/^⚠ /, "") : "" };
+      });
+      items.sort((a, b) => (a.at < b.at ? 1 : -1));
+      chKeep({ id: ch.id, title: ch.snippet && ch.snippet.title });
+      return { channel: ch.snippet && ch.snippet.title, items };
     }
     g("yt-up").addEventListener("click", () => { let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); } send(p); });
     if (cid() && g("yt-auto").checked) loadGis().catch(() => {});
@@ -1262,7 +1352,9 @@ window.UPLOADS = (() => {
           if (!d && token && token.ch) msg(`완성되면 ${chName(token.ch)} 채널에 자동으로 올려요.`);
         }, (e) => { msg("⚠ 자동 업로드 준비 실패: " + e.message + " (영상이 완성되면 업로드 버튼으로 올릴 수 있어요)"); cur.tok = null; });
       },
-      _uploads: { find: upFind, add: upAdd, load: () => window.UPLOADS.all() }, _upload: upload, _meta: meta, _retry: RETRY, _thumb: setThumb, _thumbWait: THUMB_WAIT, // 점검용
+      // 버튼을 누른 그 순간에 불러야 해요 (구글 로그인 창이 팝업 차단에 걸리지 않게)
+      recent(n) { let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); } return recent(p, n); },
+      _uploads: { find: upFind, add: upAdd, load: upLoad, all: () => window.UPLOADS.all(), mark: upMark }, _upload: upload, _meta: meta, _retry: RETRY, _thumb: setThumb, _thumbPost: thumbPost, _thumbWait: THUMB_WAIT, _wait: waitReady, _verdict: verdict, _recent: recent, // 점검용
       finished(blob, info = {}) {
         if (!cur) return; cur.blob = blob; cur.cover = info.cover || null;
         if (cur.tok && (info.silent || info.missing)) { // 목소리가 빠진 영상이 저절로 올라가지 않게

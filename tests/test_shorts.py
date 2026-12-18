@@ -190,6 +190,13 @@ class ShortsFileTest(unittest.TestCase):
     def test_dashboard_loads_shared_file(self):
         self.assertIn('<script src="ui/shorts.js"></script>', self.read("index.html"))
 
+    def test_dashboard_checks_uploaded_shorts(self):
+        dash = self.read("index.html")
+        self.assertIn('id="yt-recent-btn"', dash)  # 올린 쇼츠 확인 (PC 자동 업로드 포함)
+        self.assertIn("window.YT.recent(10)", dash)
+        shared = self.read("ui/shorts.js")
+        self.assertIn("const vd = verdict(w, want);", shared)  # 폰·PC 업로드 뒤 상태 확인
+
     def test_code_lives_in_one_place(self):
         shared = self.read("ui/shorts.js")
         self.assertIn("window.SHORTS =", shared)
@@ -242,9 +249,12 @@ class ShortsFileTest(unittest.TestCase):
         self.assertIn("if (t < COVER) return cover(c, r, I, media);", shared)  # 첫 화면은 다 보이는 표지
         self.assertIn("youtube/v3/thumbnails/set", shared)  # 업로드 뒤 표지를 썸네일로
         self.assertIn("cover: coverBlob", shared)
-        self.assertIn("part=processingDetails", shared)
+        self.assertIn("part=status,processingDetails", shared)
         self.assertIn("if (midScenes(durs, I).includes(i)) dealBand(c, r, I);", shared)  # 가운데 장면 특가 띠  # 쇼츠는 처리가 끝난 뒤에 썸네일을 올려야 적용돼요
-        self.assertLess(shared.index("await waitReady("), shared.index("youtube/v3/thumbnails/set"))
+        # 썸네일은 올리자마자 한 번(폰 화면이 꺼져도 들어가 있게), 유튜브 처리가 끝난 뒤 한 번 더 넣어요
+        send = shared[shared.index("async function send(tokP)"):]
+        self.assertLess(send.index("early = await thumbPost("), send.index("await waitReady(tok, v.id"))
+        self.assertLess(send.index("await waitReady(tok, v.id"), send.index("const t2 = await thumbPost("))
 
 
 @unittest.skipUnless(shutil.which("node"), "node 가 없어서 건너뜀")

@@ -50,8 +50,20 @@ const durs = I.scenes.map(() => 3.8);
 
 // 1) 첫 화면(표지)에는 도시·가격·날짜가 처음부터 다 그려져요
 calls.length = 0; S._draw(ctx, row, I, 0, durs, { photos: [{ img }], caps: [] });
-for (const want of ["오사카", "198,000", "왕복 총액", "01.15(금) ~ 01.18(월) · 3박4일", "▼ 12,000원 내림", "다른 날짜 평균보다 62,000원 싸요"]) assert(calls.includes(want), "표지에 없음: " + want);
-// 사진이 없어도 표지는 그려져요, 모든 시각에서 오류 없이 그려져요
+for (const want of ["인천 → 오사카 왕복 ✈", "198,000", "왕복 총액", "01.15(금) ~ 01.18(월) · 3박4일", "▼ 12,000원 내림", "다른 날짜 평균보다 62,000원 싸요"]) assert(calls.includes(want), "표지에 없음: " + want);
+// 1-0) 첫 1초(표지 → 훅): 노선과 진짜 가격이 매 순간 크게 보이고, 부풀린 가격이나 하얀 번쩍임으로 가려지지 않아요
+let flashes = 0;
+ctx.fillRect = () => { if (String(ctx.fillStyle).startsWith("rgba(255,255,255")) flashes++; };
+for (let t = 0; t <= S.COVER + 1.6; t += 0.05) {
+  calls.length = 0; S._draw(ctx, row, I, t, durs, { photos: [{ img }], caps: [] });
+  for (const want of ["인천 → 오사카 왕복 ✈", "198,000", "01.15(금) ~ 01.18(월) · 3박4일"]) assert(calls.includes(want), `${t.toFixed(2)}초에 없음: ` + want);
+  const prices = calls.filter((x) => /^\d{1,3}(,\d{3})+$/.test(x));
+  assert.deepStrictEqual([...new Set(prices)], ["198,000"], `${t.toFixed(2)}초에 다른 가격이 보임: ` + prices);
+}
+assert.strictEqual(flashes, 0, "표지 → 훅 사이에 하얗게 번쩍여요");
+calls.length = 0; S._draw(ctx, row, I, S.COVER + durs[0] + 0.05, durs, { photos: [{ img }], caps: [] }); // 다음 장면부터는 그대로 번쩍
+assert(flashes > 0, "장면 전환 번쩍임이 사라졌어요");
+delete ctx.fillRect;
 S._draw(ctx, row, I, 0, durs, { photos: [] });
 calls.length = 0;
 for (let t = 0; t < S.COVER + 19; t += 0.25) S._draw(ctx, row, I, t, durs, { photos: [{ img }, { img }], caps: [], credit: "Photos · x" });
@@ -105,12 +117,12 @@ assert(jt.every((t) => !/[가-힣]/.test(t)), "일본어 나레이션에 한글�
 assert(S._desc(jrow, J).some((l) => l.includes("お得") && l.includes("円")), S._desc(jrow, J));
 calls.length = 0;
 for (let t = 0; t < S.COVER + 19; t += 0.25) S._draw(ctx, jrow, J, t, J.scenes.map(() => 3.8), { photos: [{ img }], caps: [] });
-for (const want of ["ソウル", "福岡発 ✈", "往復総額", "10,360", "円", "この価格、安いの？", "今回の特価", "行き", "帰り", "2泊3日",
+for (const want of ["福岡 → ソウル 往復 ✈", "往復総額", "10,360", "円", "この価格、安いの？", "今回の特価", "行き", "帰り", "2泊3日",
   "スカイスキャナーで チェック ›", "チャンネル登録で 毎日 韓国行きセール", "✈ 韓国行き 格安航空券", "ソウル 往復 10,360円"]) assert(calls.includes(want), "일본어 장면에 없음: " + want);
 const jdrawn = calls.filter((x) => /[가-힣]/.test(x) && !x.startsWith("Photos"));
 assert.deepStrictEqual(jdrawn, [], "일본어 영상 화면에 한글이 있음");
 calls.length = 0; S._draw(ctx, jrow, J, 0, J.scenes.map(() => 3.8), { photos: [{ img }], caps: [] });
-for (const want of ["福岡発 往復 ✈", "ソウル", "10,360", "01.16(土) ~ 01.18(月) · 2泊3日"]) assert(calls.includes(want), "일본어 표지에 없음: " + want);
+for (const want of ["福岡 → ソウル 往復 ✈", "10,360", "01.16(土) ~ 01.18(月) · 2泊3日"]) assert(calls.includes(want), "일본어 표지에 없음: " + want);
 // 자막: 일본어 문장 부호로 문장을 나눠요
 const jc = S._caps("ソウル往復が、 約10,360円？ 今 この価格です！ 直行便で、 出発。", null, 6);
 assert.deepStrictEqual(jc.map((k) => k.ws.map((w) => w.w).join("")), ["ソウル往復が、約10,360円？", "今この価格です！", "直行便で、出発。"]);
@@ -173,6 +185,58 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   states = ["failed"]; xs = []; xs.sent = 0;
   t = await T._thumb("tok", "vid3", { size: 1 });
   assert(t.includes("처리를 끝내지 못했어요") && xs.sent === 0, t);
+  // 7-1) 올린 뒤 상태 확인: 처리가 끝날 때까지 상태를 읽고, 거부·처리 실패·비공개로 바뀜을 알려요 (PC 자동 업로드와 같은 기준)
+  const vid = (status, proc) => ({ status, processingDetails: { processingStatus: proc } });
+  let resp = [];
+  global.fetch = async (u) => { const r = resp.shift(); return r === 403 ? { ok: false, status: 403 } : { ok: true, status: 200, json: async () => ({ items: [r] }) }; };
+  resp = [vid({ uploadStatus: "uploaded", privacyStatus: "public" }, "processing"), vid({ uploadStatus: "processed", privacyStatus: "public" }, "succeeded")];
+  let w = await T._wait("tok", "v1", () => {});
+  assert.strictEqual(w.r, "ok"); let vd = T._verdict(w, "public");
+  assert(!vd.bad && vd.text.includes("공개로 잘 올라갔어요"), vd.text);
+  resp = [vid({ uploadStatus: "processed", privacyStatus: "private" }, "succeeded")];
+  vd = T._verdict(await T._wait("tok", "v2", () => {}), "public");
+  assert(vd.bad && vd.text.includes("비공개로 바꿨어요") && vd.text.includes("YouTube 스튜디오"), vd.text);
+  assert(!T._verdict({ r: "ok", st: { privacy: "private", processing: "succeeded" } }, "private").bad, "비공개로 올린 건 문제가 아니에요");
+  resp = [vid({ uploadStatus: "rejected", rejectionReason: "duplicate", privacyStatus: "public" }, "processing")];
+  w = await T._wait("tok", "v3", () => {}); assert.strictEqual(w.r, "bad");
+  vd = T._verdict(w, "public"); assert(vd.bad && vd.text.includes("거부했어요 (duplicate)"), vd.text);
+  resp = [vid({ uploadStatus: "uploaded" }, "failed")];
+  vd = T._verdict(await T._wait("tok", "v4", () => {}), "public"); assert(vd.bad && vd.text.includes("처리에 실패했어요"), vd.text);
+  resp = [403];
+  vd = T._verdict(await T._wait("tok", "v5", () => {}), "public"); assert(!vd.bad && vd.text.includes("확인하지 못했어요"), vd.text);
+  resp = Array(5).fill(vid({ uploadStatus: "uploaded", privacyStatus: "public" }, "processing"));
+  vd = T._verdict(await T._wait("tok", "v6", () => {}), "public"); assert(!vd.bad && vd.text.includes("아직 영상을 처리하는 중"), vd.text);
+  // 썸네일은 이미 기다린 결과가 있으면 다시 기다리지 않아요
+  fetched = 0; global.fetch = async () => { fetched++; throw new Error("안 불려야 해요"); }; xs = [{ status: 200 }];
+  t = await T._thumb("tok", "v7", { size: 1 }, () => {}, { r: "ok", st: null });
+  assert(t.startsWith("표지 사진도 썸네일로 올렸어요") && fetched === 0, t);
+  // 썸네일 올리기는 유튜브 서버 오류면 다시 해 보고, 거절(403)은 바로 멈춰요
+  xs = [{ status: 503 }, { status: 200 }]; xs.sent = 0;
+  let tp = await T._thumbPost("tok", "v8", { size: 1 }); assert(tp.ok && xs.sent === 2, JSON.stringify(tp));
+  xs = [{ status: 403, body: JSON.stringify({ error: { errors: [{ reason: "forbidden" }] } }) }]; xs.sent = 0;
+  tp = await T._thumbPost("tok", "v9", { size: 1 }); assert(!tp.ok && tp.status === 403 && tp.why === "forbidden" && xs.sent === 1, JSON.stringify(tp));
+  // 7-2) 채널에 최근 올라간 쇼츠 (폰 대시보드 "올린 쇼츠 확인"): PC 자동 업로드로 올라간 것도 같은 채널이면 보여요
+  const mem = {}; global.localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } };
+  T._uploads.add({ dep: "ICN", arr: "KIX", dep_date: "2099-01-01", ret_date: "2099-01-04", price: 1 }, { id: "mine", status: { privacyStatus: "public" } });
+  const seen = [];
+  global.fetch = async (u) => {
+    seen.push(u); const j = (x) => ({ ok: true, status: 200, json: async () => x });
+    if (u.includes("/channels?")) return j({ items: [{ id: "UC1", snippet: { title: "항공권 채널" }, contentDetails: { relatedPlaylists: { uploads: "UU1" } } }] });
+    if (u.includes("/playlistItems?")) return j({ items: ["a", "mine", "c", "d"].map((v) => ({ contentDetails: { videoId: v } })) });
+    return j({ items: [
+      { id: "a", snippet: { title: "공개 영상", publishedAt: "2026-12-18T05:40:00Z" }, ...vid({ uploadStatus: "processed", privacyStatus: "public" }, "succeeded") },
+      { id: "mine", snippet: { title: "바뀐 영상", publishedAt: "2026-12-18T05:50:00Z" }, ...vid({ uploadStatus: "processed", privacyStatus: "private" }, "succeeded") },
+      { id: "c", snippet: { title: "거부", publishedAt: "2026-12-17T05:40:00Z" }, ...vid({ uploadStatus: "rejected", rejectionReason: "duplicate", privacyStatus: "public" }, "terminated") },
+      { id: "d", snippet: { title: "처리 중", publishedAt: "2026-12-18T06:00:00Z" }, ...vid({ uploadStatus: "uploaded", privacyStatus: "public" }, "processing") },
+    ] });
+  };
+  const rec = await T._recent(Promise.resolve("tok"), 10);
+  assert.strictEqual(rec.channel, "항공권 채널");
+  assert.deepStrictEqual(rec.items.map((i) => [i.id, i.state, i.bad]), [["d", "처리 중", false], ["mine", "비공개", true], ["a", "공개", false], ["c", "거부됨", true]]);
+  assert(rec.items[1].note.startsWith("공개로 올렸는데"), rec.items[1].note); // 이 브라우저에서 공개로 올린 기록이 있어서 알 수 있어요
+  assert(seen[2].includes("id=a,mine,c,d") && seen[2].includes("part=snippet,status,processingDetails"), seen[2]);
+  global.fetch = async () => ({ ok: false, status: 403 });
+  await assert.rejects(T._recent(Promise.resolve("tok")), /채널 읽기 권한/);
   // 8) 환율: 유럽중앙은행 기준율을 먼저, 이상한 값은 버리고, 다 안 되면 null
   let urls = [];
   let fx = await S._jpyRate(async (u) => { urls.push(u); return { ok: true, json: async () => ({ date: "2026-12-16", base: "KRW", quote: "JPY", rate: 0.1057 }) }; });
@@ -189,9 +253,9 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   urls = []; global.fetch = undefined;
 
   // 유튜브에 올린 기록 (UPLOADS): 자동·PC·폰 기록을 합치고, 예전 이 브라우저 기록은 옮겨요
-  const U = window.UPLOADS, mem = {};
-  global.localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } };
-  mem.yt_uploads = JSON.stringify([{ key: "ICN|FUK|2027-02-01|2027-02-03", id: "OLD1", price: 90000, ret: "2099-02-03", at: "2026-12-10T01:00:00Z" }]);
+  const U = window.UPLOADS, mem2 = {};
+  global.localStorage = { getItem: (k) => (k in mem2 ? mem2[k] : null), setItem: (k, v) => { mem2[k] = String(v); } };
+  mem2.yt_uploads = JSON.stringify([{ key: "ICN|FUK|2027-02-01|2027-02-03", id: "OLD1", price: 90000, ret: "2099-02-03", at: "2026-12-10T01:00:00Z" }]);
   const saved = [];
   const far = [{ video_id: "AUTO1", dep: "ICN", arr: "KIX", dep_date: "2027-01-15", ret_date: "2027-01-18", nights: 3, price: 198000, how: "auto", uploaded_at: "2026-12-18T05:30:00+09:00" }];
   let changes = 0; U.onChange(() => changes++);
@@ -208,7 +272,7 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   assert.strictEqual(U.confirmAgain({ ...row, dep_date: "2030-01-01" }, () => { throw new Error("묻지 말아야 해요"); }), true);
   await U.add({ ...row, dep_date: "2027-03-01", ret_date: "2027-03-04" }, { id: "NEW1", status: { privacyStatus: "public" } });
   assert.strictEqual(saved.pop().video_id, "NEW1");
-  assert(JSON.parse(mem.yt_uploads).some((u) => u.id === "NEW1")); // 이 브라우저에도 남겨요
+  assert(JSON.parse(mem2.yt_uploads).some((u) => u.id === "NEW1")); // 이 브라우저에도 남겨요
   assert.strictEqual(U.find({ ...row, dep_date: "2027-03-01", ret_date: "2027-03-04" }).how, "pc");
   console.log("ALL OK");
 })().catch((e) => { console.error(e); process.exit(1); });
