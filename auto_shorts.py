@@ -551,16 +551,44 @@ def problem_of(st: dict, want: str) -> str:
     return ""
 
 
-def set_thumbnail(session, at: str, vid: str, jpg: bytes) -> str:
-    """표지 사진을 썸네일로 (쇼츠 맞춤 썸네일을 허용하지 않는 채널이면 유튜브가 거절해요. 영상에는 영향 없음)."""
-    if not jpg:
-        return ""
-    try:
-        r = session.post(THUMB_URL + urllib.parse.quote(vid), data=jpg,
-                         headers={"Authorization": "Bearer " + at, "Content-Type": "image/jpeg"}, timeout=60)
-        return "썸네일도 올렸어요" if r.status_code == 200 else f"썸네일은 못 올렸어요 ({r.status_code})"
-    except Exception as e:
-        return f"썸네일은 못 올렸어요 ({e.__class__.__name__})"
+THUMB_HINT = ("쇼츠 맞춤 썸네일은 전화번호 인증을 마친 채널만 넣을 수 있고(youtube.com/verify), "
+              "하루에 넣을 수 있는 개수도 정해져 있어요")
+
+
+def post_thumbnail(session, at: str, vid: str, jpg: bytes, sleep=time.sleep) -> tuple:
+    """표지 사진을 썸네일로 한 번 올려요. 끊기거나 유튜브 서버 오류면 두 번 더. (성공 여부, 상태 코드, 이유)"""
+    code, why = 0, ""
+    for n in range(3):
+        try:
+            r = session.post(THUMB_URL + urllib.parse.quote(vid), data=jpg,
+                             headers={"Authorization": "Bearer " + at, "Content-Type": "image/jpeg"}, timeout=60)
+            code = r.status_code
+            if code == 200:
+                return True, code, ""
+            try:
+                e = r.json().get("error") or {}
+                why = ((e.get("errors") or [{}])[0].get("reason") or e.get("message") or "")
+            except Exception:
+                why = ""
+            if code < 500 and code != 429:
+                break
+        except Exception as e:
+            code, why = 0, e.__class__.__name__
+        if n < 2:
+            sleep(10)
+    return False, code, why or str(code)
+
+
+def thumb_text(res: tuple) -> str:
+    ok, code, why = res
+    if ok:
+        return "썸네일도 넣었어요 (채널 Shorts 탭에 보이기까지 시간이 걸릴 수 있어요)"
+    return f"썸네일은 못 넣었어요 ({why})" + (". " + THUMB_HINT if code == 403 else "")
+
+
+def set_thumbnail(session, at: str, vid: str, jpg: bytes, sleep=time.sleep) -> str:
+    """표지 사진을 썸네일로 (영상에는 영향 없음)."""
+    return thumb_text(post_thumbnail(session, at, vid, jpg, sleep)) if jpg else ""
 
 
 # ------------------------------------------------------------------------------
@@ -669,17 +697,26 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                 vid = v["id"]
                 state = mark_done(load_json(STATE_FILE, {}), today, d, {"id": vid, "what": what, "at": datetime.now().isoformat(timespec="seconds")})
                 save_json(STATE_FILE, state)
+                # 썸네일은 올리자마자 한 번 넣고, 유튜브 처리가 끝나면 한 번 더 넣어요
+                # (쇼츠는 처리 전에 넣은 썸네일이 적용 안 될 수 있어요. 거절됐으면 다시 해도 같아서 한 번만).
+                cover = res.get("cover")
+                early = post_thumbnail(session, at, vid, cover) if cover else None
                 st = check_status(session, at, vid)
-                thumb = set_thumbnail(session, at, vid, res.get("cover"))
                 problem = problem_of(st, cfg["privacy"])
+                thumb = ""
+                if early and early[0] and not problem.startswith("유튜브가 영상을"):
+                    again = post_thumbnail(session, at, vid, cover)
+                    thumb = thumb_text(again if again[0] else early)
+                elif early:
+                    thumb = thumb_text(early)
                 priv = {"public": "공개", "unlisted": "일부 공개", "private": "비공개"}.get(st.get("privacyStatus") or cfg["privacy"], "")
                 say(f"[{name}] 업로드 완료 ({priv}): {short_url(vid)}" + (f" · {thumb}" if thumb else "") + (f" · ⚠ {problem}" if problem else ""))
                 if problem:
                     code = 1
-                    notify(f"쇼츠 올렸지만 확인 필요 · {name}", f"{what}\n{problem}\n{short_url(vid)}", click=short_url(vid),
-                           tags=["warning"], priority=4)
+                    notify(f"쇼츠 올렸지만 확인 필요 · {name}", f"{what}\n{problem}\n{short_url(vid)}" + (f"\n{thumb}" if thumb else ""),
+                           click=short_url(vid), tags=["warning"], priority=4)
                 else:
-                    notify(f"쇼츠 올렸어요 · {name}", f"{what}\n{priv} · {short_url(vid)}", click=short_url(vid))
+                    notify(f"쇼츠 올렸어요 · {name}", f"{what}\n{priv} · {short_url(vid)}" + (f"\n{thumb}" if thumb else ""), click=short_url(vid))
             except Exception as e:
                 code = 1
                 say(f"[{name}] 업로드 실패: {e}")
