@@ -330,6 +330,9 @@ class RunTests(unittest.TestCase):
             mock.patch.object(au, "render", fake_render),
             mock.patch.object(au, "notify", lambda title, msg, click=None, tags=None, priority=3: self.alerts.append((title, msg, click))),
             mock.patch.object(au, "check_status", lambda s, at, vid: {"uploadStatus": "processed", "privacyStatus": "public"}),
+            mock.patch.object(au.shorts_log, "FILE", data / "shorts_uploads.json"),  # 업로드 기록 (Supabase 없이)
+            mock.patch.object(au.shorts_log, "CONFIG", self.tmp / "no_supabase.json"),
+            mock.patch.dict(os.environ, {"SUPABASE_URL": "", "SUPABASE_SERVICE_KEY": ""}),
         ]
         for p in patches:
             p.start()
@@ -358,6 +361,19 @@ class RunTests(unittest.TestCase):
         self.renders.clear()
         self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([])), 0)
         self.assertEqual(self.renders, [])
+
+    def test_upload_is_recorded_and_not_repeated(self):
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=self.youtube()), 0)
+        ups = au.shorts_log.all_uploads()["uploads"]
+        self.assertEqual([(u["video_id"], u["how"], u["dep"], u["arr"], u["ret_date"]) for u in ups],
+                         [("VID1", "auto", "GMP", "NRT", "2027-01-18"), ("VID2", "auto", "FUK", "ICN", ups[1]["ret_date"])])
+        self.assertEqual(ups[0]["price"], 170000)
+        # 다음 날 같은 항공권이 같은 가격이면 그다음으로 싼 표를 골라요
+        state_file = au.STATE_FILE
+        state_file.unlink()
+        self.renders.clear()
+        au.run(day=DAY, today=TODAY, session=self.youtube())
+        self.assertNotIn("GMP-NRT", [r[0]["dep"] + "-" + r[0]["arr"] for r in self.renders])
 
     def test_thumbnail_twice_and_in_alert(self):
         token = Resp(200, {"access_token": "AT"})

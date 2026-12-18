@@ -46,6 +46,15 @@ a.sky { display: block; font-size: 12px; margin-top: 2px; }
 .tabs button { flex: 1; display: grid; gap: 1px; text-align: left; font-size: 17px; font-weight: 800; padding: 8px 12px; border-radius: 12px; }
 .tabs button small { font-size: 12px; font-weight: 400; opacity: .75; }
 .tabs button[aria-selected="true"] { background: CanvasText; color: Canvas; border-color: CanvasText; }
+/* 유튜브에 이미 올린 항공권 (ui/shorts.js 의 UPLOADS) */
+tr.up td { background: rgba(46, 204, 113, .12); }
+tr.up td:first-child { box-shadow: inset 6px 0 #2ecc71; }
+tr.up.over { opacity: .8; }
+a.up-badge { display: inline-block; margin-bottom: 4px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 800;
+  background: #2ecc71; color: #062b14; text-decoration: none; white-space: nowrap; }
+a.up-badge.up-old { background: transparent; color: #1f9d55; border: 1px solid #2ecc71; }
+button.mk.again { opacity: .7; border-style: dashed; }
+td.mkc { text-align: right; }
 </style>
 </head>
 <body>
@@ -135,6 +144,7 @@ const WD = ["일","월","화","수","목","금","토"];
 const DOMESTIC = { ICN:"인천", GMP:"김포", PUS:"부산(김해)", TAE:"대구", CJJ:"청주" };
 const JAPAN = { FUK:"후쿠오카", KIX:"오사카(간사이)", NRT:"도쿄(나리타)", CTS:"삿포로", OKA:"오키나와", NGO:"나고야", OIT:"오이타", KMJ:"구마모토" };
 const BOARD = window.BOARD; // 결과 거르기는 ui/board.js (PC 검색 화면과 같이 씀)
+const UPLOADS = window.UPLOADS; // 유튜브에 올린 쇼츠 기록 (ui/shorts.js, 아래 UPLOADS.use 참고)
 const $ = (id) => document.getElementById(id);
 (function guard() {
   let bad = SUPABASE_ANON_KEY.startsWith("sb_secret_");
@@ -231,9 +241,11 @@ function render() {
   const mine = rows.filter((r) => BOARD.dirOf(r, Object.keys(JAPAN)) === dir);
   const last = mine.reduce((m, r) => (r.scanned_at > m ? r.scanned_at : m), "");
   $("sub").textContent = BOARD.summary(res, $("only-today").checked);
+  const upn = UPLOADS.note();
   $("info").textContent = mine.length
     ? `기준 이하 ${okCount}건 · 표시 ${list.length}건 · 마지막 수집 ${last.replace("T", " ").slice(0, 16)}`
     : (dir === "jp" ? "아직 일본 출발 가격이 없어요. PC에서 일본 탭으로 검색하거나 매일 자동 검색이 돈 뒤에 보여요." : "아직 검색된 가격이 없어요.");
+  if (upn) $("info").textContent += " · " + upn;
 
   const tb = $("rows");
   tb.textContent = "";
@@ -254,8 +266,15 @@ function render() {
     tr.insertCell().textContent = `${r.nights}박${r.nights + 1}일 · ${r.ret.slice(5).replace("-", "/")}(${WD[r.rwd]}) 귀국`;
     const p = tr.insertCell(); p.className = "p"; p.textContent = r.price.toLocaleString("ko-KR") + "원";
     const b = document.createElement("button"); b.type = "button"; b.className = "mk"; b.textContent = "🎬 동영상 만들기";
-    b.addEventListener("click", () => makeShort(r));
-    tr.insertCell().append(b);
+    b.addEventListener("click", () => { if (UPLOADS.confirmAgain(r)) makeShort(r); });
+    const c5 = tr.insertCell(); c5.className = "mkc";
+    // 유튜브에 이미 올린 항공권: 줄을 초록으로, "✅ 유튜브 올림" 링크, 버튼은 "다시 만들기"(누르면 한 번 더 물어봐요)
+    const up = UPLOADS.badge(r);
+    if (up) {
+      tr.classList.add("up"); c5.append(up, document.createElement("br"));
+      if (UPLOADS.find(r).same) { b.textContent = "↻ 다시 만들기"; b.classList.add("again"); }
+    }
+    c5.append(b);
   });
 }
 
@@ -273,6 +292,7 @@ async function load() {
   }
   rows = all.map(enrich);
   render();
+  UPLOADS.refresh(); // 유튜브에 올린 쇼츠 기록 (자동·PC·폰)
 }
 
 async function boot() {
@@ -304,6 +324,26 @@ Object.keys(SAVE).forEach((id) => $(id).addEventListener("input", () => { store.
 document.querySelectorAll(".tabs [role=tab]").forEach((t) => t.addEventListener("click", () => { if (t.dataset.dir !== dir) setDir(t.dataset.dir); }));
 setDir(dir);
 const SHORTS = window.SHORTS; // 쇼츠 영상은 ui/shorts.js (PC 검색 화면과 같이 씀)
+// 유튜브에 올린 쇼츠 기록: Supabase 표 shorts_uploads (PC의 자동 업로드·검색 화면 기록도 여기로 올라와요)
+// 표가 아직 없으면 이 폰에 남은 기록만 보여 줘요. 표 만드는 SQL 은 README 의 "쇼츠 업로드 기록".
+const NO_TABLE = (e) => e && (e.code === "PGRST205" || e.code === "42P01" || /does not exist|Could not find the table/i.test(e.message || ""));
+UPLOADS.onChange(() => { if (rows.length) render(); });
+UPLOADS.use({
+  how: "phone",
+  load: async () => {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) return { uploads: [], note: "" };
+    const since = new Date(); since.setDate(since.getDate() - 60);
+    const { data, error } = await sb.from("shorts_uploads").select("*").gte("ret_date", ymd(since)).order("uploaded_at").limit(2000);
+    if (error) return { uploads: [], note: NO_TABLE(error) ? "업로드 표시는 이 폰 기록만 (Supabase에 shorts_uploads 표가 아직 없어요)" : "업로드 기록을 못 불러왔어요: " + error.message };
+    return { uploads: data || [], note: "" };
+  },
+  save: async (e) => {
+    const { error } = await sb.from("shorts_uploads").upsert(e, { onConflict: "video_id", ignoreDuplicates: true });
+    if (error) throw new Error(NO_TABLE(error) ? "Supabase에 shorts_uploads 표가 없어요" : error.message);
+  },
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden && rows.length) UPLOADS.refresh(); });
 const ytMake = window.ytMake; // 유튜브 업로드까지 붙은 영상 만들기 (ui/shorts.js, PC 검색 화면과 같이 씀)
 
 // 나레이션: 1) Supabase Edge Function "tts" (폰에서도 됨)  2) 안 되면 PC 로컬 서버(flight_ui.py)

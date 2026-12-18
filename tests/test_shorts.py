@@ -209,7 +209,8 @@ class ShortsFileTest(unittest.TestCase):
 
     def test_upload_record_blocks_same_price(self):
         shared = self.read("ui/shorts.js")
-        self.assertIn('UP_KEY = "yt_uploads"', shared)
+        self.assertIn('LEGACY = "yt_uploads"', shared)  # 예전 기록도 읽어요
+        self.assertIn("window.UPLOADS = ", shared)
         self.assertIn("cur = { row, dupe: upFind(row) }", shared)
         self.assertIn("upAdd(job.row, v)", shared)  # 올리고 나면 기록
         self.assertIn("그래도 유튜브에 올리기", shared)

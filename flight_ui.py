@@ -44,6 +44,10 @@ _spec.loader.exec_module(search)
 
 WEEKDAY_KR = search.WEEKDAY_KR
 
+if str(BASE) not in sys.path:
+    sys.path.insert(0, str(BASE))
+import shorts_log  # noqa: E402  유튜브에 올린 쇼츠 기록
+
 
 # ------------------------------------------------------------------------------
 # 검색 실행 관리
@@ -596,6 +600,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(502, {"error": str(e)[:200]}, cors)
         if path == "/api/history":
             return self._json(200, {"rows": history(urllib.parse.parse_qs(query))})
+        if path == "/api/shorts_uploads":  # 유튜브에 올린 쇼츠 기록 (자동 + PC + 폰), shorts_log.py
+            return self._json(200, shorts_log.all_uploads())
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -622,6 +628,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         if self.path == "/api/stop":
             return self._json(200, {"ok": RUNNER.stop()})
+        if self.path == "/api/shorts_uploads":  # 검색 화면에서 유튜브에 올리면 기록 (ui/shorts.js 의 UPLOADS)
+            try:
+                return self._json(200, shorts_log.record({**body, "how": "pc"}))
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
         if self.path == "/api/shutdown":  # [프로그램 끄기] 버튼, stop_flight_ui.vbs
             RUNNER.stop()
             self._json(200, {"ok": True})

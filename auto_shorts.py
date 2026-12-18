@@ -45,6 +45,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import flight_settings  # noqa: E402
+import shorts_log  # noqa: E402  유튜브에 올린 쇼츠 기록 (검색 화면·폰 대시보드에 "업로드됨" 표시)
 
 DATA_DIR = HERE / "data"
 OUT_DIR = DATA_DIR / "auto_shorts"
@@ -137,17 +138,25 @@ def fare_rows(progress: dict) -> list:
     return rows
 
 
-def pick_fares(rows: list, day: date, today: date, direction_of, directions=("kr", "jp")) -> dict:
+def pick_fares(rows: list, day: date, today: date, direction_of, directions=("kr", "jp"), skip=None) -> dict:
     """방향별로, 오늘 검색한 day 출발 결과 중 가장 싼 왕복 하나. {"kr": row 또는 None, "jp": ...}
-    여행사 응답을 다 받기 전 값(partial)은 끝까지 받은 값이 하나도 없을 때만 씁니다."""
+    여행사 응답을 다 받기 전 값(partial)은 끝까지 받은 값이 하나도 없을 때만 씁니다.
+    skip(row) 가 True 인 표(이미 같은 가격으로 올린 항공권)는 고르지 않습니다."""
     out = {}
     for d in directions:
         cands = [r for r in rows if r["dep_date"] == day and direction_of(r["dep"]) == d
-                 and r["scanned_at"][:10] == today.isoformat()]
+                 and r["scanned_at"][:10] == today.isoformat() and not (skip and skip(r))]
         full = [r for r in cands if not r["partial"]]
         pool = full or cands
         out[d] = min(pool, key=lambda r: (r["price"], r["nights"], r["dep"], r["arr"])) if pool else None
     return out
+
+
+def already_uploaded(uploads: list, r: dict):
+    """fare_rows 의 한 줄을 같은 노선·날짜·같은 가격으로 이미 올렸으면 그 기록, 아니면 None."""
+    hit = shorts_log.find(uploads, {"dep": r["dep"], "arr": r["arr"], "dep_date": r["dep_date"].isoformat(),
+                                    "nights": r["nights"], "price": r["price"]})
+    return hit if hit and hit.get("price") == r["price"] else None
 
 
 def peers_of(rows: list, r: dict, today: date) -> list:
@@ -622,12 +631,16 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
     import flight_ui  # 나레이션·사진·가격 이력 (검색 화면 서버와 같은 코드)
     search = flight_ui.search
     rows = fare_rows(search.load_progress())
-    picks = pick_fares(rows, day, today, search.direction_of, directions)
+    uploads = shorts_log.all_uploads()["uploads"]  # 자동·PC·폰에서 이미 올린 것
+    picks = pick_fares(rows, day, today, search.direction_of, directions, skip=lambda r: already_uploaded(uploads, r))
     state = load_json(STATE_FILE, {})
 
     jobs = []
     for d in directions:
         r = picks.get(d)
+        if not r and pick_fares(rows, day, today, search.direction_of, [d]).get(d):
+            say(f"[{DIR_NAMES[d]}] {day} 출발 항공권은 모두 같은 가격으로 이미 올린 것이라 쇼츠를 만들지 않아요.")
+            continue
         if not r:
             say(f"[{DIR_NAMES[d]}] {day} 출발 결과가 오늘 검색에 없어서 쇼츠를 만들지 않아요.")
             if not dry_run:
@@ -697,6 +710,12 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                 vid = v["id"]
                 state = mark_done(load_json(STATE_FILE, {}), today, d, {"id": vid, "what": what, "at": datetime.now().isoformat(timespec="seconds")})
                 save_json(STATE_FILE, state)
+                try:  # 검색 화면·폰 대시보드에 "업로드됨" 으로 보이게
+                    note = shorts_log.record(shorts_log.entry(row, vid, "auto", cfg["privacy"]))["note"]
+                    if note:
+                        say(f"  (업로드 기록은 PC에만 남겼어요: {note})")
+                except Exception as e:
+                    say(f"  (업로드 기록을 남기지 못했어요: {e})")
                 # 썸네일은 올리자마자 한 번 넣고, 유튜브 처리가 끝나면 한 번 더 넣어요
                 # (쇼츠는 처리 전에 넣은 썸네일이 적용 안 될 수 있어요. 거절됐으면 다시 해도 같아서 한 번만).
                 cover = res.get("cover")

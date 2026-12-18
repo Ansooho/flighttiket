@@ -846,6 +846,118 @@ window.SHORTS = (() => {
   return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, COVER };
 })();
 
+// ===== 유튜브에 올린 쇼츠 기록 (같은 항공권으로 영상을 두 번 만들지 않게) =====
+// 매일 자동 업로드(PC의 auto_shorts.py), PC 검색 화면, 폰 대시보드에서 올린 영상을 한데 모아
+// 결과 표에 "유튜브에 올림" 표시를 붙이고, 동영상 만들기를 다시 누르면 한 번 더 물어봐요.
+// 페이지가 UPLOADS.use({ how, load, save }) 로 저장할 곳을 알려 줘요.
+//   how: "pc" | "phone"   이 화면에서 올린 영상에 붙는 이름 (자동 업로드는 "auto")
+//   load() -> {uploads: [...], note}   모든 기록. note 는 연결 문제 안내 (없으면 "")
+//   save(entry)                        한 줄 저장 (실패하면 throw)
+// 한 줄: {video_id, dep, arr, dep_date, ret_date, nights, price, how, privacy, channel, uploaded_at}
+// 같은 항공권인지는 출발·도착 공항과 가는 날·오는 날로 봐요 (shorts_log.py 와 같은 규칙).
+// 이 브라우저 localStorage "yt_uploads" 에도 남겨 두고(예전 기록 포함), 공유 기록에 없으면 옮겨 줘요.
+window.UPLOADS = (() => {
+  const LEGACY = "yt_uploads", KEEP = 300;
+  const HOW = { auto: "자동", pc: "PC", phone: "폰" };
+  let back = null, list = [], note = "";
+  const subs = [];
+  const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+  const pad = (n) => String(n).padStart(2, "0");
+  const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const addDays = (s, n) => { const t = new Date(s + "T00:00:00"); t.setDate(t.getDate() + Number(n)); return ymd(t); };
+  const retOf = (r) => r.ret_date || r.ret || (r.dep_date && r.nights != null ? addDays(r.dep_date, r.nights) : "");
+  const keyOf = (r) => [r.dep, r.arr, r.dep_date, retOf(r)].join("|");
+  const emit = () => subs.forEach((f) => { try { f(list); } catch (e) { console.error(e); } });
+
+  // 이 브라우저에 남은 기록 (예전 모양 {key, id, price, ret, at, priv, ch} 그대로 읽고 써요)
+  function local() {
+    let raw = []; try { raw = JSON.parse(ls.get(LEGACY) || "[]"); } catch {}
+    return (Array.isArray(raw) ? raw : []).filter((u) => u && u.key && u.id).map((u) => {
+      const [dep, arr, dep_date, ret_date] = String(u.key).split("|");
+      return { video_id: u.id, dep, arr, dep_date, ret_date, nights: null, price: u.price, how: u.how || (back && back.how) || "pc",
+        privacy: u.priv || "", channel: u.ch || "", uploaded_at: u.at || "" };
+    });
+  }
+  function keepLocal(e, want) {
+    let raw = []; try { raw = JSON.parse(ls.get(LEGACY) || "[]"); } catch {}
+    if (!Array.isArray(raw)) raw = [];
+    const t = ymd(new Date());
+    raw.push({ key: keyOf(e), id: e.video_id, price: e.price, ret: e.ret_date, at: e.uploaded_at, priv: e.privacy, want: want || e.privacy, ch: e.channel, how: e.how });
+    ls.set(LEGACY, JSON.stringify(raw.filter((u) => u && (!u.ret || u.ret >= t)).slice(-KEEP)));
+  }
+  function merge(...groups) {
+    const by = new Map();
+    groups.flat().forEach((e) => { if (e && e.video_id && !by.has(e.video_id)) by.set(e.video_id, e); });
+    return [...by.values()].sort((a, b) => String(a.uploaded_at).localeCompare(String(b.uploaded_at)));
+  }
+
+  async function refresh() {
+    let far = [], ok = false;
+    if (back && back.load) {
+      try { const r = (await back.load()) || {}; far = r.uploads || []; note = r.note || ""; ok = !note; }
+      catch (e) { note = "업로드 기록을 불러오지 못했어요: " + e.message; }
+    }
+    const mine = local();
+    list = merge(far, mine, list);
+    if (ok && back.save) { // 이 브라우저에만 있던 기록(예전 기록 포함)을 공유 기록으로 옮겨요
+      const have = new Set(far.map((x) => x.video_id));
+      mine.filter((e) => !have.has(e.video_id)).forEach((e) => back.save(e).catch(() => {}));
+    }
+    emit();
+    return list;
+  }
+  // 같은 항공권으로 올린 가장 최근 기록 (+ same: 가격까지 같은지), 없으면 null
+  function find(r) {
+    const k = keyOf(r), hit = list.filter((e) => keyOf(e) === k).pop();
+    return hit ? { ...hit, same: Number(hit.price) === Number(r.price) } : null;
+  }
+  async function add(r, v, more = {}) {
+    const e = { video_id: v.id, dep: r.dep, arr: r.arr, dep_date: r.dep_date, ret_date: retOf(r), nights: r.nights ?? null, price: r.price,
+      how: more.how || (back && back.how) || "pc", privacy: (v.status && v.status.privacyStatus) || more.privacy || "",
+      channel: (v.snippet && v.snippet.channelTitle) || "", uploaded_at: new Date().toISOString() };
+    list = merge(list, [e]); keepLocal(e, more.want); emit();
+    if (back && back.save) {
+      try { await back.save(e); }
+      catch (err) { note = "올린 기록을 이 브라우저에만 남겼어요 (" + err.message + ")"; emit(); }
+    }
+    return e;
+  }
+  const url = (e) => "https://youtube.com/shorts/" + encodeURIComponent(e.video_id);
+  const md = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : `${d.getMonth() + 1}/${d.getDate()}`; };
+  // 결과 표에 붙이는 글: "✅ 유튜브 올림 · 12/18 자동" (+ 가격이 달라졌으면 그때 가격)
+  function label(e) {
+    const when = md(e.uploaded_at);
+    return "✅ 유튜브 올림" + (when ? " · " + when : "") + " " + (HOW[e.how] || "") +
+      (e.same === false && e.price ? ` (그때 ${Number(e.price).toLocaleString("ko-KR")}원)` : "");
+  }
+  // 결과 표 한 줄에 붙일 표시 (링크). 올린 적 없으면 null
+  function badge(r, doc = document) {
+    const e = find(r); if (!e) return null;
+    const a = doc.createElement("a");
+    a.className = "up-badge" + (e.same ? "" : " up-old"); a.href = url(e); a.target = "_blank"; a.rel = "noopener";
+    a.textContent = label(e);
+    a.title = `${e.uploaded_at ? new Date(e.uploaded_at).toLocaleString("ko-KR") : ""} ${HOW[e.how] || ""}${HOW[e.how] ? "에서" : ""} 올린 영상 열기`.trim();
+    return a;
+  }
+  // 동영상 만들기를 누른 순간: 이미 올린 항공권이면 한 번 더 물어봐요. 만들면 true
+  function confirmAgain(r, ask = (m) => window.confirm(m)) {
+    const e = find(r); if (!e) return true;
+    const when = e.uploaded_at ? new Date(e.uploaded_at) : null;
+    const day = when && !isNaN(when) ? `${when.getMonth() + 1}월 ${when.getDate()}일` : "예전";
+    const by = { auto: "매일 자동 업로드로", pc: "PC에서", phone: "폰에서" }[e.how] || "";
+    return ask(e.same
+      ? `이 항공권은 ${day}에 ${by} 같은 가격으로 유튜브에 이미 올렸어요.\n그래도 영상을 다시 만들까요?`
+      : `이 노선·날짜는 ${day}에 ${by} ${Number(e.price).toLocaleString("ko-KR")}원으로 올린 적이 있어요 (지금 ${Number(r.price).toLocaleString("ko-KR")}원).\n새 가격으로 영상을 만들까요?`);
+  }
+  return {
+    use(b) { back = b; return refresh(); },
+    refresh, find, add, label, badge, url, confirmAgain, keyOf,
+    onChange(f) { subs.push(f); },
+    note: () => note,
+    all: () => list.slice(),
+  };
+})();
+
 // ===== 유튜브 쇼츠 업로드 (YouTube Data API v3, 브라우저에서 구글 로그인) =====
 // 클라이언트 ID는 비밀값이 아니라서 여기에 적어도 되지만, 비워 두면 영상 창의 "유튜브 설정"에 붙여 넣은 값을 씁니다.
 // 영상 창 안에 id가 yt-auto, yt-priv, yt-up, yt-msg, yt-cid 인 칸이 있어야 해요. PC 화면과 폰 대시보드가 같이 씁니다.
@@ -900,7 +1012,8 @@ window.SHORTS = (() => {
     const upBtn = (dupe, resume) => { const b = g("yt-up"); b.textContent = resume ? "▶ 이어서 올리기" : dupe ? "▶ 그래도 유튜브에 올리기" : "▶ 유튜브 업로드"; b.hidden = false; };
 
     // ---------- 업로드 기록 (같은 특가를 두 번 올리지 않게) ----------
-    // 이 브라우저의 localStorage "yt_uploads" 에 노선·날짜별로 남겨요. PC 화면과 폰 대시보드는 주소가 달라 기록도 따로예요.
+    // 찾기·남기기는 위 window.UPLOADS 가 맡아요 (자동·PC·폰에서 올린 것을 함께 봐요).
+    // 이 브라우저 localStorage "yt_uploads" 에도 같은 모양으로 남아서, 공개로 올리려던 것(want)·확인 결과는 여기서 읽고 고쳐요.
     const UP_KEY = "yt_uploads", UP_MAX = 300;
     const upKey = (r) => [r.dep, r.arr, r.dep_date, r.ret_date].join("|");
     const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -911,16 +1024,8 @@ window.SHORTS = (() => {
     function upSave(list) { // 돌아오는 날이 지난 기록은 지우고, 최근 것만 남겨요
       const t = today(); ls.set(UP_KEY, JSON.stringify(list.filter((u) => !u.ret || u.ret >= t).slice(-UP_MAX)));
     }
-    // 같은 노선·날짜로 올린 가장 최근 기록. same: 가격까지 같은지
-    function upFind(r) {
-      const hit = upLoad().filter((u) => u.key === upKey(r)).pop();
-      return hit ? { ...hit, same: hit.price === r.price } : null;
-    }
-    function upAdd(r, v) {
-      const list = upLoad();
-      list.push({ key: upKey(r), id: v.id, price: r.price, ret: r.ret_date, at: new Date().toISOString(), priv: (v.status && v.status.privacyStatus) || g("yt-priv").value, want: (v.status && v.status.privacyStatus) || g("yt-priv").value, ch: (v.snippet && v.snippet.channelTitle) || "" });
-      upSave(list);
-    }
+    const upFind = (r) => window.UPLOADS.find(r); // same: 가격까지 같은지
+    const upAdd = (r, v) => window.UPLOADS.add(r, v, { privacy: g("yt-priv").value, want: (v.status && v.status.privacyStatus) || g("yt-priv").value });
     function upMark(id, f) { const list = upLoad(), u = list.filter((x) => x.id === id).pop(); if (u) { Object.assign(u, f); upSave(list); } }
     const shortUrl = (id) => "https://youtube.com/shorts/" + encodeURIComponent(id);
     const when = (iso) => { const d = new Date(iso); return isNaN(d) ? "예전" : `${d.getMonth() + 1}월 ${d.getDate()}일`; };
@@ -1232,10 +1337,10 @@ window.SHORTS = (() => {
         cur = { row, dupe: upFind(row) }; g("yt-up").hidden = true; msg("");
         const d = cur.dupe;
         if (d && d.same) {
-          msg(`⚠ 이 노선·날짜를 같은 가격으로 ${when(d.at)}에 이미 올렸어요 · ${link(d.id)}` + (g("yt-auto").checked ? " (자동 업로드는 건너뛰어요)" : ""), true);
+          msg(`⚠ 이 노선·날짜를 같은 가격으로 ${when(d.uploaded_at)}에 이미 올렸어요 · ${link(d.video_id)}` + (g("yt-auto").checked ? " (자동 업로드는 건너뛰어요)" : ""), true);
           return null; // 다시 올리려면 영상이 완성된 뒤 "그래도 유튜브에 올리기" 버튼으로
         }
-        if (d) msg(`이 노선·날짜는 ${when(d.at)}에 ${d.price.toLocaleString("ko-KR")}원으로 올린 적이 있어요 · ${link(d.id)}`, true);
+        if (d) msg(`이 노선·날짜는 ${when(d.uploaded_at)}에 ${Number(d.price).toLocaleString("ko-KR")}원으로 올린 적이 있어요 · ${link(d.video_id)}`, true);
         if (!g("yt-auto").checked) return null;
         let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); }
         cur.tok = p; p.catch(() => {});
@@ -1249,7 +1354,7 @@ window.SHORTS = (() => {
       },
       // 버튼을 누른 그 순간에 불러야 해요 (구글 로그인 창이 팝업 차단에 걸리지 않게)
       recent(n) { let p; try { p = getToken(); } catch (e) { p = Promise.reject(e); } return recent(p, n); },
-      _uploads: { find: upFind, add: upAdd, load: upLoad, mark: upMark }, _upload: upload, _meta: meta, _retry: RETRY, _thumb: setThumb, _thumbPost: thumbPost, _thumbWait: THUMB_WAIT, _wait: waitReady, _verdict: verdict, _recent: recent, // 점검용
+      _uploads: { find: upFind, add: upAdd, load: upLoad, all: () => window.UPLOADS.all(), mark: upMark }, _upload: upload, _meta: meta, _retry: RETRY, _thumb: setThumb, _thumbPost: thumbPost, _thumbWait: THUMB_WAIT, _wait: waitReady, _verdict: verdict, _recent: recent, // 점검용
       finished(blob, info = {}) {
         if (!cur) return; cur.blob = blob; cur.cover = info.cover || null;
         if (cur.tok && (info.silent || info.missing)) { // 목소리가 빠진 영상이 저절로 올라가지 않게

@@ -165,7 +165,15 @@
       const sm = document.createElement("small"); sm.textContent = "원"; pr.appendChild(sm);
 
       const a = document.createElement("button"); a.type = "button"; a.className = "f-open";
-      a.textContent = "동영상 만들기"; a.style.cursor = "pointer"; a.addEventListener("click", () => makeShort(r));
+      a.textContent = "동영상 만들기"; a.style.cursor = "pointer";
+      // 유튜브에 이미 올린 항공권: 줄을 초록으로, 구간 아래에 "✅ 유튜브 올림" 링크, 버튼은 "다시 만들기"(누르면 한 번 더 물어봐요)
+      const up = window.UPLOADS.badge(r);
+      if (up) {
+        el.classList.add("up");
+        rt.appendChild(up);
+        if (window.UPLOADS.find(r).same) { a.textContent = "다시 만들기"; a.classList.add("f-again"); }
+      }
+      a.addEventListener("click", () => { if (window.UPLOADS.confirmAgain(r)) makeShort(r); });
 
       el.append(d, rt, st, pr, a);
       box.appendChild(el);
@@ -388,6 +396,19 @@
 
     await loadResults();
     poll();
+    // 유튜브에 올린 쇼츠 기록 (자동·PC·폰). 서버(flight_ui.py → shorts_log.py)가 PC 기록과 Supabase 기록을 합쳐 줘요.
+    window.UPLOADS.onChange(() => { renderBoard(); showUploadNote(); });
+    window.UPLOADS.use({
+      how: "pc",
+      load: () => api("/api/shorts_uploads"),
+      save: (e) => api("/api/shorts_uploads", e),
+    });
+    // 새벽 자동 업로드 뒤에 화면을 다시 볼 때 표시가 새로 붙게
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) window.UPLOADS.refresh(); });
+  }
+  function showUploadNote() {
+    const n = window.UPLOADS.note(), el = $("up-note");
+    if (el) { el.textContent = n; el.hidden = !n; }
   }
   const SHORTS = window.SHORTS; // 쇼츠 영상은 ui/shorts.js (폰 대시보드와 같이 씀)
   const ytMake = window.ytMake; // 유튜브 업로드까지 붙은 영상 만들기 (ui/shorts.js, 폰 대시보드와 같이 씀)

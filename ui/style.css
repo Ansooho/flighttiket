@@ -297,6 +297,18 @@ dialog#vd::backdrop { background: #0008; }
 .f-found { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; font-size: 11px; color: var(--board-muted); border: 1px solid currentColor; }
 .f-found.f-old { color: #a15c00; background: #fff3de; border-color: #fff3de; }
 
+/* 유튜브에 이미 올린 항공권 (ui/shorts.js 의 UPLOADS): 초록 띠·배경, 구간 아래 "✅ 유튜브 올림" 링크, 버튼은 "다시 만들기" */
+.flight.up { background: rgba(46, 204, 113, .10); }
+.flight.up::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: #2ecc71; }
+.flight.up.over { opacity: .75; }
+.up-badge { display: inline-block; margin-top: 5px; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 800;
+  background: #2ecc71; color: #062b14; text-decoration: none; white-space: nowrap; }
+.up-badge:hover { text-decoration: underline; }
+.up-badge.up-old { background: transparent; color: #2ecc71; border: 1px solid #2ecc71; }
+.f-route .up-badge { display: table; }
+.f-open.f-again { color: var(--board-muted); border-style: dashed; }
+.up-note { padding: 10px 20px; font-size: 12.5px; color: var(--board-muted); border-top: 1px solid var(--board-line); }
+
 .view-filter { display: grid; gap: 6px; padding: 10px 20px; border-bottom: 1px solid var(--board-line); }
 .view-filter[hidden] { display: none; }
 .view-filter > div { display: flex; gap: 8px; align-items: center; }
