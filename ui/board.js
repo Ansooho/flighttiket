@@ -73,9 +73,9 @@
     return { all: list, total, hidden, range };
   }
 
-  // 기준 이하만 거르고 정렬한 표시 목록
-  function shown(all, onlyOk, sort) {
-    const list = onlyOk ? all.filter((r) => r._ok) : all.slice();
+  // 기준 이하만 거르고 정렬한 표시 목록 (keep: 더 거를 조건, 예: 유튜브에 올린 표만)
+  function shown(all, onlyOk, sort, keep) {
+    const list = all.filter((r) => (!onlyOk || r._ok) && (!keep || keep(r)));
     if (sort === "date") list.sort((a, b) => a.dep_date.localeCompare(b.dep_date) || a.price - b.price);
     else list.sort((a, b) => a.price - b.price);
     return list;

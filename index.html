@@ -95,6 +95,7 @@ td.mkc { text-align: right; }
     <label title="같은 노선·같은 출발일은 숙박일수 중 가장 싼 표 하나만 보여요"><input id="best-per-day" type="checkbox" checked> 날짜별 최저가만</label>
     <label title="오늘 새로 검색한 가격만 보여요"><input id="only-today" type="checkbox"> 오늘 검색한 것만</label>
     <label><input id="only-ok" type="checkbox" checked> 기준 이하만</label>
+    <label title="유튜브에 쇼츠를 올린 항공권만 보여요"><input id="only-uploaded" type="checkbox"> 유튜브 올린 것만</label>
     <select id="sort" aria-label="정렬"><option value="price">가격 낮은 순</option><option value="date">출발일 빠른 순</option></select>
   </div>
   <p class="muted" id="sub"></p>
@@ -177,7 +178,7 @@ function enrich(r) {
 
 /* ---------- 조회 조건 (PC 검색 화면과 같은 항목·기본값) ---------- */
 // 기본값: 숙박 2·3박, 주말 20만원·평일 15만원, 오늘+1일부터 30일간, 검색 기간만·날짜별 최저가만·기준 이하만 켬
-const DEF = { hide_dep: [], hide_arr: [], nights: [2, 3], wk: 200000, wd: 150000, days_ahead: 1, days: 30, only_period: true, best_per_day: true, only_today: false };
+const DEF = { hide_dep: [], hide_arr: [], nights: [2, 3], wk: 200000, wd: 150000, days_ahead: 1, days: 30, only_period: true, best_per_day: true, only_today: false, only_uploaded: false };
 const opt = (k) => store.get("f_" + k, DEF[k]);
 
 /* ---------- 맨 위 한국/일본 탭 ---------- */
@@ -237,7 +238,8 @@ function render() {
     onlyToday: $("only-today").checked, bestPerDay: $("best-per-day").checked,
   });
   const okCount = res.all.filter((r) => r._ok).length;
-  const list = BOARD.shown(res.all, $("only-ok").checked, $("sort").value);
+  const onlyUp = $("only-uploaded").checked;
+  const list = BOARD.shown(res.all, $("only-ok").checked, $("sort").value, onlyUp ? (r) => !!UPLOADS.find(r) : null);
   const mine = rows.filter((r) => BOARD.dirOf(r, Object.keys(JAPAN)) === dir);
   const last = mine.reduce((m, r) => (r.scanned_at > m ? r.scanned_at : m), "");
   $("sub").textContent = BOARD.summary(res, $("only-today").checked);
@@ -246,6 +248,7 @@ function render() {
     ? `기준 이하 ${okCount}건 · 표시 ${list.length}건 · 마지막 수집 ${last.replace("T", " ").slice(0, 16)}`
     : (dir === "jp" ? "아직 일본 출발 가격이 없어요. PC에서 일본 탭으로 검색하거나 매일 자동 검색이 돈 뒤에 보여요." : "아직 검색된 가격이 없어요.");
   if (upn) $("info").textContent += " · " + upn;
+  if (onlyUp && mine.length && !list.length) $("info").textContent += " · 유튜브에 올린 표가 없어요 (다른 체크를 풀면 나올 수 있어요)";
 
   const tb = $("rows");
   tb.textContent = "";
@@ -316,9 +319,10 @@ $("days").value = opt("days");
 $("only-period").checked = opt("only_period");
 $("best-per-day").checked = opt("best_per_day");
 $("only-today").checked = opt("only_today");
+$("only-uploaded").checked = opt("only_uploaded");
 const SAVE = { "wk-max": "wk", "wd-max": "wd", "days-ahead": "f_days_ahead", days: "f_days" };
 Object.keys(SAVE).forEach((id) => $(id).addEventListener("input", () => { store.set(SAVE[id], Number($(id).value)); render(); }));
-[["only-period", "only_period"], ["best-per-day", "best_per_day"], ["only-today", "only_today"]].forEach(([id, k]) =>
+[["only-period", "only_period"], ["best-per-day", "best_per_day"], ["only-today", "only_today"], ["only-uploaded", "only_uploaded"]].forEach(([id, k]) =>
   $(id).addEventListener("change", () => { store.set("f_" + k, $(id).checked); render(); }));
 ["only-ok", "sort"].forEach((id) => $(id).addEventListener("change", render));
 document.querySelectorAll(".tabs [role=tab]").forEach((t) => t.addEventListener("click", () => { if (t.dataset.dir !== dir) setDir(t.dataset.dir); }));

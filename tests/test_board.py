@@ -25,7 +25,7 @@ class BoardSharedTest(unittest.TestCase):
     def test_same_conditions(self):
         pc, phone = self.read("ui/index.html"), self.read("index.html")
         for el in ("chips-dep", "chips-arr", "chips-nights", "days-ahead", "days", "only-period",
-                   "best-per-day", "only-today", "only-ok", "sort"):
+                   "best-per-day", "only-today", "only-ok", "only-uploaded", "sort"):
             self.assertIn(f'id="{el}"', pc, el)
             self.assertIn(f'id="{el}"', phone, el)
         # 폰 기본값이 PC(settings.py 기본값)와 같아요
