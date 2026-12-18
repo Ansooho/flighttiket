@@ -36,6 +36,11 @@ dialog#vd::backdrop { background: #0008; }
 #vs { min-height: 2.8em; font-size: 13px; }
 .err { color: #e5533d; min-height: 1.3em; }
 a.sky { display: block; font-size: 12px; margin-top: 2px; }
+/* 올린 쇼츠 확인 (유튜브 채널의 최근 쇼츠와 상태) */
+#yt-recent { margin: 0 0 12px; font-size: 13px; }
+#yt-recent ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
+#yt-recent li.bad { color: #e5533d; }
+#yt-recent a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 맨 위 한국/일본 탭 */
 .tabs { display: flex; gap: 8px; margin: 0 0 14px; }
 .tabs button { flex: 1; display: grid; gap: 1px; text-align: left; font-size: 17px; font-weight: 800; padding: 8px 12px; border-radius: 12px; }
@@ -59,6 +64,8 @@ a.sky { display: block; font-size: 12px; margin-top: 2px; }
     <button type="button" role="tab" data-dir="jp" aria-selected="false">일본<small>일본 출발 → 한국 도착</small></button>
   </div>
   <h1><span id="title">일본 항공권 최저가</span> <button id="logout" style="float:right;font-size:13px">로그아웃</button></h1>
+  <div class="bar"><button type="button" id="yt-recent-btn" title="유튜브 채널에 최근 올라간 쇼츠(PC 자동 업로드 포함)가 공개로 잘 올라갔는지 봐요">📺 올린 쇼츠 확인</button></div>
+  <div id="yt-recent" hidden></div>
   <fieldset><legend>출발 공항</legend><div class="chips" id="chips-dep" role="group" aria-label="출발 공항"></div></fieldset>
   <fieldset><legend>도착 공항</legend><div class="chips" id="chips-arr" role="group" aria-label="도착 공항"></div></fieldset>
   <fieldset><legend>숙박일수</legend><div class="chips" id="chips-nights" role="group" aria-label="숙박일수"></div></fieldset>
@@ -365,6 +372,33 @@ function makeShort(r) {
       photos,
     });
 }
+
+// 올린 쇼츠 확인: 유튜브 채널의 최근 쇼츠 10개와 상태 (PC 자동 업로드로 올라간 것도 같은 채널이면 보여요)
+const PAD2 = (n) => String(n).padStart(2, "0");
+async function showRecent() {
+  const box = $("yt-recent"), btn = $("yt-recent-btn");
+  box.hidden = false; box.textContent = "유튜브에서 불러오는 중..."; btn.disabled = true;
+  try {
+    const res = await window.YT.recent(10); // 누른 순간에 불러야 구글 로그인 창이 막히지 않아요
+    box.textContent = "";
+    const h = document.createElement("div");
+    const bad = res.items.filter((it) => it.bad).length;
+    h.textContent = `「${res.channel || "내 채널"}」 최근 ${res.items.length}개` + (bad ? ` · 확인이 필요한 영상 ${bad}개` : res.items.length ? " · 문제없어요" : "");
+    const ul = document.createElement("ul");
+    res.items.forEach((it) => {
+      const li = document.createElement("li"); if (it.bad) li.className = "bad";
+      const d = new Date(it.at), when = isNaN(d) ? "" : `${d.getMonth() + 1}/${d.getDate()} ${PAD2(d.getHours())}:${PAD2(d.getMinutes())} · `;
+      const top = document.createElement("div"); top.textContent = (it.bad ? "⚠ " : "") + when + it.state;
+      const a = document.createElement("a"); a.href = it.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = it.title || it.url;
+      li.append(top, a);
+      if (it.note) { const n = document.createElement("small"); n.textContent = it.note; li.append(n); }
+      ul.append(li);
+    });
+    box.append(h, ul);
+  } catch (e) { box.textContent = "⚠ " + e.message; }
+  finally { btn.disabled = false; }
+}
+$("yt-recent-btn").addEventListener("click", showRecent);
 
 boot();
 </script>

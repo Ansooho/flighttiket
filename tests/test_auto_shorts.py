@@ -359,6 +359,25 @@ class RunTests(unittest.TestCase):
         self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([])), 0)
         self.assertEqual(self.renders, [])
 
+    def test_thumbnail_twice_and_in_alert(self):
+        token = Resp(200, {"access_token": "AT"})
+        s = FakeSession([token, Resp(200, {}, {"Location": "https://up/1"}), Resp(200, {"id": "VID1"}), Resp(200), Resp(200),
+                         token, Resp(200, {}, {"Location": "https://up/2"}), Resp(200, {"id": "VID2"}),
+                         Resp(403, {"error": {"errors": [{"reason": "forbidden"}]}})])
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=s), 0)
+        thumbs = [c[1] for c in s.calls if c[1].startswith(au.THUMB_URL)]
+        self.assertEqual(thumbs, [au.THUMB_URL + "VID1"] * 2 + [au.THUMB_URL + "VID2"])  # 거절되면 다시 넣지 않아요
+        self.assertIn("썸네일도 넣었어요", self.alerts[0][1])
+        self.assertIn("썸네일은 못 넣었어요 (forbidden)", self.alerts[1][1])
+        self.assertIn("youtube.com/verify", self.alerts[1][1])
+
+    def test_thumbnail_retries_server_errors(self):
+        s = FakeSession([Resp(503), ConnectionError("끊김"), Resp(200)])
+        self.assertEqual(au.post_thumbnail(s, "AT", "V", b"J", sleep=lambda x: None), (True, 200, ""))
+        s = FakeSession([Resp(503), Resp(503), Resp(503)])
+        self.assertFalse(au.post_thumbnail(s, "AT", "V", b"J", sleep=lambda x: None)[0])
+        self.assertEqual(au.set_thumbnail(FakeSession([]), "AT", "V", b""), "")
+
     def test_no_login_yet(self):
         self.token.unlink()
         self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([])), 2)

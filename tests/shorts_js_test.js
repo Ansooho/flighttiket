@@ -185,6 +185,58 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   states = ["failed"]; xs = []; xs.sent = 0;
   t = await T._thumb("tok", "vid3", { size: 1 });
   assert(t.includes("처리를 끝내지 못했어요") && xs.sent === 0, t);
+  // 7-1) 올린 뒤 상태 확인: 처리가 끝날 때까지 상태를 읽고, 거부·처리 실패·비공개로 바뀜을 알려요 (PC 자동 업로드와 같은 기준)
+  const vid = (status, proc) => ({ status, processingDetails: { processingStatus: proc } });
+  let resp = [];
+  global.fetch = async (u) => { const r = resp.shift(); return r === 403 ? { ok: false, status: 403 } : { ok: true, status: 200, json: async () => ({ items: [r] }) }; };
+  resp = [vid({ uploadStatus: "uploaded", privacyStatus: "public" }, "processing"), vid({ uploadStatus: "processed", privacyStatus: "public" }, "succeeded")];
+  let w = await T._wait("tok", "v1", () => {});
+  assert.strictEqual(w.r, "ok"); let vd = T._verdict(w, "public");
+  assert(!vd.bad && vd.text.includes("공개로 잘 올라갔어요"), vd.text);
+  resp = [vid({ uploadStatus: "processed", privacyStatus: "private" }, "succeeded")];
+  vd = T._verdict(await T._wait("tok", "v2", () => {}), "public");
+  assert(vd.bad && vd.text.includes("비공개로 바꿨어요") && vd.text.includes("YouTube 스튜디오"), vd.text);
+  assert(!T._verdict({ r: "ok", st: { privacy: "private", processing: "succeeded" } }, "private").bad, "비공개로 올린 건 문제가 아니에요");
+  resp = [vid({ uploadStatus: "rejected", rejectionReason: "duplicate", privacyStatus: "public" }, "processing")];
+  w = await T._wait("tok", "v3", () => {}); assert.strictEqual(w.r, "bad");
+  vd = T._verdict(w, "public"); assert(vd.bad && vd.text.includes("거부했어요 (duplicate)"), vd.text);
+  resp = [vid({ uploadStatus: "uploaded" }, "failed")];
+  vd = T._verdict(await T._wait("tok", "v4", () => {}), "public"); assert(vd.bad && vd.text.includes("처리에 실패했어요"), vd.text);
+  resp = [403];
+  vd = T._verdict(await T._wait("tok", "v5", () => {}), "public"); assert(!vd.bad && vd.text.includes("확인하지 못했어요"), vd.text);
+  resp = Array(5).fill(vid({ uploadStatus: "uploaded", privacyStatus: "public" }, "processing"));
+  vd = T._verdict(await T._wait("tok", "v6", () => {}), "public"); assert(!vd.bad && vd.text.includes("아직 영상을 처리하는 중"), vd.text);
+  // 썸네일은 이미 기다린 결과가 있으면 다시 기다리지 않아요
+  fetched = 0; global.fetch = async () => { fetched++; throw new Error("안 불려야 해요"); }; xs = [{ status: 200 }];
+  t = await T._thumb("tok", "v7", { size: 1 }, () => {}, { r: "ok", st: null });
+  assert(t.startsWith("표지 사진도 썸네일로 올렸어요") && fetched === 0, t);
+  // 썸네일 올리기는 유튜브 서버 오류면 다시 해 보고, 거절(403)은 바로 멈춰요
+  xs = [{ status: 503 }, { status: 200 }]; xs.sent = 0;
+  let tp = await T._thumbPost("tok", "v8", { size: 1 }); assert(tp.ok && xs.sent === 2, JSON.stringify(tp));
+  xs = [{ status: 403, body: JSON.stringify({ error: { errors: [{ reason: "forbidden" }] } }) }]; xs.sent = 0;
+  tp = await T._thumbPost("tok", "v9", { size: 1 }); assert(!tp.ok && tp.status === 403 && tp.why === "forbidden" && xs.sent === 1, JSON.stringify(tp));
+  // 7-2) 채널에 최근 올라간 쇼츠 (폰 대시보드 "올린 쇼츠 확인"): PC 자동 업로드로 올라간 것도 같은 채널이면 보여요
+  const mem = {}; global.localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } };
+  T._uploads.add({ dep: "ICN", arr: "KIX", dep_date: "2099-01-01", ret_date: "2099-01-04", price: 1 }, { id: "mine", status: { privacyStatus: "public" } });
+  const seen = [];
+  global.fetch = async (u) => {
+    seen.push(u); const j = (x) => ({ ok: true, status: 200, json: async () => x });
+    if (u.includes("/channels?")) return j({ items: [{ id: "UC1", snippet: { title: "항공권 채널" }, contentDetails: { relatedPlaylists: { uploads: "UU1" } } }] });
+    if (u.includes("/playlistItems?")) return j({ items: ["a", "mine", "c", "d"].map((v) => ({ contentDetails: { videoId: v } })) });
+    return j({ items: [
+      { id: "a", snippet: { title: "공개 영상", publishedAt: "2026-12-18T05:40:00Z" }, ...vid({ uploadStatus: "processed", privacyStatus: "public" }, "succeeded") },
+      { id: "mine", snippet: { title: "바뀐 영상", publishedAt: "2026-12-18T05:50:00Z" }, ...vid({ uploadStatus: "processed", privacyStatus: "private" }, "succeeded") },
+      { id: "c", snippet: { title: "거부", publishedAt: "2026-12-17T05:40:00Z" }, ...vid({ uploadStatus: "rejected", rejectionReason: "duplicate", privacyStatus: "public" }, "terminated") },
+      { id: "d", snippet: { title: "처리 중", publishedAt: "2026-12-18T06:00:00Z" }, ...vid({ uploadStatus: "uploaded", privacyStatus: "public" }, "processing") },
+    ] });
+  };
+  const rec = await T._recent(Promise.resolve("tok"), 10);
+  assert.strictEqual(rec.channel, "항공권 채널");
+  assert.deepStrictEqual(rec.items.map((i) => [i.id, i.state, i.bad]), [["d", "처리 중", false], ["mine", "비공개", true], ["a", "공개", false], ["c", "거부됨", true]]);
+  assert(rec.items[1].note.startsWith("공개로 올렸는데"), rec.items[1].note); // 이 브라우저에서 공개로 올린 기록이 있어서 알 수 있어요
+  assert(seen[2].includes("id=a,mine,c,d") && seen[2].includes("part=snippet,status,processingDetails"), seen[2]);
+  global.fetch = async () => ({ ok: false, status: 403 });
+  await assert.rejects(T._recent(Promise.resolve("tok")), /채널 읽기 권한/);
   // 8) 환율: 유럽중앙은행 기준율을 먼저, 이상한 값은 버리고, 다 안 되면 null
   let urls = [];
   let fx = await S._jpyRate(async (u) => { urls.push(u); return { ok: true, json: async () => ({ date: "2026-12-16", base: "KRW", quote: "JPY", rate: 0.1057 }) }; });
