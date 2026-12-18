@@ -193,7 +193,7 @@ class ShortsFileTest(unittest.TestCase):
     def test_dashboard_checks_uploaded_shorts(self):
         dash = self.read("index.html")
         self.assertIn('id="yt-recent-btn"', dash)  # 올린 쇼츠 확인 (PC 자동 업로드 포함)
-        self.assertIn("window.YT.recent(10)", dash)
+        self.assertIn("window.YT.recent(10, dir)", dash)  # 지금 보는 탭(한국/일본) 언어의 채널
         shared = self.read("ui/shorts.js")
         self.assertIn("const vd = verdict(w, want);", shared)  # 폰·PC 업로드 뒤 상태 확인
 
@@ -230,6 +230,8 @@ class ShortsFileTest(unittest.TestCase):
         shared = self.read("ui/shorts.js")
         self.assertIn('"select_account consent"', shared)  # 처음이거나 바꾸기를 누르면 계정·채널 고르는 창
         self.assertIn('id="yt-switch"', shared)
+        self.assertIn('id="yt-switch-jp"', shared)  # 일본어 쇼츠 채널은 따로 골라요
+        self.assertIn('jp: "yt_channel_jp"', shared)
         self.assertIn("youtube/v3/channels?part=snippet&mine=true", shared)  # 올리기 전에 채널 이름 보여 주기
         self.assertIn("v.snippet.channelTitle", shared)  # 올린 뒤에도 어느 채널인지
         self.assertIn("자동 업로드는 하지 않아요", shared)  # 지난번과 다른 채널이면 자동 업로드 멈춤

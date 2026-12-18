@@ -8,15 +8,18 @@
 - 영상은 PC 검색 화면의 "동영상 만들기"와 똑같이 ui/shorts.js 로 만듭니다. 화면 없이 도는 크롬(또는 엣지)을
   잠깐 띄워 이 파일이 연 작은 로컬 서버(127.0.0.1)의 화면을 열고, 완성된 영상을 받아 옵니다.
   나레이션·사진은 검색 화면과 같은 방식(flight_ui.py 의 /api/tts, /api/photos)으로 만듭니다.
-- 업로드는 YouTube Data API 로 이 파일이 직접 합니다. 처음 한 번 youtube_setup.bat 으로 구글 로그인을 하면
-  youtube_token.json 에 업로드 권한(갱신 토큰)이 저장되고, 그 뒤로는 매일 알아서 올립니다.
+- 업로드는 YouTube Data API 로 이 파일이 직접 합니다. 채널은 언어별로 따로예요.
+  한국어 영상(일본행)은 youtube_setup.bat, 일본어 영상(한국행)은 youtube_setup_jp.bat 으로 처음 한 번 구글 로그인을 하면
+  youtube_token.json / youtube_token_jp.json 에 그 채널의 업로드 권한(갱신 토큰)이 저장되고, 그 뒤로는 매일 알아서 올립니다.
+  일본어 채널 로그인이 없거나 한국어와 같은 채널이면 일본어 영상은 올리지 않고 알려 줘요(한국어 채널에 섞이지 않게).
 - 다 올리면(또는 실패하면) ntfy 로 영상 링크(또는 이유)를 보냅니다.
 - 설정: settings.json 의 auto_shorts (enabled, privacy, voice, browser). 기본은 켜짐, 공개.
 - 만든 영상은 data/auto_shorts/ 에 남습니다(업로드에 실패하면 이 파일을 직접 올릴 수 있어요).
 - 기록: data/auto_shorts.log, 오늘 올린 것: data/auto_shorts_state.json
 
 사용법 (저장소 폴더에서):
-    python auto_shorts.py --setup        # 구글 로그인 한 번 (youtube_setup.bat 이 부름)
+    python auto_shorts.py --setup        # 한국어 채널 구글 로그인 한 번 (youtube_setup.bat 이 부름)
+    python auto_shorts.py --setup --direction jp   # 일본어 채널 로그인 (youtube_setup_jp.bat 이 부름)
     python auto_shorts.py                # 오늘 결과로 만들고 올리기 (daily_search.py 가 검색 뒤 부름)
     python auto_shorts.py --dry-run      # 어떤 표로 만들지만 보여 주고 끝
     python auto_shorts.py --no-upload    # 영상만 만들어 data/auto_shorts/ 에 저장 (시험용)
@@ -52,7 +55,10 @@ OUT_DIR = DATA_DIR / "auto_shorts"
 LOG_FILE = DATA_DIR / "auto_shorts.log"
 STATE_FILE = DATA_DIR / "auto_shorts_state.json"
 CLIENT_FILE = HERE / "youtube_client.json"   # 구글 클라우드에서 받은 "데스크톱 앱" OAuth 클라이언트 (git 에 안 올라감)
-TOKEN_FILE = HERE / "youtube_token.json"     # 로그인 뒤 저장되는 업로드 권한 (git 에 안 올라감)
+TOKEN_FILE = HERE / "youtube_token.json"     # 로그인 뒤 저장되는 업로드 권한: 한국어 영상(일본행) 채널 (git 에 안 올라감)
+TOKEN_FILE_JP = HERE / "youtube_token_jp.json"  # 일본어 영상(한국행) 채널 업로드 권한 (git 에 안 올라감)
+SETUP_BAT = {"kr": "youtube_setup.bat", "jp": "youtube_setup_jp.bat"}
+LANG_NAMES = {"kr": "한국어", "jp": "일본어"}
 UI_DIR = HERE / "ui"
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]
@@ -63,6 +69,28 @@ UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=res
 THUMB_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?uploadType=media&videoId="
 
 DIR_NAMES = {"kr": "일본행", "jp": "한국행"}  # kr = 한국 출발 -> 일본, jp = 일본 출발 -> 한국
+
+
+def token_file(direction: str) -> Path:
+    """방향별 업로드 권한 파일. 한국어(kr)는 예전 그대로 youtube_token.json, 일본어(jp)는 youtube_token_jp.json."""
+    return TOKEN_FILE_JP if direction == "jp" else TOKEN_FILE
+
+
+def channel_of(tok: dict) -> dict:
+    return tok.get("channel") if isinstance(tok.get("channel"), dict) else {}
+
+
+def token_problem(direction: str, tok: dict, other: dict) -> str:
+    """이 방향으로 올리면 안 되는 이유. 괜찮으면 빈 문자열. other: 다른 방향의 업로드 권한."""
+    bat = SETUP_BAT[direction]
+    if not tok.get("refresh_token"):
+        return (f"{LANG_NAMES[direction]} 쇼츠를 올릴 채널 로그인이 아직 없어요. PC에서 {bat} 을 한 번 실행해 "
+                f"{'새로 만든 일본어 채널' if direction == 'jp' else '한국어 채널'}을 골라 주세요.")
+    mine, theirs = channel_of(tok).get("id"), channel_of(other).get("id")
+    if direction == "jp" and mine and mine == theirs:
+        return (f"일본어 쇼츠 로그인이 한국어와 같은 「{channel_of(tok).get('title', '')}」 채널이라 올리지 않았어요. "
+                f"PC에서 {bat} 을 다시 실행해 새로 만든 일본어 채널을 골라 주세요.")
+    return ""
 WEEKDAYS = "월화수목금토일"
 RENDER_TIMEOUT_SEC = 8 * 60   # 영상 하나 만드는 데 기다리는 최대 시간 (보통 1~2분)
 RETRY = [5, 15, 30, 60]       # 업로드가 끊겼을 때 다시 시도하는 간격(초)
@@ -380,7 +408,7 @@ def wait_for_code(state: str, timeout: int = 300):
     return f"http://127.0.0.1:{srv.server_port}/", get
 
 
-def token_request(session, data: dict) -> dict:
+def token_request(session, data: dict, bat: str = "youtube_setup.bat") -> dict:
     r = session.post(TOKEN_URL, data=data, timeout=30)
     try:
         j = r.json()
@@ -389,15 +417,15 @@ def token_request(session, data: dict) -> dict:
     if r.status_code != 200 or "access_token" not in j:
         err = j.get("error") or r.status_code
         if err == "invalid_grant":
-            raise RuntimeError("구글 로그인이 만료됐거나 취소됐어요. youtube_setup.bat 을 다시 실행해 주세요"
+            raise RuntimeError(f"구글 로그인이 만료됐거나 취소됐어요. {bat} 을 다시 실행해 주세요"
                                " (구글 클라우드 OAuth 앱이 '테스트' 상태면 7일마다 만료돼요)")
         raise RuntimeError(f"구글 토큰을 받지 못했어요 ({err}: {j.get('error_description', '')})")
     return j
 
 
-def access_token(session, tok: dict) -> str:
+def access_token(session, tok: dict, bat: str = "youtube_setup.bat") -> str:
     j = token_request(session, {"client_id": tok["client_id"], "client_secret": tok["client_secret"],
-                                "refresh_token": tok["refresh_token"], "grant_type": "refresh_token"})
+                                "refresh_token": tok["refresh_token"], "grant_type": "refresh_token"}, bat)
     return j["access_token"]
 
 
@@ -418,16 +446,17 @@ youtube_client.json 이 없거나 형식이 맞지 않아요. 처음 한 번만 
       {folder}
  5) API 및 서비스 → OAuth 동의 화면(대상)에서 게시 상태가 "테스트"면 "앱 게시"로 프로덕션으로 바꿔 주세요.
     테스트 상태로 두면 로그인이 7일마다 풀려서 자동 업로드가 멈춰요. (확인되지 않은 앱 경고는 본인만 쓰니 괜찮아요)
- 그다음 youtube_setup.bat 을 다시 실행하세요.
+ 그다음 {bat} 을 다시 실행하세요.
 """
 
 
-def setup(session=None) -> int:
+def setup(session=None, direction: str = "kr") -> int:
     import requests
     session = session or requests.Session()
+    lang, bat, out = LANG_NAMES[direction], SETUP_BAT[direction], token_file(direction)
     client = read_client()
     if not client:
-        print(SETUP_HELP.format(folder=HERE))
+        print(SETUP_HELP.format(folder=HERE, bat=bat))
         return 1
     if client["kind"] != "installed":
         print("⚠ youtube_client.json 이 '웹 애플리케이션' 클라이언트예요. 로그인 주소가 맞지 않아 실패할 수 있어요.")
@@ -436,7 +465,8 @@ def setup(session=None) -> int:
     verifier, challenge = pkce_pair()
     redirect, get_code = wait_for_code(state)
     url = auth_url(client["client_id"], redirect, state, challenge)
-    print("브라우저에서 구글 로그인 창을 엽니다. 쇼츠를 올릴 계정과 채널을 고르고,")
+    which = "새로 만든 일본어 채널" if direction == "jp" else "한국어 쇼츠를 올릴 채널"
+    print(f"[{lang} 쇼츠] 브라우저에서 구글 로그인 창을 엽니다. 계정을 고른 뒤 채널 목록에서 「{which}」을 고르고,")
     print("'YouTube 동영상 관리' 권한에 체크해 허용해 주세요. (창이 안 열리면 아래 주소를 브라우저에 붙여 넣으세요)\n")
     print(url + "\n")
     webbrowser.open(url)
@@ -445,7 +475,7 @@ def setup(session=None) -> int:
         print(f"로그인하지 못했어요: {err}")
         return 1
     j = token_request(session, {"client_id": client["client_id"], "client_secret": client["client_secret"], "code": code,
-                                "code_verifier": verifier, "redirect_uri": redirect, "grant_type": "authorization_code"})
+                                "code_verifier": verifier, "redirect_uri": redirect, "grant_type": "authorization_code"}, bat)
     if not j.get("refresh_token"):
         print("구글이 업로드 권한(갱신 토큰)을 주지 않았어요. https://myaccount.google.com/permissions 에서 이 앱 접근을 지우고 다시 해 주세요.")
         return 1
@@ -454,10 +484,17 @@ def setup(session=None) -> int:
         print("'YouTube 동영상 관리'(업로드) 권한에 체크하지 않았어요. 다시 실행해서 체크해 주세요.")
         return 1
     ch = my_channel(session, j["access_token"])
-    save_json(TOKEN_FILE, {"client_id": client["client_id"], "client_secret": client["client_secret"],
-                           "refresh_token": j["refresh_token"], "channel": ch, "saved_at": datetime.now().isoformat(timespec="seconds")})
-    print(f"\n완료! 매일 새벽 자동 검색 뒤 {('「' + ch['title'] + '」 채널') if ch else '이 계정의 채널'}에 쇼츠를 올려요.")
-    print(f"업로드 권한은 {TOKEN_FILE.name} 에 저장했어요. 이 파일은 GitHub 에 올라가지 않아요. 남에게 주지 마세요.")
+    other_dir = "kr" if direction == "jp" else "jp"
+    other = channel_of(load_json(token_file(other_dir), {}))
+    if ch and other.get("id") and other["id"] == ch["id"]:
+        print(f"\n⚠ 「{ch['title']}」 채널은 이미 {LANG_NAMES[other_dir]} 쇼츠를 올리는 채널이에요. 언어별로 채널을 나누려면")
+        print(f"  {bat} 을 다시 실행해서 다른 채널을 골라 주세요. (저장하지 않았어요)")
+        return 1
+    save_json(out, {"client_id": client["client_id"], "client_secret": client["client_secret"],
+                    "refresh_token": j["refresh_token"], "channel": ch, "saved_at": datetime.now().isoformat(timespec="seconds")})
+    print(f"\n완료! 매일 새벽 자동 검색 뒤 {lang} 쇼츠({DIR_NAMES[direction]})를 "
+          f"{('「' + ch['title'] + '」 채널') if ch else '이 계정의 채널'}에 올려요.")
+    print(f"업로드 권한은 {out.name} 에 저장했어요. 이 파일은 GitHub 에 올라가지 않아요. 남에게 주지 마세요.")
     return 0
 
 
@@ -480,7 +517,7 @@ def api_error(r) -> RuntimeError:
     if reason == "youtubeSignupRequired":
         return RuntimeError("이 구글 계정에 유튜브 채널이 없어요")
     if r.status_code == 401:
-        return RuntimeError("구글 로그인이 풀렸어요. youtube_setup.bat 을 다시 실행해 주세요")
+        return RuntimeError("구글 로그인이 풀렸어요. youtube_setup.bat(일본어 채널은 youtube_setup_jp.bat) 을 다시 실행해 주세요")
     return RuntimeError(f"업로드 실패 ({r.status_code} {reason}) {msg[:200]}".strip())
 
 
@@ -657,12 +694,23 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
     if dry_run or not jobs:
         return 0
 
-    tok = load_json(TOKEN_FILE, {})
-    if upload_on and not tok.get("refresh_token"):
-        msg = "유튜브 업로드 권한이 아직 없어요. PC에서 youtube_setup.bat 을 한 번 실행해 구글 로그인을 해 주세요."
-        say(msg)
-        notify("쇼츠 자동 업로드 준비 필요", msg, tags=["warning"], priority=4)
-        return 2
+    # 언어별 채널: 한국어(일본행)는 youtube_token.json, 일본어(한국행)는 youtube_token_jp.json
+    toks = {d: load_json(token_file(d), {}) for d in ("kr", "jp")}
+    if upload_on:
+        ready = []
+        for d, row in jobs:
+            why = token_problem(d, toks[d], toks["jp" if d == "kr" else "kr"])
+            if why:
+                say(f"[{DIR_NAMES[d]}] {why}")
+                notify(f"쇼츠 자동 업로드 준비 필요 · {DIR_NAMES[d]}", why, tags=["warning"], priority=4)
+            else:
+                ready.append((d, row))
+        if not ready:
+            return 2
+        missing = len(ready) < len(jobs)
+        jobs = ready
+    else:
+        missing = False
     exe = find_browser(cfg["browser"])
     if not exe:
         msg = "크롬이나 엣지를 찾지 못해서 영상을 만들 수 없어요. settings.json 의 auto_shorts.browser 에 chrome.exe 경로를 적어 주세요."
@@ -674,7 +722,7 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
         import requests
         session = requests.Session()
     srv = start_server(make_handler(flight_ui.Handler))
-    code = 0
+    code = 2 if missing else 0
     try:
         for d, row in jobs:
             name = DIR_NAMES[d]
@@ -700,18 +748,20 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                 continue
             if not upload_on:
                 continue
+            tok = toks[d]
+            chn = channel_of(tok).get("title", "")
             meta = res.get("meta") or {}
             meta.setdefault("status", {})["privacyStatus"] = cfg["privacy"]
             meta["status"]["selfDeclaredMadeForKids"] = False
             try:
-                at = access_token(session, tok)
-                say(f"[{name}] 유튜브에 올리는 중...")
+                at = access_token(session, tok, SETUP_BAT[d])
+                say(f"[{name}] 유튜브" + (f" 「{chn}」 채널" if chn else "") + "에 올리는 중...")
                 v = upload(session, at, res["video"], res.get("type") or "video/webm", meta)
                 vid = v["id"]
                 state = mark_done(load_json(STATE_FILE, {}), today, d, {"id": vid, "what": what, "at": datetime.now().isoformat(timespec="seconds")})
                 save_json(STATE_FILE, state)
                 try:  # 검색 화면·폰 대시보드에 "업로드됨" 으로 보이게
-                    note = shorts_log.record(shorts_log.entry(row, vid, "auto", cfg["privacy"]))["note"]
+                    note = shorts_log.record(shorts_log.entry(row, vid, "auto", cfg["privacy"], chn))["note"]
                     if note:
                         say(f"  (업로드 기록은 PC에만 남겼어요: {note})")
                 except Exception as e:
@@ -735,7 +785,8 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                     notify(f"쇼츠 올렸지만 확인 필요 · {name}", f"{what}\n{problem}\n{short_url(vid)}" + (f"\n{thumb}" if thumb else ""),
                            click=short_url(vid), tags=["warning"], priority=4)
                 else:
-                    notify(f"쇼츠 올렸어요 · {name}", f"{what}\n{priv} · {short_url(vid)}" + (f"\n{thumb}" if thumb else ""), click=short_url(vid))
+                    notify(f"쇼츠 올렸어요 · {name}", f"{what}\n{priv}" + (f" · 「{chn}」" if chn else "") + f" · {short_url(vid)}"
+                           + (f"\n{thumb}" if thumb else ""), click=short_url(vid))
             except Exception as e:
                 code = 1
                 say(f"[{name}] 업로드 실패: {e}")
@@ -750,6 +801,8 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="오늘 최저가로 쇼츠를 만들어 유튜브에 올리고 알림")
     p.add_argument("--setup", action="store_true", help="구글 로그인 한 번 (업로드 권한 저장)")
+    p.add_argument("--direction", choices=["kr", "jp"], default="kr",
+                   help="--setup 과 함께: kr = 한국어 쇼츠 채널(기본), jp = 일본어 쇼츠 채널")
     p.add_argument("--day", help="출발일 (YYYY-MM-DD). 기본은 자동 검색이 본 날짜(오늘 + horizon_days)")
     p.add_argument("--dry-run", action="store_true", help="어떤 표로 만들지만 보여 주고 끝")
     p.add_argument("--no-upload", action="store_true", help="영상만 만들어 data/auto_shorts/ 에 저장")
@@ -757,7 +810,7 @@ def main(argv=None) -> int:
     p.add_argument("--if-enabled", action="store_true", help="settings.json 에서 auto_shorts.enabled 가 false 면 아무것도 안 함")
     args = p.parse_args(argv)
     if args.setup:
-        return setup()
+        return setup(direction=args.direction)
     if args.if_enabled and not flight_settings.load_settings()["auto_shorts"]["enabled"]:
         say("settings.json 에서 쇼츠 자동 업로드가 꺼져 있어요 (auto_shorts.enabled).")
         return 0

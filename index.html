@@ -73,7 +73,7 @@ td.mkc { text-align: right; }
     <button type="button" role="tab" data-dir="jp" aria-selected="false">일본<small>일본 출발 → 한국 도착</small></button>
   </div>
   <h1><span id="title">일본 항공권 최저가</span> <button id="logout" style="float:right;font-size:13px">로그아웃</button></h1>
-  <div class="bar"><button type="button" id="yt-recent-btn" title="유튜브 채널에 최근 올라간 쇼츠(PC 자동 업로드 포함)가 공개로 잘 올라갔는지 봐요">📺 올린 쇼츠 확인</button></div>
+  <div class="bar"><button type="button" id="yt-recent-btn" title="지금 보는 탭(한국/일본) 언어의 유튜브 채널에 최근 올라간 쇼츠(PC 자동 업로드 포함)가 공개로 잘 올라갔는지 봐요">📺 올린 쇼츠 확인</button></div>
   <div id="yt-recent" hidden></div>
   <fieldset><legend>출발 공항</legend><div class="chips" id="chips-dep" role="group" aria-label="출발 공항"></div></fieldset>
   <fieldset><legend>도착 공항</legend><div class="chips" id="chips-arr" role="group" aria-label="도착 공항"></div></fieldset>
@@ -423,11 +423,11 @@ async function showRecent() {
   const box = $("yt-recent"), btn = $("yt-recent-btn");
   box.hidden = false; box.textContent = "유튜브에서 불러오는 중..."; btn.disabled = true;
   try {
-    const res = await window.YT.recent(10); // 누른 순간에 불러야 구글 로그인 창이 막히지 않아요
+    const res = await window.YT.recent(10, dir); // 지금 보는 탭(한국/일본)의 쇼츠 채널. 누른 순간에 불러야 구글 로그인 창이 막히지 않아요
     box.textContent = "";
     const h = document.createElement("div");
     const bad = res.items.filter((it) => it.bad).length;
-    h.textContent = `「${res.channel || "내 채널"}」 최근 ${res.items.length}개` + (bad ? ` · 확인이 필요한 영상 ${bad}개` : res.items.length ? " · 문제없어요" : "");
+    h.textContent = `${res.lang ? res.lang + " 쇼츠 " : ""}「${res.channel || "내 채널"}」 최근 ${res.items.length}개` + (bad ? ` · 확인이 필요한 영상 ${bad}개` : res.items.length ? " · 문제없어요" : "");
     const ul = document.createElement("ul");
     res.items.forEach((it) => {
       const li = document.createElement("li"); if (it.bad) li.className = "bad";
