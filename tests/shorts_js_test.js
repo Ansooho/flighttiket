@@ -180,7 +180,7 @@ const J0 = S._info({ ...jrow, jpy: null }, null);
 assert.strictEqual(J0.unit, "ウォン"); assert.strictEqual(J0.price, "98,000"); assert.strictEqual(J0.fx, "");
 assert(S._script({ ...jrow, jpy: null }, J0)[0].includes("98,000ウォン！"));
 // 목소리: 한국어 무료 목소리는 일본어 목소리로, ElevenLabs 는 그대로
-assert.strictEqual(S._jaVoice(""), "edge:ja-JP-NanamiNeural"); assert.strictEqual(S._jaVoice("edge:ko-KR-SunHiNeural"), "edge:ja-JP-NanamiNeural");
+assert.strictEqual(S._jaVoice(""), ""); assert.strictEqual(S._jaVoice("edge:ko-KR-SunHiNeural"), "edge:ja-JP-NanamiNeural");
 assert.strictEqual(S._jaVoice("edge:ko-KR-InJoonNeural"), "edge:ja-JP-KeitaNeural"); assert.strictEqual(S._jaVoice("xi:abcdefghij12"), "xi:abcdefghij12");
 // 직접 입력 칸: ID, 주소, 목록의 이름을 모두 알아들어요
 const RU = "xi:hWXqitL3DEOLD49pgNWR";

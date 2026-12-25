@@ -1382,9 +1382,9 @@ window.SHORTS = (() => {
   const SAMPLE = "안녕하세요! 오늘의 일본 항공권 특가를 알려 드릴게요.";
   const SAMPLE_JA = "こんにちは！ 今日の 韓国行き 航空券セールを お知らせします。";
   // 일본어 영상(일본 출발 -> 한국행)의 목소리: 한국어 무료 목소리는 일본어 목소리로 바꿔요.
-  // 기본·선희 -> 나나미(여성), 인준 -> 케이타(남성). ElevenLabs 목소리는 그대로 (eleven_multilingual_v2 가 일본어를 읽어요).
+  // 선희 -> 나나미(여성), 인준·현수 -> 케이타(남성). 기본은 한국어와 같은 Min-woo (키가 없으면 서버가 나나미로 읽어요). ElevenLabs 목소리는 그대로 (eleven_multilingual_v2 가 일본어를 읽어요).
   function jaVoice(v) {
-    if (!v || v === "edge:ko-KR-SunHiNeural") return "edge:ja-JP-NanamiNeural";
+    if (v === "edge:ko-KR-SunHiNeural") return "edge:ja-JP-NanamiNeural";
     if (v === "edge:ko-KR-InJoonNeural" || v === "edge:ko-KR-HyunsuMultilingualNeural") return "edge:ja-JP-KeitaNeural";
     return v;
   }
@@ -1446,7 +1446,7 @@ window.SHORTS = (() => {
       const u = URL.createObjectURL(new Blob([v.audio])), a = new Audio(u);
       a.onended = () => URL.revokeObjectURL(u); await a.play();
       // 기본인데 선희가 나왔고 다른 이유가 없으면 키가 비어 있는 거예요
-      if (!want && !v.note && v.voice === "edge:ko-KR-SunHiNeural") v.note = "ElevenLabs 키가 없어서 선희로 들려 드려요";
+      if (!want && !v.note && /^edge:/.test(v.voice)) v.note = `ElevenLabs 키가 없어서 ${voiceName(v.voice)}(으)로 들려 드려요`;
       m.textContent = (!want && v.note ? "⚠ " : "") + (v.voice && want && v.voice !== want ? `⚠ ${voiceName(want)} 대신 ${voiceName(v.voice)}(으)로 들려 드려요` : "▶ " + (v.voice ? voiceName(v.voice) : voiceName(want) || "기본 목소리")) + (v.note ? " · " + v.note : "") + (busy ? " · 지금 만드는 영상에는 적용되지 않아요. 끝나면 '이 목소리로 다시 만들기'를 눌러 주세요" : "");
     } catch (e) { m.textContent = "⚠ 미리 듣기 실패: " + e.message; }
     finally { b.disabled = false; }
