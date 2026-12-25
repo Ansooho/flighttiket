@@ -1,0 +1,54 @@
+# 시험용: GitHub 서버에서 네이버 항공권 API 가 응답하는지만 확인합니다. (수동 실행 전용, 자동 실행 안 함)
+# 실행: GitHub 저장소 > Actions > "Naver probe" > Run workflow
+name: Naver probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install requests
+
+      - name: "[probe] 이 서버의 접속 위치"
+        run: curl -s --max-time 15 https://ipinfo.io/json || echo "ipinfo 접속 실패"
+
+      - name: "[probe] 네이버 항공권 첫 화면"
+        run: |
+          code=$(curl -s -o /dev/null --max-time 20 -w "%{http_code}" -A "Mozilla/5.0" https://flight.naver.com/ || true)
+          echo "flight.naver.com 응답 코드: $code"
+
+      - name: "[probe] 실제 검색 1건 (인천→후쿠오카, 2박, 14일 뒤 하루)"
+        run: |
+          python naver_flights_japan.py \
+            --airports ICN --destinations FUK --nights 2 \
+            --days-ahead 14 --days 1 --max-calls 2 --workers 1 --full-scan
+
+      - name: "[probe] 결과 요약"
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("data/progress.json")
+          if not p.exists():
+              print("RESULT: progress.json 이 만들어지지 않았어요 -> 검색이 막혔을 가능성이 큽니다")
+          else:
+              d = json.loads(p.read_text(encoding="utf-8"))
+              priced = {k: v for k, v in d.items() if v.get("price")}
+              print(f"RESULT: 저장된 건 {len(d)}개, 가격이 있는 건 {len(priced)}개")
+              for k, v in list(priced.items())[:3]:
+                  print("  ", k, v.get("price"), v.get("out_flight"), v.get("in_flight"))
+              if priced:
+                  print("RESULT: 성공 - GitHub 서버에서도 네이버 검색이 됩니다")
+              else:
+                  print("RESULT: 가격을 하나도 못 받았어요 -> 네이버가 이 서버를 막았을 가능성이 큽니다")
+          PY
