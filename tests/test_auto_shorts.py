@@ -48,7 +48,7 @@ PROGRESS = {
     "PUS|FUK|3|2027-01-16": entry(90000, scanned="2026-12-10T05:40:00"),  # 오늘 검색한 게 아님
     "ICN|KIX|3|2027-01-10": entry(120000, scanned="2026-12-11T05:40:00"),  # 다른 날짜
     "ICN|KIX|3|2027-01-11": entry(260000), "ICN|KIX|3|2027-01-12": entry(250000), "ICN|KIX|3|2027-01-13": entry(240000),
-    "FUK|ICN|2|2027-01-16": entry(210000, out="LJ222", inn="LJ221"),
+    "FUK|ICN|2|2027-01-16": entry(190000, out="LJ222", inn="LJ221"),
     "KIX|PUS|3|2027-01-16": entry(230000),
     "FUK|GMP|2|2027-01-16": {"price": None, "scanned_at": "2026-12-17T05:40:00"},  # 결과 없음
 }
@@ -59,7 +59,7 @@ class PickTests(unittest.TestCase):
         rows = au.fare_rows(PROGRESS)
         picks = au.pick_fares(rows, DAY, TODAY, direction_of)
         self.assertEqual((picks["kr"]["dep"], picks["kr"]["arr"], picks["kr"]["price"]), ("GMP", "NRT", 170000))
-        self.assertEqual((picks["jp"]["dep"], picks["jp"]["arr"], picks["jp"]["price"]), ("FUK", "ICN", 210000))
+        self.assertEqual((picks["jp"]["dep"], picks["jp"]["arr"], picks["jp"]["price"]), ("FUK", "ICN", 190000))
 
     def test_partial_only_when_nothing_else(self):
         rows = au.fare_rows({"ICN|FUK|2|2027-01-16": entry(150000, partial=True)})
@@ -424,6 +424,19 @@ class RunTests(unittest.TestCase):
         self.renders.clear()
         au.run(day=DAY, today=TODAY, session=self.youtube())
         self.assertNotIn("GMP-NRT", [r[0]["dep"] + "-" + r[0]["arr"] for r in self.renders])
+
+    def one(self):
+        return FakeSession([Resp(200, {"access_token": "AT"}), Resp(200, {}, {"Location": "https://up/1"}), Resp(200, {"id": "VID1"}), Resp(404)])
+
+    def test_dear_day_uploads_cheapest_not_top5(self):
+        # 기준 금액보다 비싼 날에도 그날 제일 싼 표 하나. 순위(TOP 5)는 자동으로 올리지 않아요
+        dear = {f"PUS|{a}|2|2027-01-{d}": entry(p + d) for d in range(11, 21) for a, p in (("KMJ", 250000), ("FUK", 260000), ("KIX", 280000), ("NRT", 290000))}
+        self.settings["daily_search"]["directions"] = ["kr"]
+        with mock.patch.object(flight_ui.search, "load_progress", lambda: dear):
+            self.assertEqual(au.run(day=DAY, today=TODAY, session=self.one()), 0)
+        row = self.renders[0][0]
+        self.assertEqual((row["arr"], row["dep_date"], row["price"], row["ok"]), ("KMJ", "2027-01-16", 250016, False))
+        self.assertNotIn("top", row)
 
     def test_thumbnail_twice_and_in_alert(self):
         token = Resp(200, {"access_token": "AT"})

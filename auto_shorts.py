@@ -187,6 +187,16 @@ def already_uploaded(uploads: list, r: dict):
     return hit if hit and hit.get("price") == r["price"] else None
 
 
+SAME_CITY = {"HND": "NRT", "GMP": "ICN"}  # 같은 도시의 공항 (ui/shorts.js 의 CITY 와 같은 규칙)
+
+
+def under_limit(r: dict, weekend_max: int, weekday_max: int) -> bool:
+    """기준 금액 이하인지. 가는 날이나 오는 날이 금·토·일이면 주말 기준."""
+    back = r["dep_date"] + timedelta(days=r["nights"])
+    weekend = r["dep_date"].weekday() in (4, 5, 6) or back.weekday() in (4, 5, 6)
+    return r["price"] <= (weekend_max if weekend else weekday_max)
+
+
 def peers_of(rows: list, r: dict, today: date) -> list:
     """같은 노선 다른 날짜 결과 (영상의 가격 비교용). 어떤 것과 비교할지는 ui/auto.js 가 ui/shorts.js 의 peersOf 로 골라요."""
     return [{"dep": x["dep"], "arr": x["arr"], "nights": x["nights"], "dep_date": x["dep_date"].isoformat(), "price": x["price"],
@@ -196,20 +206,18 @@ def peers_of(rows: list, r: dict, today: date) -> list:
 
 def made_before(uploads: list, arr: str) -> int:
     """같은 도시로 이미 올린 쇼츠 수. ui/shorts.js 가 이 수로 주제·색·문장을 바꿔요 (CITY 와 같은 규칙: 하네다=나리타, 김포=인천)."""
-    city = {"HND": "NRT", "GMP": "ICN"}
-    return sum(1 for u in uploads if city.get(u["arr"], u["arr"]) == city.get(arr, arr))
+    return sum(1 for u in uploads if SAME_CITY.get(u["arr"], u["arr"]) == SAME_CITY.get(arr, arr))
 
 
 def video_row(r: dict, rows: list, today: date, label, weekend_max: int, weekday_max: int) -> dict:
     """ui/shorts.js 의 SHORTS.make 에 넘길 한 줄 (PC 검색 화면 ui/app.js 의 makeShort 와 같은 모양)."""
     dep_d, ret_d = r["dep_date"], r["dep_date"] + timedelta(days=r["nights"])
-    weekend = dep_d.weekday() in (4, 5, 6) or ret_d.weekday() in (4, 5, 6)
     return {
         "dep": r["dep"], "arr": r["arr"], "dn": label(r["dep"]).split("(")[0], "an": label(r["arr"]).split("(")[0],
         "nights": r["nights"], "dep_date": dep_d.isoformat(), "ret_date": ret_d.isoformat(),
         "dwk": WEEKDAYS[dep_d.weekday()], "rwk": WEEKDAYS[ret_d.weekday()], "price": r["price"],
         "out_flight": r["out_flight"], "in_flight": r["in_flight"], "scanned_at": r["scanned_at"],
-        "ok": r["price"] <= (weekend_max if weekend else weekday_max),
+        "ok": under_limit(r, weekend_max, weekday_max),
         "peers": peers_of(rows, r, today),
     }
 

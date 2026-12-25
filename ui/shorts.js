@@ -320,6 +320,25 @@ window.SHORTS = (() => {
         T(c, name, 300, y + (labels ? 20 : 0), fitT(name, 56, 600), "#fff", { al: "left", w: 900 }); c.restore();
       });
     },
+    toplist: (c, r, I, A, s, dur) => { // 순위: 낮은 순위부터 말하는 순서대로 한 줄씩 채워져요 (1위 자리는 물음표)
+      const n = r.top.length, lh = 158, y0 = 640, st = itemStarts(I, dur), at = itemAt(st, s);
+      T(c, I.topTitle, W / 2, 460, fitT(c, I.topTitle, 72, 960), "#fff", { ...A(0), w: 900, sh: "#000c" });
+      r.top.forEach((x, i) => { // i: 순위 - 1
+        const k = n - 1 - i, y = y0 + i * lh, on = i && k === at, p = i ? ease((s - (k ? st[k] : 0.15)) / 0.35) : 1;
+        rr(c, 70, y - 68, 940, 136, 34, `rgba(${TINT},0.70)`, on ? G1 : G1 + "50", true);
+        c.fillStyle = gold(c, y, 84); c.beginPath(); c.arc(145, y, 42, 0, 7); c.fill(); T(c, String(i + 1), 145, y + 3, 52, NAVY, { w: 900 });
+        if (!i) return T(c, I.ja ? "1位は このあと" : "1위는 잠시 뒤에", 220, y + 2, 48, G1, { al: "left", w: 800 });
+        if (p <= 0) return;
+        const name = I.topName(x), pr = I.m(x.price);
+        T(c, name, 220, y - 20, fitT(c, name, 50, 390), "#fff", { al: "left", w: 900, a: p });
+        T(c, `${I.day(x.dep_date)} ~ ${I.day(x.ret_date)}`, 220, y + 36, 30, SOFT, { al: "left", w: 600, a: p });
+        T(c, pr, 980, y + 2, fitT(c, pr, 58, 350), on ? G1 : "#fff", { al: "right", w: 900, a: p });
+      });
+    },
+    topone: (c, r, I) => { // 1위: 특가 영상 첫 화면과 같은 배치
+      heroAt(c, r, I, 1, 1);
+      notePill(c, I.ja ? "直行便・大人1名 エコノミー・往復総額" : "직항 · 성인 1명 일반석 · 왕복 총액", 1180, 1);
+    },
     end: (c, r, I, A, s, dur) => { // 마무리: 경로를 나는 비행기 + 네이버 버튼 + 구독 버튼
       T(c, `${I.dn} ↔ ${I.an}`, W / 2, 430, 76, "#fff", { ...A(0), w: 900, sh: "#000c" });
       T(c, I.ja ? `${I.stay}・${I.od} 出発` : `${r.nights}박 ${r.nights + 1}일 · ${I.od} 출발`, W / 2, 520, 44, G1, { ...A(0.1), w: 700, sh: "#000" });
@@ -386,7 +405,7 @@ window.SHORTS = (() => {
       });
     },
   };
-  const MIN = { hook: 3.4, compare: 4.2, compare2: 4.2, dates: 3.6, spots: 4.2, end: 3.8 }; // 장면 최소 길이(초)
+  const MIN = { hook: 3.4, compare: 4.2, compare2: 4.2, dates: 3.6, spots: 4.2, toplist: 8, topone: 3.8, end: 3.8 }; // 장면 최소 길이(초)
 
   // ---------- 표지 (영상 첫 화면 = 유튜브가 고르는 대표 장면, 썸네일 사진) ----------
   // 처음부터 모든 글자가 다 보이는 한 장. 첫 장면처럼 글자가 떠오르기 전의 빈 화면이 대표 사진이 되지 않게 해요.
@@ -405,7 +424,17 @@ window.SHORTS = (() => {
     return Math.min(max, ((maxW - 10) * 100) / Math.max(1, w1 + w2));
   }
   function hero(c, r, I, pop = 1, stk = 1) { // LOOK.oy: 영상에 따라 전체를 조금 내려서 위쪽 사진이 더 보이게
-    c.save(); c.translate(0, LOOK.oy); heroAt(c, r, I, pop, stk); c.restore();
+    c.save(); c.translate(0, LOOK.oy); (I.top ? topHero : heroAt)(c, r, I, pop, stk); c.restore();
+  }
+  function topHero(c, r, I, pop) { // 순위 영상의 첫 화면: 제목, TOP 5, 1위 가격 (어느 도시인지는 마지막에)
+    T(c, I.topHead, W / 2, HERO.route, fitT(c, I.topHead, 80, 960), "#fff", { w: 900, sh: "#000c", blur: 30 });
+    const [bx, by, bw, bh] = HERO.box; glass(c, bx, by, bw, bh);
+    T(c, I.ja ? `最安値 TOP ${r.top.length}` : `최저가 TOP ${r.top.length}`, W / 2, HERO.label + 5, 72, G1, { w: 900 });
+    const unit = I.ja ? I.unit + "〜" : "원부터"; priceLine(c, I.price, HERO.price + 25, priceFit(c, I.price, unit, 270, 940) * pop, { a: 1, dy: 0 }, unit);
+    if (I.fx) T(c, I.fx, W / 2, HERO.fx + 20, 28, SOFT, { w: 600 });
+    const q = I.ja ? "1位は どの路線？" : "1위는 어디일까요?"; rr(c, W / 2 - 330, HERO.dates - 60, 660, 120, 60, gold(c, HERO.dates, 120), null, true);
+    T(c, q, W / 2, HERO.dates + 2, fitT(c, q, 60, 580), NAVY, { w: 900 });
+    T(c, I.topWhen, W / 2, HERO.vs, fitT(c, I.topWhen, 42, 960), "#fff", { w: 700, sh: "#000", blur: 20 });
   }
   function heroAt(c, r, I, pop, stk) {
     c.save(); c.font = `900 84px ${FONT}`; const rt = I.ja ? `${I.dn} → ${I.an} 往復 ✈` : `${r.dn} → ${r.an} 왕복 ✈`, kr = Math.min(1, 940 / c.measureText(rt).width); c.restore();
@@ -453,7 +482,7 @@ window.SHORTS = (() => {
     let i = 0, st = 0; while (i < durs.length - 1 && t >= st + durs[i]) { st += durs[i]; i++; }
     const s = t - st, last = i === durs.length - 1;
     const photos = (media && media.photos) || [];
-    const items = I.scenes[i] === "spots" && media && media.items, sts = items && itemStarts(I, durs[i]), at = items ? itemAt(sts, s) : 0;
+    const items = I.scenes[i] === I.listScene && media && media.items, sts = items && itemStarts(I, durs[i]), at = items ? itemAt(sts, s) : 0;
     const own = items && items[at]; // 지금 말하는 것의 사진이 있으면 그걸 배경으로
     if (own) { const s0 = at ? sts[at] : 0, s1 = at + 1 < sts.length ? sts[at + 1] : durs[i]; photoBg(c, own.img, clamp((s - s0) / Math.max(0.1, s1 - s0)), i + at, 1 - ease((s - s0) / 0.5)); }
     else if (photos.length) photoBg(c, photos[i % photos.length].img, clamp(s / durs[i]), i, i ? 1 - ease(s / 0.5) : 0);
@@ -465,7 +494,7 @@ window.SHORTS = (() => {
     c.save(); c.globalAlpha = last ? 1 : clamp((durs[i] - s) / 0.25);
     SCENES[I.scenes[i]](c, r, I, (d) => { const p = ease((s - d) / 0.5); return { a: p, dy: (1 - p) * 60 }; }, s, durs[i]); c.restore();
     // 자막
-    if (midScenes(durs, I).includes(i)) dealBand(c, r, I); // 장면이 흐려지는 동안에도 띠는 그대로
+    if (!I.top && midScenes(durs, I).includes(i)) dealBand(c, r, I); // 장면이 흐려지는 동안에도 띠는 그대로
     const cap = media && media.caps && media.caps[i]; if (cap) caption(c, cap, s - LEAD, I.ja);
     // 장면 바뀔 때 번쩍 (표지 → 훅은 같은 화면이 이어지니까 번쩍이지 않아요: 첫 1초에 가격이 하얗게 가려지지 않게)
     if (i > 0 && LOOK.cut === 1 && s < 0.4) { // 색 띠가 화면을 쓸고 지나감
@@ -476,7 +505,7 @@ window.SHORTS = (() => {
     if (media && media.credit) T(c, media.credit, W / 2, 1880, 24, "#ffffff88", { w: 500 });
   }
   // 세 가지를 말하기 시작하는 시각(장면 시작 기준 초). 나레이션 시간을 모르면 장면을 고르게 나눠요
-  const itemStarts = (I, dur) => (I.starts && I.starts.length === I.spots.length ? I.starts : I.spots.map((_, i) => (dur * i) / I.spots.length));
+  const itemStarts = (I, dur) => (I.starts && I.starts.length === I.spoken.length ? I.starts : I.spoken.map((_, i) => (dur * i) / I.spoken.length));
   const itemAt = (st, s) => { let i = 0; while (i + 1 < st.length && s >= st[i + 1]) i++; return i; };
   function spokenStarts(chunks, names) {
     if (!chunks || !names) return null;
@@ -761,7 +790,52 @@ window.SHORTS = (() => {
     const b = rest.find((v) => v.kind !== a.kind) || (a.key !== "rank" ? S.rank : rest[0]); // 모양이 다른 장면을 먼저
     return b ? [a, b] : [a];
   }
+  // 순위(TOP 5) 영상: r 은 1위 표, r.top 은 싼 순서의 표들, r.top_theme 은 {kind: "month"|"week", month, n(몇째 주), dep(출발 공항, 없으면 전체)}, r.top_days 는 비교한 출발일들
+  function topInfo(r) {
+    const I = info({ ...r, top: null, peers: [], topic: "", ok: false }, null), n = r.top.length, ja = I.ja;
+    const city = (x) => (ja ? JA_CITY[x] : ""), from = r.top_theme.dep ? (ja ? `${I.dn}発 ` : `${I.dn} 출발 `) : "";
+    const th = r.top_theme, P = ja ? `${th.month}月${th.n ? `第${th.n}週` : ""}` : `${th.month}월${th.n ? ` ${["첫", "둘", "셋", "넷", "다섯"][th.n - 1]}째 주` : ""}`;
+    const seen = r.top.map((x) => (x.scanned_at || "").slice(0, 10)).filter(Boolean).sort(), a = seen[0] || "", b = seen[seen.length - 1] || "";
+    const when = a === b ? md(a) : `${md(a)}~${md(b)}`, ds = r.top_days && r.top_days.length ? r.top_days : r.top.map((x) => x.dep_date).sort();
+    // 비교한 출발일: "01.18~01.24" (빈 날이 있으면 개수도)
+    const d0 = ds[0], d1 = ds[ds.length - 1], gap = dayGap(d0, d1) + 1 > ds.length;
+    const span = d0 === d1 ? md(d0) : `${md(d0)}~${md(d1)}${gap ? (ja ? `の うち${ds.length}日` : ` 중 ${ds.length}일`) : ""}`;
+    const rest = r.top.slice(1).reverse(); // 말하는 순서: 꼴찌부터 2위까지
+    return { ...I, top: true, topic: "top", from, tagline: "", claim: "", labels: null, spots: null,
+      badge: ja ? `${P} 出発・最安値ランキング` : `${P} 출발 최저가 순위`,
+      period: P, topHead: ja ? `${P} ${from}韓国行き 往復` : `${P} ${from}일본 왕복`, topTitle: ja ? `${P} ${from}韓国行き TOP ${n}` : `${P} ${from}일본행 TOP ${n}`,
+      topWhen: ja ? `${span}発を 比較・${when} 検索` : `${span} 출발 비교 · ${when} 검색`, when, span,
+      topName: (x) => { const d = city(x.dep) || x.dn, t = city(x.arr) || x.an; return r.top_theme.dep ? t : `${d}→${t}`; },
+      spoken: rest.map((_, i) => `${n - i}${ja ? "位" : "위"}`), listScene: "toplist",
+      queries: rest.map((x, i) => (WIKI_Q[x.arr] || [ja ? "Seoul" : "Japan"])[i % (WIKI_Q[x.arr] || [0]).length]),
+      scenes: ["hook", "toplist", "topone", "end"] };
+  }
+  function topScript(r, I) {
+    const n = r.top.length, rest = r.top.slice(1).reverse(), alt = I.turn % 2, [, mm, dd] = r.dep_date.split("-");
+    if (I.ja) {
+      const say = (x) => (r.top_theme.dep ? JA_CITY[x.arr] : `${JA_CITY[x.dep]}から ${JA_CITY[x.arr]}`);
+      return [
+        alt ? `${I.period} ${I.from}一番 安い 韓国行きは どこ？` : `${I.period} ${I.from}韓国行き 往復、 安い順 トップ${n}！`,
+        rest.map((x, i) => `${n - i}位 ${say(x)}、 ${jaSay(r, x.price)}。`).join(" "),
+        `1位は ${say(r)}！ ${+mm}月${+dd}日 出発、 往復 ${jaSay(r, r.price)}！`,
+        "他の 週の ランキングも お届けします。 チャンネル登録と、 行きたい 路線の コメントを お願いします！",
+      ];
+    }
+    const say = (x) => (r.top_theme.dep ? x.an : `${x.dn}에서 ${x.an}`), man = (v) => (v >= 10000 ? `${Math.floor(v / 10000)}만 원대` : pSpeech(v));
+    return [
+      alt ? `${I.period} ${I.from}제일 싼 일본은 어디?` : `${I.period} ${I.from}일본 왕복, 싼 순서대로 톱 ${n}!`,
+      rest.map((x, i) => `${n - i}위 ${say(x)}, ${man(x.price)}.`).join(" "),
+      `1위는 ${say(r)}! ${+mm}월 ${+dd}일 출발, 왕복 ${pSpeech(r.price)}!`,
+      "다른 주 순위도 올라와요. 구독하고, 가고 싶은 노선은 댓글로 남겨 주세요!",
+    ];
+  }
+  // 유튜브 설명란의 순위 목록
+  const topDesc = (r, I) => r.top.map((x, i) => {
+    const d = I.ja ? JA_CITY[x.dep] || x.dn : x.dn, t = I.ja ? JA_CITY[x.arr] || x.an : x.an, p = I.ja && I.unit === "円" ? `約${I.m(x.price)}（₩${won(x.price)}）` : I.m(x.price);
+    return `${i + 1}${I.ja ? "位" : "위"} ${d}(${x.dep})→${t}(${x.arr}) ${p} · ${I.day(x.dep_date)}~${I.day(x.ret_date)}`;
+  });
   function info(r, delta) {
+    if (r.top) return topInfo(r);
     const ja = toKorea(r); // 일본 출발(한국행)은 일본 시청자용 일본어 영상
     const drop = delta && !delta.up ? delta : null;
     const m = ja ? (n) => jaMoney(r, n) : (n) => won(n) + "원";
@@ -785,7 +859,7 @@ window.SHORTS = (() => {
       scan: fmtScan(r.scanned_at), price: ja ? jaNum(r, r.price) : won(r.price), od: `${md(r.dep_date)}(${wk(r.dwk)})`, rd: `${md(r.ret_date)}(${wk(r.rwk)})`, drop, tag, air, weekend: isWeekend(r),
       turn, topic: plan.topic, badge: plan.badge, tagline: plan.tagline, listTitle: plan.title, labels: plan.labels, queries: plan.queries,
       look: { pal: turn % PALS.length, oy: turn % 2 ? 150 : 0, big: Math.floor(turn / 2) % 2 === 1, cut: turn % 3, bgm: turn % 4 },
-      fo: fl(out.no), fi: fl(inn.no), to: out.time, ti: inn.time, cmp, claim: a && a.good ? a.claim : "", spots: plan.spots,
+      fo: fl(out.no), fi: fl(inn.no), to: out.time, ti: inn.time, cmp, claim: a && a.good ? a.claim : "", lead: !city && a.good, spots: plan.spots, spoken: plan.spots, listScene: "spots",
       scenes: scenes.filter((k) => (k !== "compare" || a) && (k !== "compare2" || cmp[1]) && (k !== "spots" || plan.spots)),
     };
   }
@@ -794,6 +868,7 @@ window.SHORTS = (() => {
   const sayCmp = (I) => { const [a, b] = I.cmp.map((v) => v.says[Math.floor(I.turn / 5) % v.says.length]); return { compare: a, compare2: b }; };
   // 장면마다 나레이션 한 문장 (I.scenes 순서와 같아요)
   function script(r, I) {
+    if (I.top) return topScript(r, I);
     if (I.ja) return scriptJa(r, I);
     // 첫 문장이 turn 0 의 말. 도시마다 영상 번호(I.turn)가 올라가면 다른 말로 바꿔 써요.
     const pr = pSpeech(r.price), n = r.nights, S = I.spots, L = I.labels, an = r.an, pick = (a, k = I.turn) => a[k % a.length];
@@ -870,6 +945,7 @@ window.SHORTS = (() => {
   // 유튜브 설명란에 더할 줄 (가격 비교, 볼거리)
   const cmpDesc = (I) => (I.cmp.length ? [...I.cmp.map((v) => v.desc), `${I.ja ? "比較の基準" : "비교 기준"}: ${I.cmp[0].sub.replace(/([ぁ-んァ-ン一-龥]) (?=[^\s])/g, "$1")}`] : []);
   function descLines(r, I) {
+    if (I.top) return topDesc(r, I);
     const timed = (no, t) => (t ? `${no} (${t})` : no);
     if (I.ja) return [
       ...cmpDesc(I),
@@ -1179,8 +1255,8 @@ window.SHORTS = (() => {
       const ph = await photoP, items = await itemP, all = [...ph.photos, ...items.filter(Boolean)];
       const cr = credits(all, ja); keepUsed(all);
       const media = { photos: ph.photos, items, caps, credit: cr.short };
-      I.starts = spokenStarts(caps[I.scenes.indexOf("spots")], I.spots);
-      row.tagline = I.tagline;
+      I.starts = spokenStarts(caps[I.scenes.indexOf(I.listScene)], I.spoken);
+      row.tagline = I.tagline; row.lead = !!I.lead;
       row.credits = cr.long; row.descExtra = descLines(row, I); // 유튜브 설명란에 같이 적어요
 
       cv.width = W; cv.height = H; const c = cv.getContext("2d"); draw(c, row, I, 0, durs, media);
@@ -1219,11 +1295,12 @@ window.SHORTS = (() => {
       else if (ph.src === "commons") extra.push("사진: 위키미디어 공용" + (ph.err ? ` (Pexels 대신: ${ph.err})` : ""));
       else if (ph.src === "both") extra.push("사진: Pexels + 위키미디어 공용");
       else extra.push("사진: Pexels");
-      if (!I.cmp.length) extra.push("같은 노선의 다른 날짜 가격이 3개보다 적어서 가격 비교를 못 넣었어요");
+      if (I.top) extra.push(I.topTitle);
+      else if (!I.cmp.length) extra.push("같은 노선의 다른 날짜 가격이 3개보다 적어서 가격 비교를 못 넣었어요");
       else if (!I.cmp[0].good) extra.push("이 표는 다른 날짜보다 싼 편이 아니라서 순위를 그대로 보여 줘요");
       const coverBlob = await coverJpeg(row, I, media);
       const ca = vEl("vcover"); if (ca) { if (cvUrl) URL.revokeObjectURL(cvUrl); cvUrl = coverBlob ? URL.createObjectURL(coverBlob) : null; ca.hidden = !cvUrl; if (cvUrl) { ca.href = cvUrl; ca.download = dl.download.replace(/\.(mp4|webm)$/, "_cover.jpg"); } }
-      st.textContent = (warn.length ? warn.join("\n") + "\n" : "") + `완성! (${ext.toUpperCase()}, ${TOT.toFixed(0)}초) · 주제: ${ANGLES[I.topic] || TOPICS[I.topic].name} · ` + extra.join(" · ");
+      st.textContent = (warn.length ? warn.join("\n") + "\n" : "") + `완성! (${ext.toUpperCase()}, ${TOT.toFixed(0)}초) · 주제: ${I.top ? "최저가 순위" : ANGLES[I.topic] || TOPICS[I.topic].name} · ` + extra.join(" · ");
       if (hooks.done) hooks.done(blob, { silent: !narr, missing, cover: coverBlob });
     } catch (e) { st.textContent = "영상 생성 실패: " + e.message; }
     finally { try { actx && actx.close(); } catch {} busy = false; vEl("v-try").disabled = false; vEl("v-redo").hidden = false; vEl("v-next").hidden = false; }
@@ -1549,10 +1626,28 @@ window.UPLOADS = (() => {
     g("yt-switch").addEventListener("click", switchTo("kr"));
     g("yt-switch-jp").addEventListener("click", switchTo("jp"));
 
+    // 순위(TOP 5) 영상의 제목·설명 (한국어·일본어)
+    function metaTop(r) {
+      const I = SHORTS._info(r, null), ja = I.ja, n = r.top.length, yen = I.unit === "円", B = window.BOARD;
+      const title = ja ? `${I.period} ${I.from.trim()}韓国行き 往復最安値 TOP${n} ✈ ${I.m(r.price)}～ #Shorts` : `${I.period} ${I.from}일본 왕복 최저가 TOP ${n} ✈ ${I.m(r.price)}부터 #Shorts`;
+      const description = [
+        ...(r.descExtra || []), "",
+        ja ? `出発日 ${I.span.replaceAll(" ", "")} の便を ${I.when} に検索して比べた価格です（他の日程は含みません）。直行便・大人1名・エコノミー・往復総額。価格は韓国ウォンで集計した時点のもので、変わることがあります。`
+          : `${I.span} 출발을 ${I.when}에 검색해서 비교한 가격이에요. 다른 날짜는 더 쌀 수 있어요. 직항 · 성인 1명 · 일반석 · 왕복 총액 기준이며 바뀔 수 있어요.`,
+        ...(ja && yen ? [`円の金額は ${r.jpy.date || "?"} の為替レート（${r.jpy.src}、Frankfurter API）で換算した目安です。`] : []),
+        (ja ? "1位をスカイスキャナーで確認: " + B.skyscannerLink(r.dep, r.arr, r.dep_date, r.ret_date) : "1위 네이버 항공권에서 확인: " + B.naverLink(r.dep, r.arr, r.dep_date, r.ret_date)),
+        ...(r.credits ? ["", r.credits] : []), "", ja ? "#Shorts #韓国旅行 #格安航空券" : "#Shorts #일본여행 #항공권특가",
+      ].join("\n"), lang = ja ? "ja" : "ko";
+      return { snippet: { title, description, tags: ja ? ["韓国旅行", "航空券", "格安航空券", "Shorts"] : ["일본여행", "항공권", "특가", "최저가", "Shorts"], categoryId: "19", defaultLanguage: lang, defaultAudioLanguage: lang },
+        status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false } };
+    }
+
+    // 다른 날짜보다 싼 표는 "얼마나 싼지"를 제목 맨 앞에 (r.lead), 아니면 예전처럼 맨 뒤에 주제
     function meta(r) {
+      if (r.top) return metaTop(r);
       if (SHORTS.toKorea(r)) return metaJa(r);
       const price = r.price.toLocaleString("ko-KR"), md = (d) => d.slice(5).replace("-", "/");
-      let title = `${r.dn}→${r.an} 왕복 ${price}원 ✈ ${md(r.dep_date)}~${md(r.ret_date)} ${r.nights}박${r.nights + 1}일${r.tagline ? " · " + r.tagline : ""} #Shorts`;
+      let title = `${r.lead ? r.tagline + "! " : ""}${r.dn}→${r.an} 왕복 ${price}원 ✈ ${md(r.dep_date)}~${md(r.ret_date)} ${r.nights}박${r.nights + 1}일${r.tagline && !r.lead ? " · " + r.tagline : ""} #Shorts`;
       if (title.length > 100) title = title.slice(0, 100);
       // 일본 출발(한국행)은 스카이스캐너 일본판, 한국 출발은 네이버 항공권 (주소 모양은 ui/board.js)
       const sky = SHORTS.toKorea(r), B = window.BOARD;
@@ -1572,7 +1667,7 @@ window.UPLOADS = (() => {
     function metaJa(r) {
       const I = SHORTS._info(r, null), md = (d) => d.slice(5).replace("-", "/"), yen = I.unit === "円";
       const won = "₩" + r.price.toLocaleString("ko-KR");
-      let title = `${I.dn}→${I.an} 往復 ${I.m(r.price)}${yen ? "～" : ""} ✈ ${md(r.dep_date)}~${md(r.ret_date)} ${I.stay}${r.tagline ? "・" + r.tagline : ""} #Shorts`;
+      let title = `${r.lead ? r.tagline + "！ " : ""}${I.dn}→${I.an} 往復 ${I.m(r.price)}${yen ? "～" : ""} ✈ ${md(r.dep_date)}~${md(r.ret_date)} ${I.stay}${r.tagline && !r.lead ? "・" + r.tagline : ""} #Shorts`;
       if (title.length > 100) title = title.slice(0, 100);
       const description = [
         `${I.dn}(${r.dep}) ⇄ ${I.an}(${r.arr}) 直行便 往復 ${yen ? "約" + I.m(r.price) + "（" + won + "）" : I.m(r.price)}`,

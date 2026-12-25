@@ -384,6 +384,37 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   assert(!/[가-힣]/.test(jm.title + jm.description), "일본어 설명에 한글: " + jm.description);
   assert.strictEqual(jm.defaultLanguage, "ja"); assert.strictEqual(jm.defaultAudioLanguage, "ja"); assert(jm.tags.includes("韓国旅行"));
   const km = T._meta(row).snippet; assert.strictEqual(km.defaultLanguage, "ko"); assert(km.title.startsWith("인천→오사카 왕복 198,000원"), km.title);
+  // 싼 이유가 있으면 제목 맨 앞에, 없으면 맨 뒤에
+  assert(T._meta({ ...row, tagline: "평균보다 24% 저렴", lead: true }).snippet.title.startsWith("평균보다 24% 저렴! 인천→오사카 왕복 198,000원"));
+  assert(T._meta({ ...row, tagline: "먹방 여행", lead: false }).snippet.title.startsWith("인천→오사카 왕복"));
+  { // 순위(TOP 5) 영상: 꼴찌부터 말하고, 1위 도시는 마지막에만 나와요
+    const mk = (dep, dn, arr, an, price) => ({ ...row, dep, dn, arr, an, price, ok: false, peers: [], scanned_at: "2026-12-1" + (price % 7) + "T09:00:00" });
+    const top = [mk("PUS", "부산", "KMJ", "구마모토", 256900), mk("GMP", "김포", "KIX", "오사카", 291131), mk("PUS", "부산", "FUK", "후쿠오카", 301000), mk("ICN", "인천", "NRT", "도쿄", 314500)];
+    const TH = { kind: "week", month: 1, n: 3, dep: "" }, tr = { ...top[0], top, top_theme: TH, turn: 0 }, ti = S._info(tr, null), tt = S._script(tr, ti);
+    assert.deepStrictEqual(ti.scenes, ["hook", "toplist", "topone", "end"]); assert.strictEqual(tt.length, 4);
+    assert(tt[1].startsWith("4위 인천에서 도쿄, 31만 원대. 3위") && tt[1].endsWith("2위 김포에서 오사카, 29만 원대."), tt[1]);
+    assert(!(tt[0] + tt[1]).includes("구마모토") && tt[2].includes("구마모토") && tt[2].includes("25만 6천9백 원"), tt.join("/"));
+    const td = ti.scenes.map(() => 8);
+    calls.length = 0; for (const t of [0, 1, 9, 12, 16]) S._draw(ctx, tr, ti, t, td, { photos: [{ img }], caps: [], items: [{ img }, null, { img }] });
+    assert(calls.includes("최저가 TOP 4") && calls.includes("256,900") && calls.includes("김포→오사카") && calls.includes("314,500원"), calls.join("|"));
+    assert(!calls.some((x) => x.includes("구마모토")), "1위가 미리 나옴");
+    calls.length = 0; S._draw(ctx, tr, ti, 20, td, { photos: [], caps: [] }); assert(calls.includes("부산 → 구마모토 왕복 ✈"));
+    const tm = T._meta({ ...tr, descExtra: S._desc(tr, ti) }).snippet;
+    assert.strictEqual(tm.title, "1월 셋째 주 일본 왕복 최저가 TOP 4 ✈ 256,900원부터 #Shorts");
+    assert(tm.description.startsWith("1위 부산(PUS)→구마모토(KMJ) 256,900원 · 01.15(금)~01.18(월)"), tm.description);
+    // 어떤 출발일을 비교했는지 화면과 설명에 적어요
+    const span = (d) => S._info({ ...tr, top_days: d }, null).span;
+    assert.deepStrictEqual([span(["2027-01-18", "2027-01-19", "2027-01-20"]), span(["2027-01-18", "2027-01-24"]), span(["2027-01-19"])], ["01.18~01.20", "01.18~01.24 중 2일", "01.19"]);
+    assert(ti.topWhen.startsWith("01.15 출발 비교") && tm.description.includes("다른 날짜는 더 쌀 수 있어요"), ti.topWhen);
+    assert(S._script(tr, S._info({ ...tr, top_theme: { kind: "month", month: 1, n: 0, dep: "PUS" } }, null))[0].includes("1월 부산 출발"));
+    // 일본어
+    const jt = [["FUK", "GMP", 98000], ["KIX", "PUS", 120000], ["NRT", "ICN", 150000]].map(([dep, arr, price]) => ({ ...jrow, dep, arr, price, scanned_at: "2026-12-16T09:00:00" }));
+    const jr = { ...jt[0], jpy: jrow.jpy, top: jt, top_theme: TH, turn: 1 }, ji = S._info(jr, null), js = S._script(jr, ji), jm2 = T._meta({ ...jr, descExtra: S._desc(jr, ji) }).snippet;
+    assert(js[1].startsWith("3位 東京から ソウル、 約15,860円。") && js[2].includes("福岡から ソウル"), js.join("/"));
+    calls.length = 0; for (const t of [0, 1, 9, 16, 20, 28]) S._draw(ctx, jr, ji, t, td, { photos: [], caps: [] });
+    assert(!/[가-힣]/.test(calls.join("") + js.join("") + jm2.title + jm2.description), "일본어 순위에 한글");
+    assert(jm2.title.startsWith("1月第3週 韓国行き 往復最安値 TOP3 ✈ 10,360円～"), jm2.title);
+  }
   urls = []; global.fetch = undefined;
 
   // 유튜브에 올린 기록 (UPLOADS): 자동·PC·폰 기록을 합치고, 예전 이 브라우저 기록은 옮겨요
