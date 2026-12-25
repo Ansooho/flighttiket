@@ -456,5 +456,27 @@
       peers: SHORTS.peersOf(rows, r) }, // 같은 노선 다른 날짜 가격 (영상의 가격 비교 장면)
     videoHooks);
 
+  // 영상 창의 목소리 칸 아래: ElevenLabs 키 넣기 (이 PC 의 shorts_config.json 에만 저장. 브라우저에는 남기지 않아요)
+  (function elevenKeyUi() {
+    const row = $("v-voice-row"); if (!row) return;
+    const box = document.createElement("div"); box.id = "v-key-row"; box.hidden = true;
+    box.style.cssText = "font-size:13px;margin:6px 0 0";
+    box.innerHTML = '<span id="v-key-has" hidden>ElevenLabs 키 저장됨 <button type="button" id="v-key-edit">키 바꾸기</button></span>' +
+      '<form id="v-key-form" hidden style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><label>ElevenLabs 키 <input id="v-key" type="password" autocomplete="new-password" placeholder="키를 붙여 넣으세요" style="width:18em"></label>' +
+      '<button type="submit">저장</button></form><div id="v-key-msg"></div>';
+    row.after(box);
+    const form = $("v-key-form"), show = (has) => { box.hidden = false; $("v-key-has").hidden = !has; form.style.display = has ? "none" : "flex"; form.hidden = has; };
+    fetch("/api/eleven_key").then((r) => r.json()).then((j) => show(!!j.has)).catch(() => {});
+    $("v-key-edit").addEventListener("click", () => show(false));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault(); const m = $("v-key-msg"); m.textContent = "저장 중...";
+      try {
+        const res = await fetch("/api/eleven_key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: $("v-key").value }) });
+        const j = await res.json(); if (!res.ok) throw new Error(j.error || "서버 오류 " + res.status);
+        $("v-key").value = ""; show(true); m.textContent = "저장했어요. 미리 듣기로 확인할게요."; $("v-try").click();
+      } catch (err) { m.textContent = "⚠ " + err.message; }
+    });
+  })();
+
   init().catch((e) => { $("status-msg").textContent = "화면을 불러오지 못했어요: " + e.message; });
 })();

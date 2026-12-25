@@ -39,7 +39,7 @@ async function eleven(text: string, voice = XI_VOICE) {
     headers: { "xi-api-key": XI_KEY, "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
       text, model_id: XI_MODEL,
-      voice_settings: { stability: 0.38, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true, speed: XI_SPEED },
+      voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0, use_speaker_boost: true, speed: XI_SPEED },
     }),
     signal: AbortSignal.timeout(50000),
   });

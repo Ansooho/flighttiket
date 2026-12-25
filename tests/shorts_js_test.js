@@ -182,6 +182,18 @@ assert(S._script({ ...jrow, jpy: null }, J0)[0].includes("98,000ウォン！"));
 // 목소리: 한국어 무료 목소리는 일본어 목소리로, ElevenLabs 는 그대로
 assert.strictEqual(S._jaVoice(""), "edge:ja-JP-NanamiNeural"); assert.strictEqual(S._jaVoice("edge:ko-KR-SunHiNeural"), "edge:ja-JP-NanamiNeural");
 assert.strictEqual(S._jaVoice("edge:ko-KR-InJoonNeural"), "edge:ja-JP-KeitaNeural"); assert.strictEqual(S._jaVoice("xi:abcdefghij12"), "xi:abcdefghij12");
+// 직접 입력 칸: ID, 주소, 목록의 이름을 모두 알아들어요
+const RU = "xi:hWXqitL3DEOLD49pgNWR";
+for (const t of ["hWXqitL3DEOLD49pgNWR", " Ruach ", "ruach", "Ruach · 한국어 여성 (ElevenLabs)", "Ruach - Emotional audiobook narrator", "https://elevenlabs.io/app/voice-library?voiceId=hWXqitL3DEOLD49pgNWR"]) assert.strictEqual(S._readVoice(t), RU, t);
+assert.strictEqual(S._readVoice("Min-woo"), "xi:ZYyPb36rFIFpnxQWM6MO");
+assert.strictEqual(S._readVoice("Anna Kim"), "xi:uyVNoMrnUku1dZyVEXwD");
+for (const t of ["", "루아", "Ruac", "없는 목소리"]) assert.strictEqual(S._readVoice(t), "", t);
+// 도시 사진에서 오토바이·경기 사진은 제목이나 분류로 걸러요 (일부러 찾을 때는 그대로)
+const ph = (name, cats, rank) => ({ name, cats, rank });
+const got = S._nearest([ph("File:Tokyo Tower and Honda bikes.jpg", "", 1), ph("File:DSC0012.jpg", "Racing motorcycles|Tokyo", 2), ph("File:Shibuya at night.jpg", "Taxis in Tokyo|Shibuya", 3)], "Shibuya crossing", 5);
+assert.deepStrictEqual(got.map((p) => p.rank), [3]);
+assert.strictEqual(S._nearest([ph("File:MotoGP Suzuka.jpg", "", 1)], "Shibuya crossing", 5).length, 0);
+assert.strictEqual(S._nearest([ph("File:Kawasaki Motorcycle museum.jpg", "", 1)], "Kawasaki motorcycle museum", 5).length, 1);
 // 사진 출처도 일본어
 assert(S._credits([{ src: "pexels", by: "A" }], true).long.startsWith("写真: A / Pexels"));
 
