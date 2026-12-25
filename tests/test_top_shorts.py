@@ -90,7 +90,7 @@ class TopTest(unittest.TestCase):
         self.assertEqual([(r["arr"], r["dep_date"][-2:], r["price"], r["fresh"]) for r in self.view()["items"]],
                          [("KIX", "18", 200000, False), ("KMJ", "19", 250019, True), ("FUK", "18", 260018, True), ("NRT", "18", 400018, True)])
         st = ts.CHECKER.status()
-        self.assertEqual((st["running"], st["done"], st["total"], st["failed"], st["error"]), (False, 5, 5, 1, ""))
+        self.assertEqual((st["running"], st["done"], st["total"], st["failed"], st["error"]), (False, 7, 7, 1, ""))  # 4장, 그다음 새로 든 구마모토와 같은 도시의 다음 표 2장
         self.assertEqual(len(asked), len(set(asked)))
         self.assertEqual(len(search.load_progress()), len(d))  # 다른 가격은 그대로
         search.auto_db_sync.assert_called_once()

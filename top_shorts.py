@@ -21,7 +21,7 @@ import auto_shorts
 UPLOADS_FILE = Path(__file__).resolve().parent / "data" / "top_uploads.json"
 TOP_DAYS = 14            # 최근 이 날수 안에 검색한 가격만 써요
 TOP_MAX, TOP_MIN = 5, 3  # 도시가 TOP_MIN 곳보다 적으면 영상을 만들지 않아요
-TOP_ROUNDS = 15          # 다시 확인하고 순위를 새로 뽑는 최대 횟수 (보통 몇 번 만에 다 확인돼요. 끝없이 돌지 않게만)
+TOP_ROUNDS = 30          # 다시 확인하고 순위를 새로 뽑는 최대 횟수 (보통 몇 번 만에 다 확인돼요. 끝없이 돌지 않게만)
 RECENT_MIN = 30          # 이 분 안에 끝까지 받은 가격은 다시 확인하지 않아요 (못 받은 것만 이어서 확인하게)
 CHECK_WORKERS = 3        # 동시에 다시 확인하는 표 수
 WEEK_NAMES = ["첫", "둘", "셋", "넷", "다섯"]
@@ -65,14 +65,21 @@ def in_theme(rows: list, theme: dict) -> list:
     return [r for r in rows if theme["from"] <= r["dep_date"].isoformat() <= theme["to"] and theme["dep"] in ("", r["dep"])]
 
 
+def city_of(r: dict, direction: str, dep: str = "") -> str:
+    code = r["dep" if direction == "jp" and not dep else "arr"]
+    return SAME_CITY.get(code, code)
+
+
+def rank_of(r: dict) -> tuple:
+    return r["price"], r["partial"], r["dep_date"], r["nights"], r["dep"], r["arr"]
+
+
 def top_fares(pool: list, direction: str, dep: str = "") -> list:
     """도시마다 가장 싼 표 하나씩, 싼 순서로 최대 5개.
     dep(출발 공항)이 있으면 도착 도시별로, 없으면 일본 쪽 도시별로 (일본행은 도착, 한국행은 출발 도시)."""
-    side = "dep" if direction == "jp" and not dep else "arr"
     best = {}
     for r in pool:
-        city = SAME_CITY.get(r[side], r[side])
-        rank = (r["price"], r["partial"], r["dep_date"], r["nights"], r["dep"], r["arr"])
+        city, rank = city_of(r, direction, dep), rank_of(r)
         if city not in best or rank < best[city][0]:
             best[city] = (rank, r)
     return sorted((r for _, r in best.values()), key=lambda r: (r["price"], r["dep_date"], r["dep"], r["arr"]))[:TOP_MAX]
@@ -192,9 +199,15 @@ class Checker:
             for _ in range(TOP_ROUNDS):  # 비싸졌으면 순위를 새로 뽑고, 새로 든 표도 확인해요
                 progress = load_progress(search)
                 pool = in_theme(usable(auto_shorts.fare_rows(progress), today, search.direction_of, direction), theme)
-                todo = [r for r in top_fares(pool, direction, theme["dep"]) if not is_recent(search, progress, r, today) and key_of(r) not in tried]
+                left = [r for r in pool if not is_recent(search, progress, r, today) and key_of(r) not in tried]
+                top = {key_of(r) for r in top_fares(pool, direction, theme["dep"])}
+                todo = [r for r in left if key_of(r) in top]
                 if not todo:
                     break
+                # 한두 장만 남았으면, 비싸졌을 때 다음 차례가 될 같은 도시의 싼 표도 같이 확인해요 (동시에 돌아서 시간은 비슷해요)
+                cities = {city_of(r, direction, theme["dep"]) for r in todo}
+                spare = sorted((r for r in left if key_of(r) not in top and city_of(r, direction, theme["dep"]) in cities), key=rank_of)
+                todo += spare[:max(0, CHECK_WORKERS - len(todo))]
                 tried |= {key_of(r) for r in todo}
                 self.total += len(todo)
                 self._search_all(search, todo)
