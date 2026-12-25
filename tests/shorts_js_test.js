@@ -79,10 +79,6 @@ for (const [base, out, inn, wants, desc] of [
   for (const want of wants) assert(calls.includes(want), "일정 장면에 없음: " + want);
   assert(S._desc(tr, TI).some((l) => l.includes(desc)), S._desc(tr, TI));
 }
-// 나레이션은 날짜를 읽지 않아요 (화면에만). 문장 돌려 쓰기 전부 확인
-for (let turn = 0; turn < 30; turn++) for (const x of [{ ...row, turn }, { ...row, dep: "FUK", arr: "ICN", dn: "후쿠오카", an: "인천", turn }]) {
-  const said = S._script(x, S._info(x, null)).join(" "); assert(!/\d월|요일|\d月|曜日|undefined/.test(said), said);
-}
 assert.strictEqual(I.to, ""); assert(S._desc(row, I).some((l) => l === "편명: 가는 편 제주항공 7C1301 · 오는 편 제주항공 7C1302"), S._desc(row, I));
 
 // 1-1) 가운데 장면(유튜브가 썸네일로 고르는 곳)에는 도시·가격·날짜 띠가 처음부터 다 보여요
@@ -127,7 +123,7 @@ assert.strictEqual(J.od, "01.16(土)"); assert.strictEqual(J.fo, "チェジュ�
 assert(J.fx.includes("₩98,000") && J.fx.includes("1円=9.46ウォン") && J.fx.includes("12.16 欧州中央銀行"), J.fx);
 const jt = S._script(jrow, J);
 assert(jt[0].startsWith("ソウル往復が、 約10,360円？") && jt[0].includes("前回より 約1,270円 値下がり"), jt[0]);
-assert(jt[2].includes("チェジュ航空の 直行便で") && jt[2].includes("週末旅行"), jt[2]);
+assert(jt[2].includes("チェジュ航空の 直行便で") && jt[2].includes("1月16日 土曜日") && jt[2].includes("週末旅行"), jt[2]);
 assert(jt[3].includes("ミョンドン"), jt[3]); assert(jt[4].includes("スカイスキャナー") && jt[4].includes("チャンネル登録"), jt[4]);
 assert(jt.every((t) => !/[가-힣]/.test(t)), "일본어 나레이션에 한글이 섞임: " + jt.join(" / "));
 assert(S._desc(jrow, J).some((l) => l.includes("お得") && l.includes("円")), S._desc(jrow, J));
