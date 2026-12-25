@@ -265,6 +265,15 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   // 6-1) 주제별 사진: 이름에 맞는 사진을 자리마다 하나씩, 위키미디어가 안 되면 Pexels, 둘 다 안 되면 빈자리
   let it = await S._itemPhotos(["Takoyaki", "Kushikatsu", "none"], async (q) => (q === "Kushikatsu" ? [{ url: "https://px/k", by: "K" }] : []), async (q) => { if (q !== "Takoyaki") throw new Error("없음"); return picked; });
   assert.deepStrictEqual(it.map((p) => p && p.src), ["commons", "pexels", null]);
+  // 6-1-1) 위키미디어 결과가 많아도 검색어에 가까운 것만, 역·건물 사진은 빼고 써요 (일부러 찾은 역 사진은 그대로)
+  const hits = Array.from({ length: 40 }, (_, k) => ({ url: "https://c/" + (k + 1), by: "W", src: "commons", rank: k + 1, tall: k > 20, name: k === 1 ? "File:Suizenji Station.jpg" : k === 2 ? "File:Kumamoto office building.jpg" : "File:Castle.jpg" })).reverse();
+  for (let k = 0; k < 20; k++) {
+    r = await S._getPhotos({ ...row, arr: "KMJ" }, undefined, 5, async () => hits); const n = r.photos.map((p) => p.rank);
+    assert(n.length === 5 && n.every((x) => x <= 14 && x !== 2 && x !== 3), String(n));
+  }
+  it = await S._itemPhotos(["Hakata Station"], undefined, async () => [hits.find((p) => p.rank === 2)]); assert.strictEqual(it[0].rank, 2);
+  { const t3 = [row, { ...row, price: 200000 }, { ...row, price: 210000 }], q = (fmt, b = row) => S._info({ ...b, top: t3.map((x) => ({ ...x, ...b })), top_theme: { kind: "week", month: 1, n: 3, dep: "" }, turn: 0, mix: { fmt, pal: 0, cut: 0, bgm: 0, oy: 0, say: 0, title: 0, quiz: 0 } }, null).coverQuery;
+    assert.deepStrictEqual([q("board"), q("first"), q("quiz", jrow)], ["Mount Fuji", "", "Gyeongbokgung"]); }
   // 6-2) 위키미디어 검색은 한 번에 하나씩, 거절되면 쉬었다 다시
   S._wiki.gap = 0; let now = 0, most = 0, tries = 0;
   const slow = async (q) => { now++; most = Math.max(most, now); await new Promise((ok) => setTimeout(ok, 1)); now--; if (q === "a" && ++tries < 3) throw new Error("429"); if (q === "bad") throw new Error("503"); return [q]; };
