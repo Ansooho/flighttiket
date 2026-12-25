@@ -34,6 +34,7 @@ import sys
 import json
 import time
 import random
+import re
 import logging
 import argparse
 import threading
@@ -509,8 +510,42 @@ def _flight_label(itinerary: dict) -> str:
     return "+".join(labels)
 
 
+def _point_time(point: dict) -> tuple:
+    """공항 한 곳의 (날짜 'YYYYMMDD', 시각 'HH:MM'). 시각을 모르면 ('', '').
+    네이버는 {"date": "20270120", "time": "0705"} 로 주고, dateTime("202701200705") 하나로 줄 때도 있다."""
+    point = point or {}
+    digits = re.sub(r"\D", "", f"{point.get('date') or ''}{point.get('time') or ''}" if point.get("time") else str(point.get("dateTime") or ""))
+    day, hhmm = (digits[:8], digits[8:12]) if len(digits) >= 12 else ("", digits[:4])
+    if len(hhmm) != 4 or int(hhmm[:2]) > 23 or int(hhmm[2:]) > 59:
+        return "", ""
+    return day, f"{hhmm[:2]}:{hhmm[2:]}"
+
+
+def _flight_times(itinerary: dict) -> str:
+    """itinerary의 출발·도착 시각(현지). 예: '07:05-08:55', 다음 날 도착하면 '23:10-00:40+1'. 모르면 ''."""
+    segs = itinerary.get("segments", []) or []
+    if not segs:
+        return ""
+    (day1, t1), (day2, t2) = _point_time(segs[0].get("departure")), _point_time(segs[-1].get("arrival"))
+    if not (t1 and t2):
+        return ""
+    return f"{t1}-{t2}" + ("+1" if day1 and day2 and day2 > day1 else "")
+
+
+def _flight_text(itinerary: dict) -> str:
+    """편명과 시각을 한 칸에. 예: 'RF362 07:05-08:55' (시각을 모르면 편명만).
+    DB 열을 늘리지 않으려고 out_flight/in_flight 에 같이 넣고, 쇼츠 화면(ui/shorts.js 의 flightOf)이 나눠 읽는다."""
+    label = _flight_label(itinerary)
+    try:
+        times = _flight_times(itinerary)
+    except Exception as e:  # 시각 모양이 달라져도 편명은 남긴다
+        log.debug(f"시각 추출 실패: {e}")
+        times = ""
+    return f"{label} {times}" if label and times else label
+
+
 def find_flights(event: dict, price) -> tuple:
-    """주어진 최저가(price)를 만든 가는 편/오는 편의 편명을 (가는편, 오는편)으로 돌려준다. 못 찾으면 ('', '')."""
+    """주어진 최저가(price)를 만든 가는 편/오는 편의 편명과 시각을 (가는편, 오는편)으로 돌려준다. 못 찾으면 ('', '')."""
     try:
         itins = {i.get("itineraryId"): i for i in event.get("itineraries", []) or []}
         cands = []
@@ -529,7 +564,7 @@ def find_flights(event: dict, price) -> tuple:
         for m in cands:
             ids = str(m.get("itineraryIds", "")).split("-")
             if len(ids) == 2 and ids[0] in itins and ids[1] in itins:
-                return _flight_label(itins[ids[0]]), _flight_label(itins[ids[1]])
+                return _flight_text(itins[ids[0]]), _flight_text(itins[ids[1]])
     except Exception as e:  # 편명은 부가 정보라 실패해도 가격 검색은 계속
         log.debug(f"편명 추출 실패: {e}")
     return "", ""

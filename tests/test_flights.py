@@ -164,6 +164,26 @@ class ExtractPriceTests(unittest.TestCase):
         ]}
         self.assertEqual(nf._flight_label(it), "KE123+KE456")
 
+    @staticmethod
+    def timed(itin_id, airline, number, dep, arr):
+        it = itinerary(itin_id, airline, number)
+        it["segments"][0].update(departure=dep, arrival=arr)
+        return it
+
+    def test_flight_times_saved_next_to_flight_numbers(self):
+        itins = [self.timed("O1", "RF", "0362", {"date": "20270120", "time": "0705"}, {"date": "20270120", "time": "0855"}),
+                 self.timed("I1", "RF", "0361", {"date": "20270122", "time": "2310"}, {"date": "20270123", "time": "0040"})]
+        best = nf.extract_best_fare([event([fare_mapping("O1", "I1", 99000)], itins, completed=True)])
+        self.assertEqual(best, {"price": 99000, "out_flight": "RF362 07:05-08:55", "in_flight": "RF361 23:10-00:40+1"})
+
+    def test_flight_times_other_shapes(self):
+        times = lambda dep, arr: nf._flight_text(self.timed("O1", "RF", "362", dep, arr))
+        self.assertEqual(times({"dateTime": "202701200705"}, {"dateTime": "202701200855"}), "RF362 07:05-08:55")
+        self.assertEqual(times({"time": "07:05"}, {"time": "08:55"}), "RF362 07:05-08:55")
+        # 시각이 없거나 이상하면 편명만
+        for bad in (None, {}, {"time": ""}, {"time": "9999"}, {"date": "20270120"}, "0705"):
+            self.assertEqual(times({"time": "0705"}, bad), "RF362", bad)
+
 
 # ------------------------------------------------------------------------------
 # SSE 스트림 읽기와 부분 결과

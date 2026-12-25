@@ -116,8 +116,10 @@ window.SHORTS = (() => {
     rr(c, -w / 2, -46, w, 92, 22, bg, null, true); T(c, txt, 0, 3, 50, fg, { w: 900 }); c.restore();
   }
   // 왼쪽(-1) 또는 오른쪽(+1)에서 미끄러져 들어오는 탑승권 카드
-  function ticket(c, y, label, sub, value, from, p, flight) {
+  // time: 출발·도착 시각 글자 (있으면 카드가 조금 커지고 날짜 / 시각 / 편명 세 줄)
+  function ticket(c, y, label, sub, value, from, p, flight, time) {
     const k = ease(p); if (k <= 0) return;
+    if (time) return ticketTimed(c, y - (from < 0 ? 30 : 14), label, sub, value, from, p, flight, time);
     c.save(); c.globalAlpha *= clamp(p * 3); c.translate(from * (1 - k) * 700, 0);
     const g = c.createLinearGradient(0, y, 0, y + 210); g.addColorStop(0, "#fffaf0"); g.addColorStop(1, "#efe0bd");
     rr(c, 100, y, 880, 210, 36, g, null, true);
@@ -126,6 +128,17 @@ window.SHORTS = (() => {
     if (flight) { T(c, value, 690, y + 88, 86, NAVY, { w: 900 }); T(c, flight, 690, y + 162, 34, "#8a6a2c", { w: 700 }); }
     else T(c, value, 690, y + 105, 92, NAVY, { w: 900 });
     c.restore();
+  }
+  function ticketTimed(c, y, label, sub, value, from, p, flight, time) {
+    const k = ease(p), h = 240;
+    c.save(); c.globalAlpha *= clamp(p * 3); c.translate(from * (1 - k) * 700, 0);
+    const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, "#fffaf0"); g.addColorStop(1, "#efe0bd");
+    rr(c, 80, y, 920, h, 36, g, null, true);
+    c.save(); c.setLineDash([10, 12]); c.strokeStyle = "#c9a96188"; c.lineWidth = 3; c.beginPath(); c.moveTo(340, y + 24); c.lineTo(340, y + h - 24); c.stroke(); c.restore();
+    T(c, label, 210, y + 92, 46, "#8a6a2c", { w: 800 }); T(c, sub, 210, y + 156, 32, "#a8894a", { w: 600 });
+    c.save(); c.font = `900 58px ${FONT}`; const size = Math.min(58, (58 * 600) / Math.max(1, c.measureText(time).width)); c.restore();
+    T(c, value, 670, y + 62, 70, NAVY, { w: 900 }); T(c, time, 670, y + 138, size, NAVY, { w: 900 });
+    T(c, flight, 670, y + 200, 32, "#8a6a2c", { w: 700 }); c.restore();
   }
   function check(c, x, y, p) { // 초록 동그라미 체크
     if (p <= 0) return; const k = back(p);
@@ -286,8 +299,8 @@ window.SHORTS = (() => {
     },
     dates: (c, r, I, A, s) => { // 일정: 탑승권 두 장이 양옆에서 들어옴 (편명 포함)
       T(c, I.ja ? "いつ 出発？" : "언제 떠나요?", W / 2, 470, 84, "#fff", { ...A(0), w: 900, sh: "#000c" });
-      ticket(c, 590, I.ja ? "行き" : "가는 날", `${r.dep} → ${r.arr}`, I.od, -1, (s - 0.2) / 0.5, I.fo);
-      ticket(c, 840, I.ja ? "帰り" : "오는 날", `${r.arr} → ${r.dep}`, I.rd, 1, (s - 0.5) / 0.5, I.fi);
+      ticket(c, 590, I.ja ? "行き" : "가는 날", `${r.dep} → ${r.arr}`, I.od, -1, (s - 0.2) / 0.5, I.fo, I.to);
+      ticket(c, 840, I.ja ? "帰り" : "오는 날", `${r.arr} → ${r.dep}`, I.rd, 1, (s - 0.5) / 0.5, I.fi, I.ti);
       const p = (s - 0.9) / 0.4; if (p > 0) {
         c.save(); c.translate(W / 2, 1170); const k = back(p); c.scale(k, k); c.globalAlpha *= clamp(p * 3);
         rr(c, -210, -62, 420, 124, 62, gold(c, 0, 124), null, true); T(c, I.stay, 0, 2, 66, NAVY, { w: 900 }); c.restore();
@@ -465,6 +478,11 @@ window.SHORTS = (() => {
     if (!prev) return null; const d = r.price - prev.price;
     return { abs: Math.abs(d), up: d > 0 };
   }
+  // 검색 결과의 편 정보 "RF362 07:05-08:55" -> {no: "RF362", time: "07:05 출발 → 08:55 도착"}. 예전 결과는 편명만 있어서 time 이 ""
+  function flightOf(f, ja) {
+    const m = /^(.*?)\s+(\d{2}:\d{2})-(\d{2}:\d{2})(\+1)?$/.exec(f || ""); if (!m) return { no: f || "", time: "" };
+    return { no: m[1], time: ja ? `${m[2]}発 → ${m[4] ? "翌" : ""}${m[3]}着` : `${m[2]} 출발 → ${m[4] ? "다음 날 " : ""}${m[3]} 도착` };
+  }
   function airline(r, ja) {
     const n = [r.out_flight, r.in_flight].map((f) => (ja ? JA_AIR : AIR)[((f || "").match(/^[A-Z0-9]{2}/) || [])[0]]).filter(Boolean);
     return [...new Set(n)].join(ja ? "・" : " · ");
@@ -620,6 +638,7 @@ window.SHORTS = (() => {
     const tag = drop ? { text: ja ? `▼ ${m(drop.abs)} 値下げ` : `▼ ${won(drop.abs)}원 내림`, bg: "#22c55e", fg: "#06240f" }
       : r.ok ? { text: ja ? "基準価格以下の特価" : "기준가 이하 특가", bg: "#ff4d5e", fg: "#fff" } : null;
     const vs = versus(r), turn = r.turn || 0, plan = planOf(r, ja, turn), air = airline(r, ja);
+    const out = flightOf(r.out_flight, ja), inn = flightOf(r.in_flight, ja);
     const fl = (f) => (f ? [(ja ? JA_AIR : AIR)[(f.match(/^[A-Z0-9]{2}/) || [])[0]], f].filter(Boolean).join(" ") : "");
     const wk = (w) => (ja ? jaWd(w) : w), n = r.nights;
     return {
@@ -631,7 +650,7 @@ window.SHORTS = (() => {
       scan: fmtScan(r.scanned_at), price: ja ? jaNum(r, r.price) : won(r.price), od: `${md(r.dep_date)}(${wk(r.dwk)})`, rd: `${md(r.ret_date)}(${wk(r.rwk)})`, drop, tag, air, weekend: isWeekend(r),
       turn, topic: plan.topic, badge: plan.badge, tagline: plan.tagline, listTitle: plan.title, labels: plan.labels, queries: plan.queries,
       look: { pal: turn % PALS.length, oy: turn % 2 ? 150 : 0, big: Math.floor(turn / 2) % 2 === 1, cut: turn % 3, bgm: turn % 4 },
-      fo: fl(r.out_flight), fi: fl(r.in_flight), vs, spots: plan.spots,
+      fo: fl(out.no), fi: fl(inn.no), to: out.time, ti: inn.time, vs, spots: plan.spots,
       scenes: ORDER[plan.topic].filter((k) => (k !== "compare" || vs) && (k !== "spots" || plan.spots)),
     };
   }
@@ -718,14 +737,15 @@ window.SHORTS = (() => {
   }
   // 유튜브 설명란에 더할 줄 (가격 비교, 볼거리)
   function descLines(r, I) {
+    const timed = (no, t) => (t ? `${no} (${t})` : no);
     if (I.ja) return [
       ...(I.vs ? [`同じ路線の他の日程${I.vs.n}件の平均 ${I.m(Math.round(I.vs.avg / 1000) * 1000)} より ${I.m(I.vs.save)}（${I.vs.pct}%）お得` + (I.vs.best ? "・比較した日程で最安値" : "")] : []),
-      ...(I.fo || I.fi ? [`便名: 行き ${I.fo || "要確認"}・帰り ${I.fi || "要確認"}`] : []),
+      ...(I.fo || I.fi ? [`便名: 行き ${timed(I.fo, I.to) || "要確認"}・帰り ${timed(I.fi, I.ti) || "要確認"}`] : []),
       ...(I.spots ? [`${I.an}の${TOPICS[I.topic].descJa}: ${I.spots.map((x) => x.replaceAll(" ", "")).join("、")}`] : []),
     ];
     return [
       ...(I.vs ? [`같은 노선 다른 날짜 ${I.vs.n}개 평균 ${won(Math.round(I.vs.avg / 1000) * 1000)}원보다 ${won(I.vs.save)}원(${I.vs.pct}%) 싸요` + (I.vs.best ? " · 비교한 날짜 중 최저가" : "")] : []),
-      ...(I.fo || I.fi ? [`편명: 가는 편 ${I.fo || "확인 필요"} · 오는 편 ${I.fi || "확인 필요"}`] : []),
+      ...(I.fo || I.fi ? [`편명: 가는 편 ${timed(I.fo, I.to) || "확인 필요"} · 오는 편 ${timed(I.fi, I.ti) || "확인 필요"}`] : []),
       ...(I.spots ? [`${r.an} ${TOPICS[I.topic].desc}: ${I.spots.join(", ")}`] : []),
     ];
   }

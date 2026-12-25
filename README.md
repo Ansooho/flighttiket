@@ -422,7 +422,7 @@ create policy "signed-in add shorts_uploads" on public.shorts_uploads for insert
 
 1. **가격**: 도시 이름과 왕복 총액. 지난번보다 내렸으면 '얼마 내림', 기준가 이하면 '특가' 스티커.
 2. **가격 비교**: 지금 화면에 있는 검색 결과 중 같은 노선의 다른 날짜(같은 숙박 수가 3개 이상이면 그것만) 평균과 막대로 비교합니다. 평균보다 5% 이상(최소 5천 원) 쌀 때만 나옵니다.
-3. **일정**: 가는 날·오는 날 탑승권(항공사와 편명), 몇 박 며칠, 주말이면 '주말 여행 가능'.
+3. **일정**: 가는 날·오는 날 탑승권(출발·도착 시각, 항공사와 편명. 시각은 이 기능이 생긴 뒤 검색한 결과부터), 몇 박 며칠, 주말이면 '주말 여행 가능'.
 4. **주제별 세 가지**: 볼거리·먹거리·일정 코스·근교·여행 팁 중 이번 영상의 주제(아래). 목록에 없는 도시는 건너뜁니다.
 5. **마무리**: 비행 경로, 네이버 항공권 확인 버튼, 구독 안내.
 
@@ -501,7 +501,7 @@ create policy "signed-in add shorts_uploads" on public.shorts_uploads for insert
 | `nights` | 숙박일수 | integer |
 | `dep_date` | 출발일 (YYYY-MM-DD) | date |
 | `price` | 왕복 총액(원). 없으면 null | integer |
-| `out_flight` / `in_flight` | 가는 편 / 오는 편 정보 | text |
+| `out_flight` / `in_flight` | 가는 편 / 오는 편 편명과 출발-도착 시각. 예: `RF362 07:05-08:55`, 다음 날 도착은 끝에 `+1` (예전 행은 편명만) | text |
 | `scanned_at` | 검색한 시각 | timestamptz 또는 text |
 
 `db_sync.py`가 `on_conflict=dep,arr,nights,dep_date,scanned_at` 로 중복을 무시하므로,
