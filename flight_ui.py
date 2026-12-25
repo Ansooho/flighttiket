@@ -270,12 +270,21 @@ def ui_defaults() -> dict:
     }
 
 
+def update_note() -> str:
+    """켤 때 최신 코드를 못 받았으면 그 이유 (update_from_github.py 가 적어 둠). 문제없으면 ""."""
+    try:
+        return (BASE / "data" / "update_note.txt").read_text(encoding="utf-8").strip()[:300]
+    except (OSError, UnicodeError):
+        return ""
+
+
 def config() -> dict:
     return {
         "domestic": search.DOMESTIC_AIRPORTS,
         "japan": search.JAPAN_AIRPORTS,
         "defaults": ui_defaults(),
         "today": date.today().isoformat(),
+        "update_note": update_note(),
     }
 
 
