@@ -162,6 +162,7 @@ class RunTodayTests(unittest.TestCase):
             mock.patch.object(ds, "RUNNING_FILE", data / "daily_search.running"),
             mock.patch.object(ds, "SEARCH_FILE", fake),
             mock.patch.object(ds, "AUTO_SHORTS_FILE", self.tmp / "no_auto_shorts.py"),  # 쇼츠 자동 만들기는 test_auto_shorts.py 에서
+            mock.patch.object(ds, "TOP_SHORTS_FILE", self.tmp / "no_top_shorts.py"),  # TOP 5 알림은 test_top_shorts.py 에서
             mock.patch.object(ds, "ui_search_running", lambda: False),
             mock.patch.object(ds.flight_settings, "load_settings", lambda: json.loads(json.dumps(flight_settings.DEFAULTS))),
             mock.patch.dict(os.environ, {"FAKE_ARGS_OUT": str(self.args_out), "FAKE_EXIT": "0"}),
@@ -228,6 +229,15 @@ class RunTodayTests(unittest.TestCase):
         ds.run_today(update=False, today=date(2026, 12, 17))  # 같은 날 다시 불리면 다시 검색
         self.assertEqual(self.calls()[0], self.calls()[1])
         self.assertEqual(ds.load_state()["last_run"], "2026-12-17")
+
+    def test_top5_reminder_runs_only_after_good_search(self):
+        with mock.patch.object(ds, "run_top_reminder") as remind:
+            os.environ["FAKE_EXIT"] = "1"
+            ds.run_today(update=False, today=date(2026, 12, 25))
+            remind.assert_not_called()
+            os.environ["FAKE_EXIT"] = "0"
+            ds.run_today(update=False, today=date(2026, 12, 25))
+            remind.assert_called_once_with(date(2027, 1, 24))
 
     def test_dry_run_searches_nothing(self):
         self.assertEqual(ds.run_today(dry_run=True, update=False, today=date(2026, 12, 17)), 0)

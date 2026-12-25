@@ -19,6 +19,7 @@
 - 기록은 data/daily_search.log 에 남습니다.
 - 검색이 끝까지 돌면 auto_shorts.py 로 방향별 최저가 쇼츠를 만들어 유튜브에 올립니다
   (settings.json 의 auto_shorts.enabled, 처음 한 번 youtube_setup.bat 필요).
+- 한 주(월~일)의 출발일이 다 모인 날에는 top_shorts.py 로 "TOP 5 영상 올릴 차례" 휴대폰 알림을 보냅니다.
 
 사용법 (저장소 폴더에서):
     python daily_search.py               # 오늘 몫 검색 (작업 스케줄러가 매일 부르는 것)
@@ -55,6 +56,7 @@ RUNNING_STALE_SEC = 3 * 3600  # 이보다 오래된 표시는 꺼진 것으로 �
 SEARCH_FILE = HERE / "naver_flights_japan.py"
 UPDATE_FILE = HERE / "update_from_github.py"
 AUTO_SHORTS_FILE = HERE / "auto_shorts.py"
+TOP_SHORTS_FILE = HERE / "top_shorts.py"
 TASK_NAME = "flighttiket daily search"
 UI_PORT = int(os.environ.get("FLIGHT_UI_PORT", "8765"))
 WAIT_FOR_UI_MIN = 90       # 검색 화면에서 검색이 돌고 있으면 최대 이만큼(분) 기다림
@@ -268,6 +270,7 @@ def run_today(force=False, dry_run=False, update=True, today: date = None) -> in
     if code == 0:
         say(f"끝났습니다. 내일은 {day + timedelta(days=1):%Y-%m-%d} 출발을 검색합니다.")
         run_auto_shorts(settings, day)
+        run_top_reminder(day)
     else:
         say(f"검색이 오류로 끝났습니다(코드 {code}). 오늘 다시 불리면 다시 합니다(해 둔 건 캐시로 건너뜀).")
     return code
@@ -286,6 +289,17 @@ def run_auto_shorts(settings: dict, day: date, run=None) -> int:
         return (run or run_logged)(auto_shorts_command(day))
     except Exception as e:
         say(f"쇼츠 자동 만들기를 시작하지 못했습니다: {e!r}")
+        return 1
+
+
+def run_top_reminder(day: date, run=None) -> int:
+    """한 주가 다 모였으면 TOP 5 영상을 올리라는 휴대폰 알림. 모였는지, 이미 알렸는지는 top_shorts.py 가 봐요."""
+    if not TOP_SHORTS_FILE.exists():
+        return 0
+    try:
+        return (run or run_logged)([sys.executable, "-u", str(TOP_SHORTS_FILE), "--remind", day.isoformat()])
+    except Exception as e:
+        say(f"TOP 5 알림을 확인하지 못했습니다: {e!r}")
         return 1
 
 

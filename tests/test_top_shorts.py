@@ -30,6 +30,7 @@ class TopTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.progress = Path(tmp.name) / "progress.json"
         for p in (mock.patch.object(search, "PROGRESS_FILE", self.progress), mock.patch.object(ts, "UPLOADS_FILE", Path(tmp.name) / "top.json"),
+                  mock.patch.object(ts, "REMINDER_FILE", Path(tmp.name) / "reminder.json"),
                   mock.patch.object(ts, "CHECKER", ts.Checker()), mock.patch.object(search, "auto_db_sync"), mock.patch.object(search, "get_session")):
             p.start()
             self.addCleanup(p.stop)
@@ -141,6 +142,49 @@ class TopTest(unittest.TestCase):
         self.assertEqual(self.view()["weeks"][0]["uploaded"]["video_id"], "abc")
         self.assertIsNone(self.view("kr", "2027-01-18", "PUS")["weeks"][0]["uploaded"])  # 부산 출발 순위는 따로
         self.assertRaises(ValueError, ts.record_upload, {"key": "2027-01-18w", "dir": "kr"})
+
+    def remind(self, day, today, send=None):
+        """보낸 알림들. day: 자동 검색이 방금 본 출발일."""
+        sent = []
+        with mock.patch("builtins.print"):
+            ts.remind(search, day, ["kr", "jp"], today=today, send=send or (lambda title, msg, **kw: sent.append((title, msg)) or True))
+        return sent
+
+    def week(self, days, routes=(("PUS", "KMJ", 256900), ("PUS", "FUK", 260000), ("ICN", "KIX", 280000))):
+        """출발일마다 30일 전에 검색한 가격."""
+        return {f"{dep}|{arr}|2|2027-01-{n}": entry(p, f"{date(2027, 1, n) - ts.timedelta(days=30)}T05:40:00") for n in days for dep, arr, p in routes}
+
+    def test_reminder_when_week_is_complete(self):
+        self.save(self.week(range(18, 24)))
+        self.assertEqual(self.remind(date(2027, 1, 23), date(2026, 12, 24)), [])  # 토요일 몫까지: 아직 (지난주는 가격이 없음)
+        self.save(self.week(range(18, 25)))
+        [(title, msg)] = self.remind(date(2027, 1, 24), date(2026, 12, 25))
+        self.assertEqual(title, "TOP 5 영상 올릴 차례 · 1월 셋째 주 (1/18~1/24)")
+        self.assertIn("일본행: 7일치 다 모임, 1위 부산→구마모토 256,900원", msg)
+        self.assertNotIn("한국행", msg)  # 가격이 없는 방향은 빼요
+        self.assertNotIn("빠진 날", msg)
+        self.assertIn("지금 가격으로 다시 확인", msg)
+        self.assertEqual(self.remind(date(2027, 1, 25), date(2026, 12, 26)), [])  # 한 번만
+
+    def test_reminder_names_missing_days_and_catches_up(self):
+        # 19일과 일요일(24일) 몫을 검색하는 날 PC가 꺼져 있었음 -> 다음 검색 때 알림
+        self.save(self.week([18, 20, 21, 22, 23, 25]))
+        [(_, msg)] = self.remind(date(2027, 1, 25), date(2026, 12, 26))
+        self.assertIn("7일 중 5일 (빠진 날 1/19, 1/24)", msg)
+        self.assertIn("그 날짜만 검색하면 채워져요", msg)
+
+    def test_reminder_retries_when_not_sent(self):
+        self.save(self.week(range(18, 25)))
+        day, today = date(2027, 1, 24), date(2026, 12, 25)
+        self.remind(day, today, send=lambda *a, **kw: False)  # ntfy 설정 없음
+        with self.assertRaises(OSError):
+            self.remind(day, today, send=mock.Mock(side_effect=OSError("인터넷 끊김")))
+        self.assertEqual(len(self.remind(day, today)), 1)
+
+    def test_no_reminder_for_uploaded_week(self):
+        self.save(self.week(range(18, 25)))
+        ts.record_upload({"key": "2027-01-18w", "dir": "kr", "video_id": "abc"})
+        self.assertEqual(self.remind(date(2027, 1, 24), date(2026, 12, 25)), [])
 
 
 if __name__ == "__main__":
