@@ -107,6 +107,18 @@ for (const [base, out, inn, wants, desc] of [
 }
 assert.strictEqual(I.to, ""); assert(S._desc(row, I).some((l) => l === "편명: 가는 편 제주항공 7C1301 · 오는 편 제주항공 7C1302"), S._desc(row, I));
 
+// 1-0-1) 출발·도착 시각이 있으면 일정 장면과 설명란에 나오고, 없으면(예전 결과) 편명만 나와요
+for (const [base, out, inn, wants, desc] of [
+  [row, "7C1301 07:05-08:55", "7C1302 23:10-00:40+1", ["07:05 출발 → 08:55 도착", "23:10 출발 → 다음 날 00:40 도착", "제주항공 7C1301"], "제주항공 7C1301 (07:05 출발 → 08:55 도착)"],
+  [{ ...row, dep: "FUK", arr: "ICN", dn: "후쿠오카", an: "인천" }, "7C1401 07:05-08:55", "7C1402 23:10-00:40+1", ["07:05発 → 08:55着", "23:10発 → 翌00:40着", "チェジュ航空 7C1401"], "チェジュ航空 7C1401 (07:05発 → 08:55着)"],
+]) {
+  const tr = { ...base, out_flight: out, in_flight: inn }, TI = S._info(tr, null), k = TI.scenes.indexOf("dates");
+  calls.length = 0; S._draw(ctx, tr, TI, S.COVER + 3.8 * k + 2, TI.scenes.map(() => 3.8), { photos: [{ img }], caps: [] });
+  for (const want of wants) assert(calls.includes(want), "일정 장면에 없음: " + want);
+  assert(S._desc(tr, TI).some((l) => l.includes(desc)), S._desc(tr, TI));
+}
+assert.strictEqual(I.to, ""); assert(S._desc(row, I).some((l) => l === "편명: 가는 편 제주항공 7C1301 · 오는 편 제주항공 7C1302"), S._desc(row, I));
+
 // 1-1) 가운데 장면(유튜브가 썸네일로 고르는 곳)에는 도시·가격·날짜 띠가 처음부터 다 보여요
 assert.deepStrictEqual(S._midScenes(durs, I), [1, 2, 3]); // 비교·비교·일정
 const band = ["오사카 왕복 198,000원", "01.15(금) ~ 01.18(월) · 3박4일"];
