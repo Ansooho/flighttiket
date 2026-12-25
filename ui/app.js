@@ -369,11 +369,20 @@
     $("insecure-ssl").checked = !!d.insecure_ssl; $("refresh").checked = !!d.refresh;
     $("title").textContent = TITLES[dir][0]; $("lede").textContent = TITLES[dir][1];
     document.title = TITLES[dir][0];
-    document.querySelectorAll(".dir-tabs [role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.dir === dir)));
+    selectTab(dir);
     $("form-error").textContent = "";
     onMoneyChange();
   }
+  function selectTab(name) { document.querySelectorAll(".dir-tabs [role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.dir === name))); }
+  function showTop(on) { // "TOP 5 영상" 탭이면 검색 화면 대신 ui/top.js 의 화면
+    document.querySelector(".shell").hidden = on; $("top-view").hidden = !on;
+  }
   function switchDir(next) {
+    if (next === "top") {
+      selectTab("top"); showTop(true);
+      return TOP.open({ api, make: ytMake, hooks: videoHooks, dir, insecure: () => $("insecure-ssl").checked });
+    }
+    if (!$("top-view").hidden) { TOP.close(); showTop(false); selectTab(dir); loadResults(); }
     if (next === dir) return;
     persist();
     dir = next; store.set("flightui.dir", dir);
@@ -421,28 +430,31 @@
     const n = window.UPLOADS.note(), el = $("up-note");
     if (el) { el.textContent = n; el.hidden = !n; }
   }
+  const TOP = window.TOP; // 주간 TOP 5 화면 (ui/top.js)
   const SHORTS = window.SHORTS; // 쇼츠 영상은 ui/shorts.js (폰 대시보드와 같이 씀)
   const ytMake = window.ytMake; // 유튜브 업로드까지 붙은 영상 만들기 (ui/shorts.js, 폰 대시보드와 같이 씀)
 
+  // 영상 만들 때 서버에서 받아 오는 것들 (주간 TOP 5 화면 ui/top.js 도 같이 써요)
+  const videoHooks = {
+    history: async (r) => { const q = new URLSearchParams({ dep: r.dep, arr: r.arr, nights: r.nights, dep_date: r.dep_date });
+      return (await (await fetch("/api/history?" + q)).json()).rows; },
+    tts: async (text, voice) => {
+      let res;
+      try { res = await fetch("/api/tts?" + new URLSearchParams({ text, voice: voice || "" })); }
+      catch { throw new Error("나레이션 서버에 연결할 수 없어요. start_flight_ui.bat 으로 로컬 서버를 켜 주세요."); }
+      return SHORTS.readTts(res);
+    },
+    photos: async (q) => {
+      const res = await fetch("/api/photos?q=" + encodeURIComponent(q)), j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || "사진 서버 오류 " + res.status);
+      return j.photos || [];
+    },
+  };
   const makeShort = (r) => ytMake(
     { dep: r.dep, arr: r.arr, dn: r.dep_label.split("(")[0], an: r.arr_label.split("(")[0], nights: r.nights, dep_date: r.dep_date, ret_date: r.ret_date,
       dwk: r.dep_wd, rwk: r.ret_wd, price: r.price, out_flight: r.out_flight, in_flight: r.in_flight, scanned_at: r.scanned_at, ok: r._ok,
       peers: SHORTS.peersOf(rows, r) }, // 같은 노선 다른 날짜 가격 (영상의 가격 비교 장면)
-    {
-      history: async () => { const q = new URLSearchParams({ dep: r.dep, arr: r.arr, nights: r.nights, dep_date: r.dep_date });
-        return (await (await fetch("/api/history?" + q)).json()).rows; },
-      tts: async (text, voice) => {
-        let res;
-        try { res = await fetch("/api/tts?" + new URLSearchParams({ text, voice: voice || "" })); }
-        catch { throw new Error("나레이션 서버에 연결할 수 없어요. start_flight_ui.bat 으로 로컬 서버를 켜 주세요."); }
-        return SHORTS.readTts(res);
-      },
-      photos: async (q) => {
-        const res = await fetch("/api/photos?q=" + encodeURIComponent(q)), j = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(j.error || "사진 서버 오류 " + res.status);
-        return j.photos || [];
-      },
-    });
+    videoHooks);
 
   init().catch((e) => { $("status-msg").textContent = "화면을 불러오지 못했어요: " + e.message; });
 })();

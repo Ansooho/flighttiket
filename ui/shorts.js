@@ -1222,6 +1222,7 @@ window.SHORTS = (() => {
     const ja = toKorea(row); // 일본 출발(한국행) = 일본어 영상
     if (row.turn === undefined) row.turn = nextTurn(row); // 다시 만들기는 같은 row 라서 같은 모습 그대로
     row.topic = vEl("v-topic").value || "";
+    if (vEl("v-topic-row")) vEl("v-topic-row").style.display = row.top ? "none" : "flex"; // 순위 영상은 주제가 하나예요
     last = { tts: hooks.tts, again: hooks.again || (() => make(row, hooks)), ja, row }; busy = true;
     vEl("v-next").hidden = true; vEl("v-redo").hidden = true; vEl("v-try").disabled = true; vEl("v-voice-msg").textContent = ""; st.style.whiteSpace = "pre-line";
     const want = ja ? jaVoice(chosenVoice()) : chosenVoice();
@@ -1281,7 +1282,7 @@ window.SHORTS = (() => {
       const ext = mt.startsWith("video/mp4") ? "mp4" : "webm";
       const blob = new Blob(chunks, { type: mt.split(";")[0] }); vUrl = URL.createObjectURL(blob);
       vid.src = vUrl; vid.hidden = false; cv.hidden = true; dl.href = vUrl; dl.hidden = false;
-      dl.download = `shorts_${row.dep}-${row.arr}_${row.dep_date.replaceAll("-", "")}.${ext}`;
+      dl.download = row.top ? `shorts_TOP${row.top.length}_${row.top_theme.key.replace("|", "_")}.${ext}` : `shorts_${row.dep}-${row.arr}_${row.dep_date.replaceAll("-", "")}.${ext}`;
       // 나레이션 문제는 맨 앞에 ⚠ 로 따로 적어요 (조용히 넘어가지 않게)
       const warn = [], extra = [], missing = clips.filter((c) => !c).length, got = [...used].filter(Boolean);
       if (!narr) warn.push("⚠ 나레이션을 하나도 못 만들어서 목소리 없이 만들었어요. " + (ttsErr || "음성 서버 응답이 없었어요"));
@@ -1848,7 +1849,9 @@ window.UPLOADS = (() => {
           return;
         }
         const v = await upload(tok, job);
-        job.loc = null; upAdd(job.row, v);
+        job.loc = null;
+        if (!job.row.top) upAdd(job.row, v); // 순위 영상은 표 한 장의 영상이 아니라서 업로드 기록에 남기지 않아요
+        if (job.uploaded) job.uploaded(v);
         const ch = v.snippet && v.snippet.channelTitle ? { id: v.snippet.channelId, title: v.snippet.channelTitle } : null;
         if (ch && (!T.other || job.otherOk)) { chKeep(ch, d); T.other = ""; } // 다른 채널이라도 확인하고 올렸으면 이제 그 채널을 기억해요
         const want = (v.status && v.status.privacyStatus) || job.want;
@@ -1912,8 +1915,15 @@ window.UPLOADS = (() => {
 
     return {
       // "동영상 만들기"를 누른 순간 호출: 자동 업로드가 켜져 있으면 녹화 전에 로그인을 끝내 둬요(녹화 중 화면 전환 방지).
-      start(row) {
-        cur = { row, dupe: upFind(row) }; g("yt-up").hidden = true; msg("");
+      // uploaded(video): 유튜브에 올라간 순간 불러 줘요 (선택)
+      start(row, uploaded) {
+        cur = { row, dupe: row.top ? null : upFind(row), uploaded }; g("yt-up").hidden = true; msg("");
+        g("yt-auto").disabled = !!row.top;
+        if (row.top) { // 순위 영상은 자동 업로드가 켜져 있어도 사람이 보고 버튼을 눌러야 올라가요
+          loadGis().catch(() => {}); // 완성 뒤 버튼을 누르면 로그인 창이 바로 뜨게
+          msg("완성된 영상을 확인하고 업로드 버튼을 눌러야 올라가요 (자동 업로드 안 함).");
+          return null;
+        }
         const d = cur.dupe;
         if (d && d.same) {
           msg(`⚠ 이 노선·날짜를 같은 가격으로 ${when(d.uploaded_at)}에 이미 올렸어요 · ${link(d.video_id)}` + (g("yt-auto").checked ? " (자동 업로드는 건너뛰어요)" : ""), true);
@@ -1953,5 +1963,5 @@ window.UPLOADS = (() => {
   })();
   // SHORTS.make 에 유튜브 로그인(녹화 전)과 업로드(완성 후)를 붙인 것. 두 화면은 이걸로 영상을 만들어요.
   window.YT = YT; // 점검용 (업로드 기록 보기 등)
-  window.ytMake = (row, hooks) => SHORTS.make(row, { ...hooks, before: YT.start(row), done: (b, info) => YT.finished(b, info), again: () => window.ytMake(row, hooks) });
+  window.ytMake = (row, hooks) => SHORTS.make(row, { ...hooks, before: YT.start(row, hooks.uploaded), done: (b, info) => YT.finished(b, info), again: () => window.ytMake(row, hooks) });
 })();

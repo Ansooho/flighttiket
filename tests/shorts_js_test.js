@@ -417,6 +417,15 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   }
   urls = []; global.fetch = undefined;
 
+  { // 순위(TOP 5) 영상은 자동 업로드가 켜져 있어도 저절로 올라가지 않아요
+    const T = window.YT, auto = el("yt-auto"), was = auto.checked; auto.checked = true;
+    const top = { ...row, top: [row, row, row], top_theme: { key: "2027-01-18w" } };
+    assert.strictEqual(T.start(top, () => {}), null);
+    const c = T._cur(); assert(!c.tok && !c.dupe && c.uploaded && auto.disabled);
+    T.finished({ size: 1 }, {}); assert(!c.busy && el("yt-up").hidden === false);
+    auto.checked = false; T.start(row); assert.strictEqual(auto.disabled, false); auto.checked = was; T._cur(null);
+  }
+
   // 유튜브에 올린 기록 (UPLOADS): 자동·PC·폰 기록을 합치고, 예전 이 브라우저 기록은 옮겨요
   const U = window.UPLOADS, mem2 = {};
   global.localStorage = { getItem: (k) => (k in mem2 ? mem2[k] : null), setItem: (k, v) => { mem2[k] = String(v); } };

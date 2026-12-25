@@ -47,6 +47,7 @@ WEEKDAY_KR = search.WEEKDAY_KR
 if str(BASE) not in sys.path:
     sys.path.insert(0, str(BASE))
 import shorts_log  # noqa: E402  유튜브에 올린 쇼츠 기록
+import top_shorts  # noqa: E402  주간 TOP 5 영상 화면
 
 
 # ------------------------------------------------------------------------------
@@ -606,6 +607,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"rows": history(urllib.parse.parse_qs(query))})
         if path == "/api/shorts_uploads":  # 유튜브에 올린 쇼츠 기록 (자동 + PC + 폰), shorts_log.py
             return self._json(200, shorts_log.all_uploads())
+        if path == "/api/top":  # 주간 TOP 5 화면 (ui/top.js, top_shorts.py)
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
+            try:
+                return self._json(200, top_shorts.view(search, q.get("dir", "kr"), q.get("week", ""), q.get("dep", "")))
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -619,7 +626,25 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, json.JSONDecodeError):
             return self._json(400, {"error": "요청 형식이 올바르지 않습니다."})
 
+        if self.path == "/api/top/check":  # TOP 5 에 드는 표를 지금 가격으로 다시 확인 (같은 결과 파일을 쓰니 검색과 동시에는 안 해요)
+            if RUNNER.running() or daily_search_running():
+                return self._json(409, {"error": "지금 항공권 검색이 돌고 있어요. 끝난 뒤 다시 눌러 주세요."})
+            try:
+                search.SSL_VERIFY = not body.get("insecure_ssl")
+                top_shorts.CHECKER.start(search, body.get("dir"), str(body.get("week") or ""), str(body.get("dep") or ""))
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            except RuntimeError as e:
+                return self._json(409, {"error": str(e)})
+            return self._json(200, {"ok": True})
+        if self.path == "/api/top/uploaded":
+            try:
+                return self._json(200, top_shorts.record_upload(body))
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
         if self.path == "/api/start":
+            if top_shorts.CHECKER.running():
+                return self._json(409, {"error": "TOP 5 가격을 확인하고 있어요. 끝난 뒤 다시 눌러 주세요."})
             if daily_search_running():
                 return self._json(409, {"error": "하루 한 번 자동 검색이 돌고 있어요. 끝난 뒤 다시 눌러 주세요 (기록: data/daily_search.log)."})
             try:
@@ -658,6 +683,7 @@ STATIC_FILES = {
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/shorts.js": ("shorts.js", "text/javascript; charset=utf-8"),
+    "/top.js": ("top.js", "text/javascript; charset=utf-8"),
     "/board.js": ("board.js", "text/javascript; charset=utf-8"),
 }
 
