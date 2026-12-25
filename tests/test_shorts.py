@@ -162,6 +162,12 @@ class ShortsServerTest(unittest.TestCase):
         self.assertEqual(used, "edge:ko-KR-SunHiNeural")
         self.assertIn("401", note)
 
+    def test_fallback_voice_follows_language(self):
+        self.assertEqual(flight_ui.edge_default("3位は 東京から ソウル、15,860円です。"), "ja-JP-NanamiNeural")
+        self.assertEqual(flight_ui.edge_default("往復 15,860円"), "ja-JP-NanamiNeural")
+        self.assertEqual(flight_ui.edge_default("3위는 도쿄, 36만 원대예요."), "ko-KR-SunHiNeural")
+        self.assertEqual(flight_ui.edge_default(""), "ko-KR-SunHiNeural")
+
     def test_all_engines_fail_is_an_error(self):
         with mock.patch.object(flight_ui, "_tts_windows", side_effect=RuntimeError("윈도우가 아니라서")):
             (kind, msg), _ = self.tts_with("edge:ko-KR-InJoonNeural", edge=b"")

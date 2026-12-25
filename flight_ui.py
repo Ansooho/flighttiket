@@ -294,6 +294,13 @@ ELEVEN_MODEL = "eleven_multilingual_v2"
 ELEVEN_TONE = {"stability": 0.5, "similarity_boost": 0.8, "style": 0.0, "use_speaker_boost": True}
 TTS_CACHE_DIR = BASE / "data" / "tts_cache"  # 같은 문장은 다시 만들지 않아요 (ElevenLabs 글자 수 절약)
 EDGE_VOICE = "ko-KR-SunHiNeural"  # 기본 무료 음성 (Microsoft Edge 소리내어 읽기)
+EDGE_VOICE_JA = "ja-JP-NanamiNeural"  # 일본어 문장의 기본 무료 음성
+
+
+def edge_default(text: str) -> str:
+    """ElevenLabs 를 못 쓸 때 대신 읽을 무료 목소리. 한글 없이 가나·한자가 있으면 일본어."""
+    ja = re.search(r"[ぁ-ヿ一-鿿]", text or "") and not re.search(r"[가-힣]", text)
+    return EDGE_VOICE_JA if ja else EDGE_VOICE
 
 
 def parse_voice(v: str):
@@ -519,7 +526,7 @@ def tts_reply(text: str, voice: str = ""):
     if kind != "edge" and text:
         has_key = has_eleven_key()
         if kind == "xi" and not has_key:
-            note = "ElevenLabs 키가 없어서 기본 무료 음성(선희)으로 만들었어요"
+            note = "ElevenLabs 키가 없어서 기본 무료 음성으로 만들었어요"
         else:
             try:
                 j = tts_eleven(text, val if kind == "xi" else None)
@@ -528,7 +535,7 @@ def tts_reply(text: str, voice: str = ""):
             except Exception as e:
                 print("[TTS] ElevenLabs 실패:", e)
                 note = f"ElevenLabs 실패해서 기본 음성 사용 ({str(e)[:150]})"
-    data, used = tts_audio(text, val if kind == "edge" else EDGE_VOICE)
+    data, used = tts_audio(text, val if kind == "edge" else edge_default(text))
     if not data:
         return "error", " / ".join(x for x in (note, _TTS_ERR) if x) or "나레이션을 만들 수 없어요."
     if kind == "edge" and used != "edge:" + val:

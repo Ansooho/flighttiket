@@ -9,6 +9,8 @@ const TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
 const CHROMIUM = "143.0.3650.75";
 const MAJOR = CHROMIUM.split(".")[0];
 const EDGE_VOICE = "ko-KR-SunHiNeural"; // 기본 무료 음성
+// 대신 읽을 무료 목소리: 한글 없이 가나·한자가 있으면 일본어 (flight_ui.py 의 edge_default 와 같게)
+const edgeDefault = (t: string) => /[ぁ-ヿ一-鿿]/.test(t) && !/[가-힣]/.test(t) ? "ja-JP-NanamiNeural" : EDGE_VOICE;
 const edgeName = (v: string) => { const m = /^([a-z]{2,3}-[A-Z]{2})-([A-Za-z]+Neural)$/.exec(v); return `Microsoft Server Speech Text to Speech Voice (${m![1]}, ${m![2]})`; };
 // 고른 목소리 → ["", ""] 기본 / ["edge", 이름] / ["xi", ID]. 모양이 이상하면 기본으로 (SSML·주소에 들어가는 값이라 엄격하게)
 function parseVoice(v: unknown): [string, string] {
@@ -302,12 +304,12 @@ Deno.serve(async (req) => {
     if (!t) return json(400, { error: "text 가 비어 있어요" });
     const [kind, val] = parseVoice(voice);
     let note = "";
-    if (kind === "xi" && !XI_KEY) note = "ElevenLabs 키가 없어서 기본 무료 음성(선희)으로 만들었어요";
+    if (kind === "xi" && !XI_KEY) note = "ElevenLabs 키가 없어서 기본 무료 음성으로 만들었어요";
     else if (kind !== "edge" && XI_KEY) {
       try { return json(200, await eleven(t, kind === "xi" ? val : XI_VOICE)); }
       catch (e) { note = `ElevenLabs 실패해서 기본 음성 사용 (${(e as Error).message.slice(0, 150)})`; }
     }
-    const edge = kind === "edge" ? val : EDGE_VOICE;
+    const edge = kind === "edge" ? val : edgeDefault(t);
     const audio = await synth(t, edge);
     const h: Record<string, string> = { ...CORS, "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "X-TTS-Voice": "edge:" + edge };
     if (note) h["X-TTS-Note"] = encodeURIComponent(note);

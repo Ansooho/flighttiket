@@ -435,7 +435,7 @@ create policy "signed-in add shorts_uploads" on public.shorts_uploads for insert
 
 영상 창의 **목소리** 칸에서 고릅니다. 고른 목소리는 그 브라우저에 저장돼서 다음 영상에도 씁니다. **미리 듣기**로 한 문장을 들어 볼 수 있고(영상을 만드는 중에도 됩니다), 영상이 끝나면 **이 목소리로 다시 만들기**로 같은 특가를 다른 목소리로 다시 만들 수 있습니다.
 
-- **기본**: ElevenLabs 키가 있으면 Min-woo(또는 `elevenlabs_voice_id`에 적은 목소리), 없으면 선희. 일본어 영상은 ナナミ.
+- **기본**: ElevenLabs 키가 있으면 Min-woo(또는 `elevenlabs_voice_id`에 적은 목소리), 없으면 선희(일본어 영상은 ナナミ).
 - **선희·인준**: Microsoft 무료 음성. ElevenLabs 키가 있어도 이 목소리로 만듭니다.
 - **현수·Ava·Emma·Andrew·Brian (무료)**: 한국어와 일본어를 모두 읽는 Microsoft 다국어 무료 음성.
 - **Min-woo·Anna Kim·Ruach·Jennie·Annie·Taehyung·Chris·Hyunbin·Bin**: ElevenLabs Voice Library의 한국어 목소리. ElevenLabs **유료 요금제**(Starter 이상)의 키가 있어야 합니다. 목록에 없는 목소리는 ID나 목소리 주소를 복사해 직접 입력에 넣으세요. 목록에 있는 이름을 적어도 알맞은 목소리로 바꿔 줍니다.
@@ -503,7 +503,7 @@ create policy "signed-in add shorts_uploads" on public.shorts_uploads for insert
 일본 탭 결과(일본 출발 → 한국 도착)로 만드는 쇼츠는 일본 시청자용 일본어 영상입니다. 한국 탭 쇼츠는 예전과 같습니다.
 
 - 화면 글자·자막·나레이션·유튜브 제목/설명/태그가 모두 일본어입니다. 유튜브 기본 언어도 일본어(`ja`)로 올립니다.
-- 나레이션 목소리: 고른 목소리가 기본·선희면 ナナミ(`edge:ja-JP-NanamiNeural`, 여성), 인준이면 ケイタ(`edge:ja-JP-KeitaNeural`, 남성)로 바꿔 읽습니다. ElevenLabs 목소리는 그대로 씁니다(`eleven_multilingual_v2`가 일본어를 읽습니다). PC 검색 화면과 Supabase `tts` 함수 모두 이 목소리 이름을 그대로 받아서 서버 쪽에 바꿀 것은 없습니다. 단, ElevenLabs가 실패하면 서버가 한국어 선희 목소리로 대신 만들 수 있으니 영상 창의 안내를 보세요.
+- 나레이션 목소리: 기본은 한국어 영상과 같은 Min-woo(ElevenLabs)이고, 키가 없거나 실패하면 ナナミ로 읽습니다. 고른 목소리가 선희면 ナナミ(`edge:ja-JP-NanamiNeural`, 여성), 인준이면 ケイタ(`edge:ja-JP-KeitaNeural`, 남성)로 바꿔 읽습니다. ElevenLabs 목소리는 그대로 씁니다(`eleven_multilingual_v2`가 일본어를 읽습니다). PC 검색 화면과 Supabase `tts` 함수 모두 이 목소리 이름을 그대로 받아서 서버 쪽에 바꿀 것은 없습니다. 단, ElevenLabs가 실패하면 서버가 한국어 선희 목소리로 대신 만들 수 있으니 영상 창의 안내를 보세요.
 - 가격: 네이버에서 찾은 원화 가격을 영상 만들 때 받은 원→엔 환율로 바꿔 "約10,360円"처럼 10엔 단위로 보여 줍니다. 환율은 [Frankfurter API](https://frankfurter.dev)에서 유럽중앙은행(ECB) 기준율을 먼저 받고, 안 되면 Frankfurter 기본값을 씁니다. 표지와 마무리 화면, 설명란에 원래 원화 금액과 환율 날짜·출처를 같이 적습니다. 환율을 못 받으면 원화 그대로 "98,000ウォン"으로 보여 줍니다.
 - 표지·배경 사진은 도착하는 한국 도시(서울·부산 등) 사진입니다.
 - 글꼴은 Yu Gothic·Meiryo 등 일본어 글꼴을 먼저 씁니다(Windows·Mac·안드로이드에 기본으로 있습니다).
