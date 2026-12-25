@@ -5,6 +5,8 @@ data/progress.json 의 수집 결과를 Supabase DB(price_history)에 올립니�
 
 - naver_flights_japan.py 가 검색을 마치면 자동으로 이 업로드를 부릅니다(--no-db-sync 로 끌 수 있음).
   그래서 보통은 직접 실행할 필요가 없고, 업로드가 실패했을 때 다시 올리는 용도로 씁니다.
+- 반대로 --pull 은 다른 곳(GitHub 의 매일 검색)에서 올린 가격을 DB 에서 받아 data/progress.json 에 합칩니다.
+  자동 검색(daily_search.py)과 검색 화면(flight_ui.py)이 알아서 부르고, 쇼츠와 TOP 5 도 합쳐진 가격을 씁니다.
 - 이미 올린 것(마지막 동기화 시각 이전)은 건너뛰므로 여러 번 실행해도 안전합니다.
 - 설정(둘 중 하나):
     1) 같은 폴더의 supabase_config.json
@@ -17,6 +19,8 @@ import base64
 import json
 import os
 import sys
+from contextlib import nullcontext
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import requests
@@ -26,6 +30,8 @@ PROGRESS = HERE / "data" / "progress.json"
 STATE = HERE / "data" / "sync_state.json"
 CONFIG = HERE / "supabase_config.json"
 BATCH = 500
+PULL_DAYS = 14   # 최근 이 날수 안에 검색한 가격만 받아요 (TOP 5 가 쓰는 기간과 같음)
+PULL_PAGE = 1000  # Supabase 가 한 번에 주는 최대 줄 수
 
 
 class SyncError(Exception):
@@ -85,7 +91,7 @@ def build_rows(progress: dict, last: str = "", include_partial: bool = False) ->
     rows = []
     for k, e in progress.items():
         scanned_at = e.get("scanned_at")
-        if not scanned_at or scanned_at <= last:
+        if not scanned_at or scanned_at <= last or e.get("from_db"):  # DB 에서 받은 것은 다시 올리지 않음
             continue
         dep, arr, nights, dep_date = k.split("|")
         row = {
@@ -100,6 +106,13 @@ def build_rows(progress: dict, last: str = "", include_partial: bool = False) ->
     return rows
 
 
+def _headers(key: str) -> dict:
+    h = {"apikey": key, "Content-Type": "application/json"}
+    if key.startswith("eyJ"):  # 예전 방식(JWT) service_role 키일 때만 Authorization 헤더도 보냄
+        h["Authorization"] = "Bearer " + key
+    return h
+
+
 def sync() -> int:
     """새 결과를 올리고 올린 건수를 돌려준다. 문제가 있으면 SyncError."""
     url, key = load_config()
@@ -107,13 +120,7 @@ def sync() -> int:
         raise SyncError("data/progress.json 이 없습니다. 먼저 검색을 실행하세요.")
 
     endpoint = url + "/rest/v1/price_history"
-    headers = {
-        "apikey": key,
-        "Content-Type": "application/json",
-        "Prefer": "resolution=ignore-duplicates,return=minimal",
-    }
-    if key.startswith("eyJ"):  # 예전 방식(JWT) service_role 키일 때만 Authorization 헤더도 보냄
-        headers["Authorization"] = "Bearer " + key
+    headers = {**_headers(key), "Prefer": "resolution=ignore-duplicates,return=minimal"}
     params = {"on_conflict": "dep,arr,nights,dep_date,scanned_at"}
 
     progress = json.loads(PROGRESS.read_text(encoding="utf-8"))
@@ -140,9 +147,90 @@ def sync() -> int:
     return len(rows)
 
 
+def fetch_recent(today: date = None) -> list:
+    """DB 에서 최근 PULL_DAYS 일 안에 검색했고 아직 떠나지 않은 항공권. 문제가 있으면 SyncError."""
+    url, key = load_config()
+    today = today or date.today()
+    params = {
+        "select": "dep,arr,nights,dep_date,price,out_flight,in_flight,scanned_at",
+        "dep_date": "gte." + today.isoformat(),
+        "scanned_at": "gte." + (today - timedelta(days=PULL_DAYS - 1)).isoformat(),
+        "order": "scanned_at.desc,dep,arr,nights,dep_date", "limit": str(PULL_PAGE),
+    }
+    rows = []
+    while True:
+        try:
+            r = requests.get(url + "/rest/v1/price_history", headers=_headers(key), params={**params, "offset": str(len(rows))}, timeout=20)
+            page = r.json() if r.ok else None
+        except (requests.RequestException, ValueError) as e:
+            raise SyncError(f"[DB] 가격을 받는 중 오류: {e}")
+        if not isinstance(page, list):
+            raise SyncError(f"[DB] 가격 받기 실패 ({r.status_code}): {r.text[:300]}")
+        rows += page
+        if not page:  # 한 번에 주는 줄 수가 서버 설정마다 달라서, 빈 쪽이 나올 때까지 받아요
+            return rows
+
+
+def merge_rows(progress: dict, rows: list) -> int:
+    """DB 행 가운데 progress 보다 나중에 검색한 것만 넣고, 넣은 건수를 돌려준다.
+
+    DB 에는 끝까지 받은 값인지(partial)가 없어서 "빠른 확인 값"으로 봅니다. 그래서 쇼츠를 만들기 전 자동 검색과
+    TOP 5 의 [지금 가격으로 다시 확인]이 싼 표를 네이버에서 다시 확인합니다.
+    """
+    n = 0
+    for r in rows:
+        try:
+            # timestamptz 열이면 "+00:00" 이 붙어 오지만, 올릴 때 적은 시각(한국 시간) 그대로라 뒤만 떼면 됩니다
+            at = datetime.fromisoformat(str(r["scanned_at"])[:19]).isoformat()
+            key = f"{r['dep']}|{r['arr']}|{int(r['nights'])}|{date.fromisoformat(str(r['dep_date'])[:10]).isoformat()}"
+            price = None if r["price"] is None else int(r["price"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if at <= ((progress.get(key) or {}).get("scanned_at") or ""):
+            continue
+        progress[key] = {"price": price, "out_flight": r.get("out_flight") or "", "in_flight": r.get("in_flight") or "",
+                         "scanned_at": at, "from_db": True}
+        if price is not None:
+            progress[key]["partial"] = True
+        n += 1
+    return n
+
+
+def pull(lock=None, busy=None) -> int:
+    """DB 의 새 가격을 data/progress.json 에 합치고 합친 건수를 돌려준다. 문제가 있으면 SyncError.
+
+    lock: 같은 프로그램 안에서 progress.json 을 쓰는 다른 스레드와 겹치지 않게 하는 잠금.
+    busy(): 받는 사이 검색이 시작됐으면 True. 검색이 파일을 통째로 다시 쓰므로 그때는 합치지 않습니다.
+    """
+    rows = fetch_recent()
+    with lock or nullcontext():
+        if busy and busy():
+            return 0
+        try:
+            progress = json.loads(PROGRESS.read_text(encoding="utf-8")) if PROGRESS.exists() else {}
+        except (OSError, ValueError) as e:  # 읽지 못한 파일을 덮어쓰면 저장된 가격이 사라져요
+            raise SyncError(f"data/progress.json 을 읽지 못해서 DB 가격을 합치지 않았습니다: {e}")
+        n = merge_rows(progress, rows)
+        if n:
+            PROGRESS.parent.mkdir(exist_ok=True)
+            tmp = PROGRESS.with_suffix(".pull.tmp")
+            try:
+                tmp.write_text(json.dumps(progress, ensure_ascii=False, indent=2), encoding="utf-8")
+                os.replace(tmp, PROGRESS)
+            except OSError as e:
+                raise SyncError(f"data/progress.json 에 저장하지 못했습니다: {e}")
+    return n
+
+
 def main():
     try:
-        sync()
+        if "--pull" in sys.argv[1:]:
+            if is_configured():
+                print(f"[DB] 다른 곳에서 검색한 새 가격 {pull()}건을 받았습니다.", flush=True)
+            else:
+                print("[DB] supabase_config.json 이 없어 DB 가격 받기를 건너뜁니다.", flush=True)
+        else:
+            sync()
     except SyncError as e:
         sys.exit(str(e))
 

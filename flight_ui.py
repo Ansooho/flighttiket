@@ -46,6 +46,7 @@ WEEKDAY_KR = search.WEEKDAY_KR
 
 if str(BASE) not in sys.path:
     sys.path.insert(0, str(BASE))
+import db_sync  # noqa: E402  GitHub 의 매일 검색이 DB 에 올린 가격 받기
 import shorts_log  # noqa: E402  유튜브에 올린 쇼츠 기록
 import top_shorts  # noqa: E402  주간 TOP 5 영상 화면
 
@@ -211,6 +212,33 @@ def daily_search_running() -> bool:
         return time.time() - DAILY_RUNNING_FILE.stat().st_mtime < 3 * 3600
     except OSError:
         return False
+
+
+PULL_EVERY_SEC = 10 * 60
+_pull_lock = threading.Lock()
+_pulled_at = None
+
+
+def search_busy() -> bool:
+    return RUNNER.running() or daily_search_running()
+
+
+def pull_db():
+    """GitHub 의 매일 검색이 DB 에 올린 새 가격을 받아 화면·쇼츠·TOP 5 에 쓴다. 자주 불려도 10분에 한 번만.
+    검색 중에는 검색이 결과 파일을 통째로 다시 쓰므로 받지 않는다. 실패하면 PC 에 있는 가격 그대로."""
+    global _pulled_at
+    with _pull_lock:
+        if search_busy() or not db_sync.is_configured():
+            return
+        if _pulled_at is not None and time.monotonic() - _pulled_at < PULL_EVERY_SEC:
+            return
+        _pulled_at = time.monotonic()
+        try:
+            n = db_sync.pull(lock=top_shorts._file_lock, busy=search_busy)
+            if n:
+                print(f"[DB] 다른 곳에서 검색한 새 가격 {n}건을 받았습니다.")
+        except Exception as e:
+            print("[DB] 새 가격을 받지 못했습니다:", e)
 
 
 def read_results() -> dict:
@@ -617,6 +645,7 @@ class Handler(BaseHTTPRequestHandler):
             m = re.search(r"since=(\d+)", query)
             return self._json(200, RUNNER.status(int(m.group(1)) if m else 0))
         if path == "/api/results":
+            pull_db()
             return self._json(200, read_results())
         # index.html(폰 대시보드를 PC에서 열 때)은 다른 주소라서 CORS 를 열어 둡니다.
         cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "X-TTS-Note, X-TTS-Voice"}
@@ -650,6 +679,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, shorts_log.all_uploads())
         if path == "/api/top":  # 주간 TOP 5 화면 (ui/top.js, top_shorts.py)
             q = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
+            pull_db()
             try:
                 return self._json(200, top_shorts.view(search, q.get("dir", "kr"), q.get("week", ""), q.get("dep", "")))
             except ValueError as e:
