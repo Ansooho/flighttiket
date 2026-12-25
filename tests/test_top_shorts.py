@@ -95,6 +95,25 @@ class TopTest(unittest.TestCase):
         self.assertEqual(len(search.load_progress()), len(d))  # 다른 가격은 그대로
         search.auto_db_sync.assert_called_once()
 
+    def test_todays_price_is_replaced_but_just_checked_is_skipped(self):
+        now = ts.datetime.now()
+        today, at = now.date(), lambda h: (now - ts.timedelta(minutes=h)).isoformat(timespec="seconds")
+        day = today + ts.timedelta(days=30)
+        key = lambda a: f"PUS|{a}|2|{day}"
+        self.save({key("KMJ"): entry(250000, at(0)[:11] + "00:00:00"), key("FUK"): entry(260000, at(0)), key("KIX"): entry(280000, at(0), partial=True)})
+        asked = []
+
+        def fake(session, dep, arr, nights, dep_date, progress):
+            asked.append(arr)
+            progress[search.task_key(dep, arr, nights, dep_date)] = {**entry(255000, at(0)), "full_wait": True}
+        with mock.patch.object(ts, "RECENT_MIN", 0.5 if now.hour == 0 else 30), mock.patch.object(search, "search_one_date", fake):
+            ts.CHECKER.start(search, "kr", day.isoformat(), today=today)
+            ts.CHECKER.thread.join(20)
+            items = ts.view(search, today=today)["items"]
+        self.assertEqual(sorted(asked), ["KIX", "KMJ"])  # 오늘 새벽 가격과 빠른 확인 값은 다시, 방금 확인한 값은 건너뜀
+        self.assertEqual(search.load_progress()[key("KMJ")]["price"], 255000)  # 저장된 가격이 바뀜 (검색 결과 표도 같은 파일을 봐요)
+        self.assertTrue(all(r["recent"] for r in items))
+
     def test_broken_file_is_not_overwritten(self):
         self.progress.write_text("{broken", encoding="utf-8")
         self.assertRaises(RuntimeError, ts.Checker._save, search, {"PUS|FUK|2|2027-01-18": entry(1)})
