@@ -1,0 +1,97 @@
+name: 항공권 검색 (GitHub에서 한 번)
+
+# PC 없이 GitHub 서버에서 검색을 한 번 돌립니다. 폰에서도 됩니다:
+# GitHub 앱 또는 웹 > 이 저장소 > Actions > "항공권 검색 (GitHub에서 한 번)" > Run workflow.
+# 결과는 Supabase(저장소 Secrets 에 SUPABASE_SERVICE_KEY 가 있으면)와 실행 결과 화면, 첨부 파일(CSV)로 남습니다.
+# PC 의 data/progress.json 에는 들어가지 않으므로 PC 검색 화면에는 안 보이고, 폰 대시보드에서 보입니다.
+
+on:
+  workflow_dispatch:
+    inputs:
+      nights:
+        description: "숙박일수 (쉼표로, 예: 4 또는 2,3,4)"
+        default: "4"
+      days_ahead:
+        description: "오늘부터 며칠 뒤 출발부터"
+        default: "30"
+      days:
+        description: "며칠치"
+        default: "1"
+      airports:
+        description: "출발 공항 (비우면 전부, 예: ICN,GMP)"
+        default: ""
+      destinations:
+        description: "도착 공항 (비우면 전부, 예: FUK,KIX)"
+        default: ""
+      max_calls:
+        description: "최대 호출 수"
+        default: "200"
+
+concurrency:
+  group: manual-search
+  cancel-in-progress: false
+
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TZ: Asia/Seoul  # 날짜를 한국 기준으로
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests pandas
+
+      - name: 검색
+        env:
+          SUPABASE_URL: https://ozulxvkzgczfkibqvznr.supabase.co
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          IN_NIGHTS: ${{ inputs.nights || '4' }}
+          IN_DAYS_AHEAD: ${{ inputs.days_ahead || '30' }}
+          IN_DAYS: ${{ inputs.days || '1' }}
+          IN_AIRPORTS: ${{ inputs.airports }}
+          IN_DESTS: ${{ inputs.destinations }}
+          IN_MAX_CALLS: ${{ inputs.max_calls || '200' }}
+        run: |
+          set -u
+          args=(--nights "$IN_NIGHTS" --days-ahead "$IN_DAYS_AHEAD" --days "$IN_DAYS" --max-calls "$IN_MAX_CALLS")
+          [ -n "$IN_AIRPORTS" ] && args+=(--airports "$IN_AIRPORTS")
+          [ -n "$IN_DESTS" ] && args+=(--destinations "$IN_DESTS")
+          if [ -z "$SUPABASE_SERVICE_KEY" ]; then
+            echo "::warning::저장소 Secrets 에 SUPABASE_SERVICE_KEY 가 없어 Supabase 업로드는 건너뜁니다. 결과는 실행 결과 표와 첨부 CSV 로 보세요."
+            unset SUPABASE_SERVICE_KEY
+            args+=(--no-db-sync)
+          else
+            echo "Supabase 업로드: 켬"
+          fi
+          python -u naver_flights_japan.py --full-scan --no-notify "${args[@]}"
+
+      - name: 결과 표
+        if: always()
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
+          p = pathlib.Path("data/progress.json")
+          prog = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+          rows = []
+          for k, e in prog.items():
+              dep, arr, n, d = k.split("|")
+              rows.append((e.get("price") or 10**12, dep, arr, n, d, e.get("price"), e.get("flights") or ""))
+          rows.sort()
+          print(f"### 검색 {len(prog)}건, 가격 나온 것 {sum(1 for r in rows if r[5])}건\n")
+          print("| 출발일 | 노선 | 숙박 | 가격 |\n|---|---|---|---:|")
+          for _, dep, arr, n, d, price, _f in rows:
+              print(f"| {d} | {dep}→{arr} | {n}박{int(n)+1}일 | {f'{price:,}원' if price else '없음'} |")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: search-results
+          path: |
+            data/*.csv
+            data/progress.json
+          if-no-files-found: ignore
