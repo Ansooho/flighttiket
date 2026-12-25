@@ -678,11 +678,11 @@ window.SHORTS = (() => {
   const wdOf = (d) => new Date(d + "T00:00:00Z").getUTCDay(), offDay = (d) => [5, 6, 0].includes(wdOf(d)); // 금·토·일 출발
   function storiesOf(r, x) { // x: info() 의 {ja, m, an}
     const ps = r.peers || []; if (ps.length < 3) return null;
-    const { ja, m, an } = x, L = (ko, j) => (ja ? j : ko), say = (v) => (ja ? jaSay(r, v) : pSpeech(v));
+    const { ja, m, an } = x, L = (ko, j) => (ja ? j : ko), say = (v) => (ja ? jaSay(r, v) : pSpeech(Math.round(v / 100) * 100)); // 비교 금액은 100원 단위로 읽어요
     const day = (d) => { const [, mm, dd] = d.split("-"); return L(`${+mm}월 ${+dd}일`, `${+mm}月${+dd}日`); };
     const R = (v) => Math.round(v / 1000) * 1000, mean = (a) => R(a.reduce((t, v) => t + v.p, 0) / a.length);
     const worth = (save, of) => save >= Math.max(5000, of * 0.05), pct = (save, of) => Math.round((save / of) * 100);
-    const pr = say(r.price), n = ps.length, total = n + 1, mixed = ps.some((v) => v.n !== r.nights);
+    const pr = ja ? say(r.price) : pSpeech(r.price), n = ps.length, total = n + 1, mixed = ps.some((v) => v.n !== r.nights);
     const all = [...ps, { d: r.dep_date, p: r.price, at: (r.scanned_at || "").slice(0, 10), me: true }].sort((a, b) => (a.d < b.d ? -1 : 1));
     const seen = all.map((v) => v.at).filter(Boolean).sort(), when = seen[0] === seen[seen.length - 1] ? md(seen[0]) : `${md(seen[0])}~${md(seen[seen.length - 1])}`;
     const sub = L(`같은 노선 다른 날짜 ${n}개 · ${mixed ? "숙박 일수 섞음" : `${r.nights}박 ${r.nights + 1}일`} · ${when} 검색`, `同じ路線の 他の日程 ${n}件・${mixed ? "泊数は 混在" : `${r.nights}泊${r.nights + 1}日`}・${when} 検索`);
