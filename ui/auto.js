@@ -20,6 +20,7 @@
     }
     $("yt-priv").value = job.privacy || "private"; // 제목·설명을 만들 때만 쓰고, 실제 공개 범위는 서버가 정해요
     const r = job.row;
+    r.peers = window.SHORTS.peersOf(r.peers, r); // 같은 노선 다른 날짜 가격 (PC·폰 화면과 같은 규칙)
     let got = null;
     await window.SHORTS.make(r, {
       history: async () => (await (await fetch("/api/history?" + new URLSearchParams({ dep: r.dep, arr: r.arr, nights: r.nights, dep_date: r.dep_date }))).json()).rows,
