@@ -21,6 +21,7 @@
    그 이상은 다음 실행에서 이어서 진행됩니다.
 3. **429/503 만나면 자동 대기 후 재시도**: 짧은 차단은 자동으로 견디고, 계속 실패하면
    해당 날짜를 건너뛰고(다음 실행에서 재시도) 진행합니다.
+   500 같은 서버 오류가 여러 건 이어지면 전체 검색을 잠시 멈췄다가 한 건으로 확인하고 이어 갑니다.
 4. **결과 CSV는 항상 지금까지 스캔된 전체 데이터 기준으로 재생성**됩니다. 즉 실행할
    때마다 커버리지가 누적됩니다.
 
@@ -115,6 +116,13 @@ EXACT_MARGIN_DEFAULT = SETTINGS["exact_margin"]  # 2단계: 기준 금액 x 이 
 EXACT_TOP_DEFAULT = SETTINGS["exact_top"]  # 2단계: 기준과 상관없이 가장 싼 이 수만큼은 끝까지 다시
 MAX_CALLS_PER_RUN_DEFAULT = SETTINGS["max_calls_per_run"]  # 하루치 조합(약 160개)을 한 번에 다 커버할 수 있도록
 STALE_AFTER_DAYS_DEFAULT = SETTINGS["refresh_days"]  # 이보다 오래된 스캔 결과는 다시 스캔 대상으로 봄
+
+# 서버 오류가 이만큼 연달아 나면 네이버 쪽 문제(장애 또는 요청 제한)로 보고 모든 검색을 잠시 멈춘다.
+SERVER_ERROR_LIMIT = 5
+# 멈추는 시간(분). 멈춘 뒤 한 건만 보내 보고 또 실패하면 다음 칸만큼 더 쉰다. 다 쓰면 검색을 끝낸다.
+# 12월 16일에는 오류가 약 55분 이어졌다.
+SERVER_ERROR_PAUSES_MIN = (5, 10, 20, 30)
+EXIT_SERVER_ERROR = 4  # 서버 오류로 검색을 끝까지 못 했을 때의 종료 코드
 
 FLIGHT_API_URL = "https://flight-api.naver.com/flight/international/searchFlights"
 BOOTSTRAP_URL = "https://flight.naver.com/"
@@ -317,6 +325,80 @@ class RetryableError(Exception):
     pass
 
 
+class ServerErrorGuard:
+    """서버 오류가 이어질 때 모든 작업 스레드를 함께 멈춰 세운다.
+
+    오류가 limit 건 연달아 나면 pauses_min 의 첫 칸만큼 쉬고, 한 건만 보내서 확인한다.
+    성공하면 모두 다시 시작하고, 실패하면 다음 칸만큼 더 쉰다. 칸을 다 쓰면 gave_up 이 된다.
+    쉬는 칸은 실행 전체에서 이어 쓰므로, 풀렸다 막혔다를 되풀이해도 끝없이 기다리지 않는다."""
+
+    def __init__(self, limit: int = SERVER_ERROR_LIMIT, pauses_min=SERVER_ERROR_PAUSES_MIN, clock=time.monotonic):
+        self.limit = limit
+        self.stopped = False   # 더 보내지 않음 (gave_up 이거나 stop() 으로 멈춤)
+        self.gave_up = False   # 서버 오류가 계속돼서 끝냄
+        self._pauses = list(pauses_min)
+        self._clock = clock
+        self._cond = threading.Condition()
+        self._errors = 0
+        self._resume_at = None  # 쉬는 중이면 다시 확인할 시각
+        self._prober = None     # 확인용 한 건을 맡은 스레드
+
+    def wait_turn(self) -> bool:
+        """요청을 보내도 될 때까지 기다린다. 검색을 끝내야 하면 False."""
+        with self._cond:
+            while not self.stopped:
+                if self._prober is not None:
+                    self._cond.wait()
+                elif self._resume_at is None:
+                    return True
+                else:
+                    left = self._resume_at - self._clock()
+                    if left <= 0:
+                        self._prober = threading.get_ident()
+                        log.info("네이버 서버가 돌아왔는지 한 건만 보내서 확인합니다.")
+                        return True
+                    self._cond.wait(left)
+            return False
+
+    def report(self, result: str):
+        """요청 한 건의 결과: "ok", "server_error", "other"(서버 상태와 상관없는 실패)."""
+        with self._cond:
+            if self.stopped:
+                return
+            if self._prober == threading.get_ident():
+                self._prober = None
+                if result == "ok":
+                    self._resume_at = None
+                    self._errors = 0
+                    log.info("[재개] 네이버 서버가 다시 응답해서 검색을 이어 갑니다.")
+                else:
+                    self._pause()
+                self._cond.notify_all()
+            elif self._resume_at is not None:
+                return  # 멈추기 전에 보낸 요청의 늦은 결과
+            elif result == "ok":
+                self._errors = 0
+            elif result == "server_error":
+                self._errors += 1
+                if self._errors >= self.limit:
+                    self._pause()
+                    self._cond.notify_all()
+
+    def stop(self):
+        with self._cond:
+            self.stopped = True
+            self._cond.notify_all()
+
+    def _pause(self):
+        if not self._pauses:
+            self.stopped = self.gave_up = True
+            log.error("[서버 오류 중단] 여러 번 쉬었다 확인해도 네이버 서버 오류가 계속돼서 이번 검색을 끝냅니다.")
+            return
+        minutes = self._pauses.pop(0)
+        self._resume_at = self._clock() + minutes * 60
+        log.warning(f"[일시정지] 네이버 서버 오류가 이어져서 {minutes}분 쉬었다가 다시 확인합니다. 그대로 두면 이어서 진행됩니다.")
+
+
 def call_naver_flight_api(session: requests.Session, payload: dict, referer: str, quick_seconds: float = 0):
     """네이버 항공권 SSE 응답을 받아 (events, raw_lines, partial) 을 돌려준다.
     partial 이 True 면 끝까지 받지 못한 것이라(연결 끊김 또는 quick_seconds 로 일찍 끊음),
@@ -349,6 +431,8 @@ def call_naver_flight_api(session: requests.Session, payload: dict, referer: str
         ) as resp:
             if resp.status_code in (429, 503):
                 raise RetryableError(f"status={resp.status_code}")
+            if resp.status_code >= 400:
+                log_error_body(resp)
             resp.raise_for_status()
             resp.encoding = "utf-8"
             for raw_line in resp.iter_lines(decode_unicode=True):
@@ -385,6 +469,22 @@ def call_naver_flight_api(session: requests.Session, payload: dict, referer: str
         raise
 
     return events, raw_lines, False
+
+
+def log_error_body(resp):
+    """오류 응답에 네이버가 적어 보낸 내용이 있으면 앞부분을 남긴다(장애인지 요청 제한인지 가늠하는 단서)."""
+    try:
+        body = " ".join(resp.text.split())[:200]
+    except Exception:  # 내용을 못 읽어도 원래 오류 처리는 그대로
+        return
+    if body:
+        log.warning(f"  네이버 오류 응답 내용(status={resp.status_code}): {body}")
+
+
+def is_server_error(e: Exception) -> bool:
+    """네이버 쪽 문제로 볼 오류인지: 5xx(서버 오류)와 403(접근 차단)."""
+    status = getattr(getattr(e, "response", None), "status_code", None)
+    return status is not None and (status >= 500 or status == 403)
 
 
 def save_debug_response(events: list, raw_lines: list, dep: str, arr: str, nights: int, dep_date: date):
@@ -494,10 +594,12 @@ def _extract_best_price(events: list):
 # 단일 날짜 검색 (재시도/백오프 포함) + progress 기록
 # ------------------------------------------------------------------------------
 
-def search_one_date(session, dep, arr, nights, dep_date, progress, debug_flag=False, quick_seconds: float = 0):
+def search_one_date(session, dep, arr, nights, dep_date, progress, debug_flag=False, quick_seconds: float = 0,
+                    report=lambda result: None):
     """
     이미 progress에 신선한(stale 아닌) 결과가 있으면 API 호출 없이 그걸 반환.
     아니면 API를 호출하고 결과를 progress에 기록한다.
+    요청이 어떻게 끝났는지는 report("ok" / "server_error" / "other") 로 알린다.
     반환: (price_or_None, made_api_call: bool)
     """
     key = task_key(dep, arr, nights, dep_date)
@@ -525,11 +627,14 @@ def search_one_date(session, dep, arr, nights, dep_date, progress, debug_flag=Fa
             time.sleep(wait)
         except Exception as e:
             log.error(f"API 호출 실패 ({dep}->{arr}, {nights}박, {dep_date}): {e}")
+            report("server_error" if is_server_error(e) else "other")
             time.sleep(REQUEST_DELAY_SEC)
             return None, True
     else:
         log.error(f"  재시도 초과, 이 날짜는 다음 실행에서 다시 시도합니다: {key}")
+        report("server_error")
         return None, True
+    report("ok")
 
     if debug_flag:
         save_debug_response(events, raw_lines, dep, arr, nights, dep_date)
@@ -941,6 +1046,8 @@ def main():
     lock = threading.Lock()
     stop_flag = threading.Event()
     state = {"calls": 0, "debug_saved": False, "done": 0, "total": 0}
+    guard = ServerErrorGuard()
+    failed_keys = set()  # 이번 실행에서 마지막 요청이 실패한 건
     workers = max(1, args.workers)
     log.info(f"동시 실행 수(workers): {workers}")
 
@@ -954,6 +1061,7 @@ def main():
         try:
             return worker_inner(task)
         finally:
+            guard.report("other")  # 확인용 한 건을 맡고 요청 없이 끝났을 때 다른 스레드가 계속 기다리지 않게
             mark_done()
 
     def worker_inner(task):
@@ -964,12 +1072,18 @@ def main():
             dep, arr, nights, d = task
             exact = False
         key = task_key(dep, arr, nights, d)
+        existing = progress.get(key)
+        cached = not exact and existing and not is_stale(existing, args.refresh_days)
+        if not cached and not stop_flag.is_set() and not guard.wait_turn():
+            stop_flag.set()
+            return None
         with lock:
             existing = progress.get(key)
             if not exact and existing and not is_stale(existing, args.refresh_days):
                 return existing.get("price")  # 캐시된 결과 사용, API 호출 없음
             if stop_flag.is_set() or state["calls"] >= args.max_calls:
                 stop_flag.set()
+                guard.stop()  # 쉬면서 기다리는 스레드도 바로 끝나게
                 return None
             state["calls"] += 1
             my_n = state["calls"]
@@ -978,8 +1092,14 @@ def main():
                 state["debug_saved"] = True
         time.sleep(random.uniform(0, 1.5))  # 동시에 몰려서 나가지 않도록 살짝 분산
         session = get_session()
+
+        def report(result):
+            (failed_keys.discard if result == "ok" else failed_keys.add)(key)
+            guard.report(result)
+
         quick = 0 if exact else args.quick_seconds
-        price, _ = search_one_date(session, dep, arr, nights, d, progress, debug_flag=debug, quick_seconds=quick)
+        price, _ = search_one_date(session, dep, arr, nights, d, progress, debug_flag=debug, quick_seconds=quick,
+                                   report=report)
         save_progress(progress)  # 건마다 저장 (화면에서 중지/종료해도 결과가 남도록)
         return price
 
@@ -1001,9 +1121,12 @@ def main():
                     out[t] = None
         except KeyboardInterrupt:
             stop_flag.set()
+            guard.stop()
             pool.shutdown(wait=False, cancel_futures=True)
             raise
         pool.shutdown(wait=True)
+        if guard.gave_up:
+            stop_flag.set()
         return out
 
     combos = [(dep, arr, n) for (dep, arr) in pairs for n in nights_options]
@@ -1016,7 +1139,8 @@ def main():
         log.info(f"{label}: {len(tasks)}건")
         price_map.update(run_tasks(tasks))
         for pass_no in range(1, args.retry_passes + 1):
-            failed = [t for t in tasks if task_key(*t) not in progress]
+            # 예전 결과가 남아 있어도 이번에 실패했으면 다시 시도한다
+            failed = [t for t in tasks if task_key(*t) in failed_keys or task_key(*t) not in progress]
             if not failed or stop_flag.is_set():
                 break
             log.info(f"실패한 {len(failed)}건 재시도 ({pass_no}/{args.retry_passes}회차), 잠시 대기...")
@@ -1090,7 +1214,10 @@ def main():
                 )
                 price_map.update(run_tasks([t + ("exact",) for t in exact]))
 
-        if stop_flag.is_set():
+        if guard.gave_up:
+            log.warning("⚠️ 네이버 서버 오류로 검색을 다 못 끝냈습니다. "
+                        "나중에 같은 조건으로 다시 실행하면 못 받은 건부터 이어서 진행됩니다.")
+        elif stop_flag.is_set():
             log.warning(
                 f"⚠️ 이번 실행 호출 한도({args.max_calls}회)에 도달해서 중단합니다. "
                 "같은 명령을 다시 실행하면 이어서 진행됩니다."
@@ -1122,6 +1249,9 @@ def main():
 
     if not args.no_notify and not stop_flag.is_set() and not interrupted:
         auto_notify(progress, scanned, args.weekend_max, args.weekday_max)
+
+    if guard.gave_up:
+        sys.exit(EXIT_SERVER_ERROR)  # 자동 검색(daily_search.py)이 다 끝난 것으로 기록하지 않게
 
 
 if __name__ == "__main__":

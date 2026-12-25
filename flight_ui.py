@@ -116,6 +116,10 @@ class Runner:
             hint = None
             if "CERTIFICATE_VERIFY_FAILED" in text:
                 hint = "ssl"
+            elif "[서버 오류 중단]" in text:
+                hint = "server_error"
+            elif running and text.rfind("[일시정지]") > text.rfind("[재개]"):
+                hint = "server_wait"
             db = None  # 검색이 끝난 뒤 Supabase 자동 업로드 결과
             if "[DB] 자동 업로드 실패" in text:
                 db = "fail"

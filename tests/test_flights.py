@@ -12,9 +12,11 @@
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -211,6 +213,115 @@ class StreamTests(unittest.TestCase):
     def test_rate_limit_is_retryable(self):
         with self.assertRaises(nf.RetryableError):
             self.call(FakeResponse([], status_code=429))
+
+
+class ServerErrorGuardTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 0
+        self.guard = nf.ServerErrorGuard(limit=3, pauses_min=(5, 10), clock=lambda: self.now)
+
+    def fail(self, n):
+        for _ in range(n):
+            self.guard.report("server_error")
+
+    def paused(self):
+        return self.guard._resume_at is not None
+
+    def test_scattered_errors_do_not_pause(self):
+        self.fail(2)
+        self.guard.report("ok")
+        self.fail(2)
+        self.assertFalse(self.paused())
+
+    def test_pauses_then_resumes_after_good_probe(self):
+        self.fail(3)
+        self.assertEqual(self.guard._resume_at, 300)
+        self.guard.report("ok")  # 멈추기 전에 보낸 요청의 늦은 성공은 무시
+        self.assertTrue(self.paused())
+        self.now = 300
+        self.assertTrue(self.guard.wait_turn())
+        self.guard.report("ok")
+        self.assertFalse(self.paused())
+        self.assertTrue(self.guard.wait_turn())
+
+    def test_gives_up_after_all_pauses(self):
+        self.fail(3)
+        self.now = 300
+        self.assertTrue(self.guard.wait_turn())
+        self.guard.report("server_error")
+        self.assertEqual(self.guard._resume_at, 900)
+        self.now = 900
+        self.assertTrue(self.guard.wait_turn())
+        self.guard.report("other")
+        self.assertTrue(self.guard.gave_up)
+        self.assertFalse(self.guard.wait_turn())
+
+
+class ServerErrorRunTests(unittest.TestCase):
+    """main() 을 가짜 네이버 서버로 끝까지 돌려 본다. 쉬는 시간은 0.05초로 줄인다."""
+
+    def run_main(self, status_for_call, pauses, days=30, seed=None):
+        done = event([fare_mapping("O1", "I1", 150000)], ITINS, completed=True)
+        lock, sent = threading.Lock(), []
+
+        class Session:
+            def post(self, *a, **k):
+                with lock:
+                    sent.append(1)
+                    status = status_for_call(len(sent))
+                return StatusResponse(sse_lines(done), status)
+
+        class StatusResponse(FakeResponse):
+            text = "server error"
+
+            def __init__(self, lines, status):
+                super().__init__(lines, status_code=status)
+
+            def raise_for_status(self):
+                if self.status_code >= 400:
+                    raise requests.exceptions.HTTPError("오류", response=self)
+
+        saved, notified, code = {}, [], 0
+        guard = nf.ServerErrorGuard
+        argv = ["x", "--pairs", "ICN:FUK", "--nights", "2", "--days", str(days), "--full-scan",
+                "--no-db-sync", "--exact-top", "0"] + (["--refresh-days", "0"] if seed else [])
+        with mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(nf, "ServerErrorGuard", lambda: guard(pauses_min=pauses)), \
+                mock.patch.object(nf, "create_session", Session), \
+                mock.patch.object(nf, "_tls", threading.local()), \
+                mock.patch.object(nf, "load_progress", lambda: saved), \
+                mock.patch.object(nf, "save_progress", lambda p: None), \
+                mock.patch.object(nf, "build_results_from_progress", lambda *a: []), \
+                mock.patch.object(nf, "auto_notify", lambda *a: notified.append(a)), \
+                mock.patch.object(nf.time, "sleep", lambda s: None):
+            if seed:
+                start = date.today() + timedelta(days=nf.DAYS_AHEAD_DEFAULT)
+                for i in range(days):
+                    saved[nf.task_key("ICN", "FUK", 2, start + timedelta(days=i))] = {
+                        "price": seed, "scanned_at": "2020-01-01T00:00:00"}
+            try:
+                nf.main()
+            except SystemExit as e:
+                code = e.code
+        return code, len(sent), saved, notified
+
+    def test_recovers_and_fills_every_date(self):
+        # 처음 5건 성공, 그 뒤 12건 오류, 이후 정상
+        code, _, saved, notified = self.run_main(lambda n: 500 if 5 < n <= 17 else 200, (0.05 / 60,) * 20)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(saved), 30)
+        self.assertEqual(len(notified), 1)
+
+    def test_recovery_retries_dates_that_had_old_prices(self):
+        code, _, saved, _ = self.run_main(lambda n: 500 if n <= 6 else 200, (0.05 / 60,) * 20, seed=999999)
+        self.assertEqual(code, 0)
+        self.assertEqual({e["price"] for e in saved.values()}, {150000})
+
+    def test_long_outage_stops_without_hammering(self):
+        code, calls, saved, notified = self.run_main(lambda n: 500, (0.05 / 60, 0.05 / 60))
+        self.assertEqual(code, nf.EXIT_SERVER_ERROR)
+        self.assertLessEqual(calls, 9)  # 5건 + 이미 나가 있던 2건 + 확인 2건 (30건을 다 보내지 않음)
+        self.assertEqual((len(saved), notified), (0, []))
 
 
 class QuickStopTests(unittest.TestCase):

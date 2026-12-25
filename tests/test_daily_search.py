@@ -352,7 +352,8 @@ class PairsOptionTests(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         searched = []
 
-        def fake_search(session, dep, arr, nights, d, progress, debug_flag=False, quick_seconds=0):
+        def fake_search(session, dep, arr, nights, d, progress, debug_flag=False, quick_seconds=0,
+                        report=lambda result: None):
             searched.append((dep, arr, nights, d))
             price = 90000 + (d.day * 1000)
             progress[nf.task_key(dep, arr, nights, d)] = nf.make_progress_entry(
