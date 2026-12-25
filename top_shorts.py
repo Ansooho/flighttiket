@@ -8,10 +8,14 @@
 - 저장된 가격(data/progress.json)은 날짜마다 검색한 날이 다르고 일찍 끊은 값(partial)도 있어서,
   표마다 "지금 가격 확인됨"인지 알려 주고 다시 확인할 수 있게 합니다.
 - 올린 순위는 data/top_uploads.json 에 적습니다 (표 한 장의 영상이 아니라서 shorts_log.py 의 기록과는 따로예요).
+- 자동 검색(daily_search.py)이 끝나면 --remind 로 불려서, 한 주(월~일)의 출발일이 다 모인 날
+  "TOP 5 영상 올릴 차례"라고 휴대폰(ntfy)으로 한 번 알려 줍니다. 만들고 올리는 건 사람이 합니다.
 """
 
+import argparse
 import json
 import queue
+import sys
 import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -19,6 +23,7 @@ from pathlib import Path
 import auto_shorts
 
 UPLOADS_FILE = Path(__file__).resolve().parent / "data" / "top_uploads.json"
+REMINDER_FILE = UPLOADS_FILE.with_name("top_reminder.json")  # 마지막으로 알린 주
 TOP_DAYS = 14            # 최근 이 날수 안에 검색한 가격만 써요
 TOP_MAX, TOP_MIN = 5, 3  # 도시가 TOP_MIN 곳보다 적으면 영상을 만들지 않아요
 TOP_ROUNDS = 30          # 다시 확인하고 순위를 새로 뽑는 최대 횟수 (보통 몇 번 만에 다 확인돼요. 끝없이 돌지 않게만)
@@ -282,3 +287,68 @@ def record_upload(body: dict) -> dict:
     with _uploads_lock:
         auto_shorts.save_json(UPLOADS_FILE, [u for u in load_uploads() if u["video_id"] != vid][-500:] + [e])
     return e
+
+
+# ------------------------------------------------------------------------------
+# 한 주가 다 모이면 휴대폰 알림
+# ------------------------------------------------------------------------------
+
+def finished_week(day: date) -> date:
+    """자동 검색이 day 출발까지 봤을 때, 일요일까지 다 지나온 마지막 주의 월요일."""
+    return week_of(day - timedelta(days=6))[0]
+
+
+def reminder(search, monday: date, directions, today: date):
+    """알림의 (제목, 본문). 영상을 만들 수 있는 방향이 없거나 이미 다 올렸으면 None."""
+    theme = theme_of(monday)
+    md = lambda d: f"{d.month}/{d.day}"
+    lines, short = [], False
+    for direction in directions:
+        v = view(search, direction, theme["from"], today=today)
+        week = next((w for w in v["weeks"] if w["from"] == theme["from"]), None)
+        if not week or not v["row"] or week["uploaded"]:
+            continue
+        missing = [d for d in (monday + timedelta(days=i) for i in range(7)) if d.isoformat() not in v["row"]["top_days"]]
+        short = short or bool(missing)
+        got = f"7일 중 {7 - len(missing)}일 (빠진 날 {', '.join(map(md, missing))})" if missing else "7일치 다 모임"
+        r = v["items"][0]
+        lines.append(f"{auto_shorts.DIR_NAMES[direction]}: {got}, 1위 {r['dn']}→{r['an']} {r['price']:,}원")
+    if not lines:
+        return None
+    if short:
+        lines.append("빠진 날은 검색 화면에서 그 날짜만 검색하면 채워져요.")
+    lines.append("PC의 [TOP 5 영상] 탭에서 이 주를 고르고, [지금 가격으로 다시 확인]을 먼저 누른 뒤 영상을 만들어 올려 주세요.")
+    return (f"TOP 5 영상 올릴 차례 · {theme['month']}월 {WEEK_NAMES[theme['n'] - 1]}째 주 ({md(monday)}~{md(monday + timedelta(days=6))})",
+            "\n".join(lines))
+
+
+def remind(search, day: date, directions, today: date = None, send=None) -> bool:
+    """주마다 한 번 알림. 일요일 몫을 검색하는 날 PC가 꺼져 있었으면 다음 검색 때 알려요. 보냈으면 True."""
+    monday = finished_week(day)
+    if auto_shorts.load_json(REMINDER_FILE, {}).get("week") == monday.isoformat():
+        return False
+    msg = reminder(search, monday, directions, today or date.today())
+    if not msg:
+        return False
+    if send is None:
+        from ntfy_notify import send
+    if not send(*msg, tags=["trophy"], priority=4):
+        print("ntfy 설정이 없어서 TOP 5 알림을 보내지 않았어요.")
+        return False
+    auto_shorts.save_json(REMINDER_FILE, {"week": monday.isoformat()})  # 전송에 실패하면(예외) 적지 않고 다음 검색 때 다시
+    print("휴대폰으로 알렸어요:", msg[0])
+    return True
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description="한 주의 출발일이 다 모였으면 TOP 5 영상을 올리라고 휴대폰으로 알림")
+    p.add_argument("--remind", type=date.fromisoformat, required=True, metavar="YYYY-MM-DD", help="자동 검색이 방금 본 출발일")
+    args = p.parse_args(argv)
+    import flight_ui
+    directions = auto_shorts.flight_settings.load_settings()["daily_search"].get("directions") or ["kr"]
+    remind(flight_ui.search, args.remind, directions)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
