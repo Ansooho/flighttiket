@@ -337,7 +337,7 @@ UPLOADS.use({
   load: async () => {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) return { uploads: [], note: "" };
-    const since = new Date(); since.setDate(since.getDate() - 60);
+    const since = new Date(); since.setDate(since.getDate() - 1100); // shorts_log.py 의 KEEP_DAYS 와 같게 (도시마다 올린 수로 영상 주제를 바꿔요)
     const { data, error } = await sb.from("shorts_uploads").select("*").gte("ret_date", ymd(since)).order("uploaded_at").limit(2000);
     if (error) return { uploads: [], note: NO_TABLE(error) ? "업로드 표시는 이 폰 기록만 (Supabase에 shorts_uploads 표가 아직 없어요)" : "업로드 기록을 못 불러왔어요: " + error.message };
     return { uploads: data || [], note: "" };

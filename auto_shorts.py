@@ -195,6 +195,12 @@ def peers_of(rows: list, r: dict, today: date) -> list:
     return [x["price"] for x in (same if len(same) >= 3 else others)]
 
 
+def made_before(uploads: list, arr: str) -> int:
+    """같은 도시로 이미 올린 쇼츠 수. ui/shorts.js 가 이 수로 주제·색·문장을 바꿔요 (CITY 와 같은 규칙: 하네다=나리타, 김포=인천)."""
+    city = {"HND": "NRT", "GMP": "ICN"}
+    return sum(1 for u in uploads if city.get(u["arr"], u["arr"]) == city.get(arr, arr))
+
+
 def video_row(r: dict, rows: list, today: date, label, weekend_max: int, weekday_max: int) -> dict:
     """ui/shorts.js 의 SHORTS.make 에 넘길 한 줄 (PC 검색 화면 ui/app.js 의 makeShort 와 같은 모양)."""
     dep_d, ret_d = r["dep_date"], r["dep_date"] + timedelta(days=r["nights"])
@@ -685,6 +691,7 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                        tags=["warning"])
             continue
         row = video_row(r, rows, today, search.airport_label, search.WEEKEND_MAX_PRICE, search.WEEKDAY_MAX_PRICE)
+        row["made"] = made_before(uploads, row["arr"])
         prev = done_today(state, today, d)
         if prev and not force and not dry_run:
             say(f"[{DIR_NAMES[d]}] 오늘 이미 올렸어요: {short_url(prev.get('id', ''))} (다시 하려면 --force)")
