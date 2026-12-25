@@ -982,7 +982,7 @@ window.SHORTS = (() => {
   // 순위 영상의 첫 화면 사진: 이름으로 찾으면 벽이나 건물 사진이 섞여서, 위키미디어 파일을 정해 두고 그중에서만 골라요.
   // 1위 도시를 먼저 보여 주는 구성("first")만 도시 사진을 써요 (다른 구성은 답이 사진으로 새지 않게)
   const COVER_JP = ["080103 hakkai fuji.jpg", "Chureito Pagoda and Mount Fuji.jpg", "Chureito Pagoda and Mount Fuji 2023-03-07.jpg", "Chureito Pagoda and Mount Fuji (44951842365).jpg",
-    "Torii, Fushimi Inari-Taisha.jpg", "Fushimi Inari-taisha senbon-torii, August 2019.jpg", "20181110 Fushimi Inari Torii 12.jpg", "Kinkaku-ji 2015.JPG", "Tokyo Tower, Minato City.jpg", "Osaka Castle 02bs3200.jpg"];
+    "Torii, Fushimi Inari-Taisha.jpg", "Fushimi Inari-taisha senbon-torii, August 2019.jpg", "20181110 Fushimi Inari Torii 12.jpg", "Kinkaku-ji 2015.JPG", "Tokyo Tower, Minato City.jpg"];
   const COVER_KR = ["Gwanghwamun.JPG", "Royal Guard at Gwanghwamun Gate, Gyeongbokgung, Seoul.jpg", "Gwanghwamun is the main gate to the south of Gyeongbokgung Palace.jpg",
     "Seoul Night Skyline 2022.jpg", "Seoul at night from 63 building.jpg", "View from N Seoul Tower at night.jpg"];
   const coverFiles = (r) => (!r.top || mixOf(r).fmt === "first" ? [] : toKorea(r) ? COVER_KR : COVER_JP);
