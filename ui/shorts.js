@@ -1342,7 +1342,7 @@ window.SHORTS = (() => {
   //   "edge:이름" Microsoft 무료 음성 (ElevenLabs 키가 있어도 이 목소리로)
   //   "xi:ID"     ElevenLabs 목소리 (키가 없거나 실패하면 선희로 대신 만들고 알려 줘요)
   const VOICES = [
-    ["", "기본 (Min-woo, 키가 없으면 선희)"],
+    ["", "기본 (한국어 Min-woo, 일본어 ナナミ)"],
     ["edge:ko-KR-SunHiNeural", "선희 · 여성 (무료)"],
     ["edge:ko-KR-InJoonNeural", "인준 · 남성 (무료)"],
     // 여러 나라 말을 하는 새 목소리들 (한국어·일본어 모두 읽어요)
@@ -1382,9 +1382,9 @@ window.SHORTS = (() => {
   const SAMPLE = "안녕하세요! 오늘의 일본 항공권 특가를 알려 드릴게요.";
   const SAMPLE_JA = "こんにちは！ 今日の 韓国行き 航空券セールを お知らせします。";
   // 일본어 영상(일본 출발 -> 한국행)의 목소리: 한국어 무료 목소리는 일본어 목소리로 바꿔요.
-  // 선희 -> 나나미(여성), 인준·현수 -> 케이타(남성). 기본은 한국어와 같은 Min-woo (키가 없으면 서버가 나나미로 읽어요). ElevenLabs 목소리는 그대로 (eleven_multilingual_v2 가 일본어를 읽어요).
+  // 기본·Min-woo·선희 -> 나나미(여성), 인준·현수 -> 케이타(남성). 다른 ElevenLabs 목소리는 그대로 (eleven_multilingual_v2 가 일본어를 읽어요).
   function jaVoice(v) {
-    if (v === "edge:ko-KR-SunHiNeural") return "edge:ja-JP-NanamiNeural";
+    if (!v || v === "xi:ZYyPb36rFIFpnxQWM6MO" || v === "edge:ko-KR-SunHiNeural") return "edge:ja-JP-NanamiNeural";
     if (v === "edge:ko-KR-InJoonNeural" || v === "edge:ko-KR-HyunsuMultilingualNeural") return "edge:ja-JP-KeitaNeural";
     return v;
   }
