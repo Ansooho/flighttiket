@@ -21,7 +21,7 @@ import auto_shorts
 UPLOADS_FILE = Path(__file__).resolve().parent / "data" / "top_uploads.json"
 TOP_DAYS = 14            # 최근 이 날수 안에 검색한 가격만 써요
 TOP_MAX, TOP_MIN = 5, 3  # 도시가 TOP_MIN 곳보다 적으면 영상을 만들지 않아요
-TOP_ROUNDS = 3           # 다시 확인하고 순위를 새로 뽑는 최대 횟수
+TOP_ROUNDS = 15          # 다시 확인하고 순위를 새로 뽑는 최대 횟수 (보통 몇 번 만에 다 확인돼요. 끝없이 돌지 않게만)
 RECENT_MIN = 30          # 이 분 안에 끝까지 받은 가격은 다시 확인하지 않아요 (못 받은 것만 이어서 확인하게)
 CHECK_WORKERS = 3        # 동시에 다시 확인하는 표 수
 WEEK_NAMES = ["첫", "둘", "셋", "넷", "다섯"]
