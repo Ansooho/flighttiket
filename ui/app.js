@@ -280,8 +280,10 @@
       const pct = s.total ? Math.min(100, Math.round((s.done / s.total) * 100)) : 0;
       bar.hidden = false; fill.style.width = pct + "%";
       msg.textContent = s.total ? `검색 중이에요 (${s.done}/${s.total}건)` : "네이버에 연결하는 중이에요";
+      const waiting = s.hint === "server_wait";
+      if (waiting) msg.textContent = `네이버 서버 오류로 잠시 쉬는 중이에요 (${s.done}/${s.total}건). 그대로 두면 이어서 검색해요.`;
       let eta = "";
-      if (s.done >= 3 && s.total > s.done) eta = ` · 남은 시간 약 ${fmtDur(Math.round((s.elapsed / s.done) * (s.total - s.done)))}`;
+      if (!waiting && s.done >= 3 && s.total > s.done) eta = ` · 남은 시간 약 ${fmtDur(Math.round((s.elapsed / s.done) * (s.total - s.done)))}`;
       meta.textContent = `경과 ${fmtDur(s.elapsed)}${eta}`;
       setRunning(true);
       loadResults();
@@ -303,6 +305,8 @@
         const b = document.createElement("button"); b.type = "button"; b.textContent = "켜고 다시 시작";
         b.addEventListener("click", () => { $("insecure-ssl").checked = true; persist(); startSearch(); });
         notice.appendChild(b);
+      } else if (s.hint === "server_error" && !s.stopped) {
+        notice.hidden = false; notice.textContent = "네이버 서버 오류가 계속돼서 멈췄어요. 나중에 같은 조건으로 다시 시작하면 못 받은 것부터 이어서 검색해요.";
       } else if (!ok && !s.stopped) {
         notice.hidden = false; notice.textContent = "자세한 원인은 '진행 로그 보기'에서 확인할 수 있어요.";
       }
