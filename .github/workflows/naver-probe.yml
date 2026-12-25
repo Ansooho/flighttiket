@@ -17,7 +17,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install
-        run: pip install requests
+        run: pip install requests pandas
 
       - name: "[probe] 이 서버의 접속 위치"
         run: curl -s --max-time 15 https://ipinfo.io/json || echo "ipinfo 접속 실패"
