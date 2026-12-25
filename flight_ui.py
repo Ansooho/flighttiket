@@ -288,8 +288,10 @@ _TTS_ERR = ""
 
 # 쇼츠용 API 키 (ElevenLabs 나레이션, Pexels 여행지 사진). shorts_config.example.json 을 복사해 만드세요.
 SHORTS_CONFIG = BASE / "shorts_config.json"
-ELEVEN_VOICE = "hWXqitL3DEOLD49pgNWR"   # 기본 목소리 (Voice Library 의 한국어 목소리 'Ruach', 유료 요금제 필요). shorts_config.json 에서 바꿀 수 있어요.
+ELEVEN_VOICE = "cgSgspJ2msm6clMCkdW9"   # 기본 목소리 (ElevenLabs 기본 제공 'Jessica'). shorts_config.json 에서 바꿀 수 있어요.
 ELEVEN_MODEL = "eleven_multilingual_v2"
+# 말투: 정보 전달용이라 과장(style)은 끄고 안정성은 ElevenLabs 권장값(가운데)으로. 바꾸면 저장해 둔 음성도 새로 만들어요
+ELEVEN_TONE = {"stability": 0.5, "similarity_boost": 0.8, "style": 0.0, "use_speaker_boost": True}
 TTS_CACHE_DIR = BASE / "data" / "tts_cache"  # 같은 문장은 다시 만들지 않아요 (ElevenLabs 글자 수 절약)
 EDGE_VOICE = "ko-KR-SunHiNeural"  # 기본 무료 음성 (Microsoft Edge 소리내어 읽기)
 
@@ -366,15 +368,14 @@ def tts_eleven(text: str, voice_id: str = None):
     voice = voice_id or str(cfg.get("elevenlabs_voice_id") or ELEVEN_VOICE).strip()
     model = str(cfg.get("elevenlabs_model") or ELEVEN_MODEL).strip()
     speed = float(cfg.get("elevenlabs_speed") or 1.05)
-    cache = TTS_CACHE_DIR / (hashlib.sha1(f"{voice}|{model}|{speed}|{text}".encode("utf-8")).hexdigest() + ".json")
+    cache = TTS_CACHE_DIR / (hashlib.sha1(f"{voice}|{model}|{speed}|{sorted(ELEVEN_TONE.items())}|{text}".encode("utf-8")).hexdigest() + ".json")
     try:
         return json.loads(cache.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
     body = {
         "text": text, "model_id": model,
-        # 조금 더 생동감 있게: 안정성 낮추고 스타일 올림
-        "voice_settings": {"stability": 0.38, "similarity_boost": 0.8, "style": 0.35, "use_speaker_boost": True, "speed": speed},
+        "voice_settings": {**ELEVEN_TONE, "speed": speed},
     }
     req = urllib.request.Request(
         f"https://api.elevenlabs.io/v1/text-to-speech/{urllib.parse.quote(voice, safe='')}/with-timestamps?output_format=mp3_44100_128",

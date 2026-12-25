@@ -435,10 +435,10 @@ create policy "signed-in add shorts_uploads" on public.shorts_uploads for insert
 
 영상 창의 **목소리** 칸에서 고릅니다. 고른 목소리는 그 브라우저에 저장돼서 다음 영상에도 씁니다. **미리 듣기**로 한 문장을 들어 볼 수 있고(영상을 만드는 중에도 됩니다), 영상이 끝나면 **이 목소리로 다시 만들기**로 같은 특가를 다른 목소리로 다시 만들 수 있습니다.
 
-- **기본**: ElevenLabs 키가 있으면 Ruach(또는 `elevenlabs_voice_id`에 적은 목소리), 없으면 선희. 일본어 영상은 ナナミ.
+- **기본**: ElevenLabs 키가 있으면 Jessica(또는 `elevenlabs_voice_id`에 적은 목소리), 없으면 선희. 일본어 영상은 ナナミ.
 - **선희·인준**: Microsoft 무료 음성. ElevenLabs 키가 있어도 이 목소리로 만듭니다.
 - **현수·Ava·Emma·Andrew·Brian (무료)**: 한국어와 일본어를 모두 읽는 Microsoft 다국어 무료 음성.
-- **Anna Kim·Ruach·Jennie·Annie·Taehyung·Chris·Hyunbin·Bin**: ElevenLabs Voice Library의 한국어 목소리. ElevenLabs **유료 요금제**(Starter 이상)의 키가 있어야 합니다. 목록에 없는 목소리는 ID를 복사해 직접 입력에 넣으세요.
+- **Min-woo·Anna Kim·Ruach·Jennie·Annie·Taehyung·Chris·Hyunbin·Bin**: ElevenLabs Voice Library의 한국어 목소리. ElevenLabs **유료 요금제**(Starter 이상)의 키가 있어야 합니다. 목록에 없는 목소리는 ID나 목소리 주소를 복사해 직접 입력에 넣으세요. 목록에 있는 이름을 적어도 알맞은 목소리로 바꿔 줍니다.
 - **Jessica·Sarah·Brian·George, 직접 입력**: ElevenLabs 목소리. 키가 없거나 실패하면 선희로 대신 만들고 그 이유를 알려 줍니다.
 
 나레이션이 하나라도 빠지거나 고른 목소리 대신 다른 목소리로 만들어지면, 완성 메시지 맨 위에 ⚠ 로 이유를 적습니다. 목소리가 빠진 영상은 '자동 업로드'가 켜져 있어도 올리지 않습니다.
@@ -520,7 +520,7 @@ create policy "signed-in add shorts_uploads" on public.shorts_uploads for insert
 | 항목 | 설명 |
 |---|---|
 | `elevenlabs_api_key` | https://elevenlabs.io 로그인 → 프로필 메뉴 → API Keys 에서 만든 키. Text to Speech 권한만 있으면 됩니다. |
-| `elevenlabs_voice_id` | 목소리 ID. 비워 두면 한국어 목소리 'Ruach'(`hWXqitL3DEOLD49pgNWR`, 유료 요금제 필요). Voices 화면에서 목소리를 골라 ID를 복사해 넣으세요. 한국어 목소리는 Voice Library에서 언어를 Korean으로 걸러 찾을 수 있습니다(요금제에 따라 API로 못 쓰는 목소리가 있을 수 있습니다). |
+| `elevenlabs_voice_id` | 목소리 ID. 비워 두면 기본 제공 목소리 'Jessica'(`cgSgspJ2msm6clMCkdW9`). Voices 화면에서 목소리를 골라 ID를 복사해 넣으세요. 한국어 목소리는 Voice Library에서 언어를 Korean으로 걸러 찾을 수 있습니다(요금제에 따라 API로 못 쓰는 목소리가 있을 수 있습니다). |
 | `elevenlabs_model` | 기본 `eleven_multilingual_v2`. |
 | `elevenlabs_speed` | 말 빠르기. 기본 1.05 (0.7~1.2). |
 | `pexels_api_key` | https://www.pexels.com/api 에서 무료로 받은 키. |

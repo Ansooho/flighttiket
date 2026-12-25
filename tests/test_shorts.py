@@ -99,6 +99,7 @@ class ShortsServerTest(unittest.TestCase):
         sent = json.loads(req.data)
         self.assertEqual(sent["text"], "가")
         self.assertEqual(sent["model_id"], flight_ui.ELEVEN_MODEL)
+        self.assertEqual(sent["voice_settings"]["style"], 0)
 
     def test_elevenlabs_error_is_readable_and_hides_key(self):
         self.write_cfg(elevenlabs_api_key="secret-key")

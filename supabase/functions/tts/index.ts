@@ -30,7 +30,7 @@ const CORS = {
 
 // ---- ElevenLabs (선택) ----
 const XI_KEY = (Deno.env.get("ELEVENLABS_API_KEY") || "").trim();
-const XI_VOICE = (Deno.env.get("ELEVENLABS_VOICE_ID") || "hWXqitL3DEOLD49pgNWR").trim(); // 기본: 'Ruach' (유료 요금제 필요)
+const XI_VOICE = (Deno.env.get("ELEVENLABS_VOICE_ID") || "cgSgspJ2msm6clMCkdW9").trim(); // 기본: 'Jessica'
 const XI_MODEL = (Deno.env.get("ELEVENLABS_MODEL") || "eleven_multilingual_v2").trim();
 const XI_SPEED = Number(Deno.env.get("ELEVENLABS_SPEED") || "1.05");
 async function eleven(text: string, voice = XI_VOICE) {
@@ -39,7 +39,7 @@ async function eleven(text: string, voice = XI_VOICE) {
     headers: { "xi-api-key": XI_KEY, "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
       text, model_id: XI_MODEL,
-      voice_settings: { stability: 0.38, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true, speed: XI_SPEED },
+      voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0, use_speaker_boost: true, speed: XI_SPEED },
     }),
     signal: AbortSignal.timeout(50000),
   });

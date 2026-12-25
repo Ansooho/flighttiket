@@ -462,7 +462,7 @@
     const box = document.createElement("div"); box.id = "v-key-row"; box.hidden = true;
     box.style.cssText = "font-size:13px;margin:6px 0 0";
     box.innerHTML = '<span id="v-key-has" hidden>ElevenLabs 키 저장됨 <button type="button" id="v-key-edit">키 바꾸기</button></span>' +
-      '<form id="v-key-form" hidden style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><label>ElevenLabs 키 <input id="v-key" type="password" autocomplete="new-password" placeholder="Ruach 목소리를 쓰려면 키를 붙여 넣으세요" style="width:18em"></label>' +
+      '<form id="v-key-form" hidden style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><label>ElevenLabs 키 <input id="v-key" type="password" autocomplete="new-password" placeholder="키를 붙여 넣으세요" style="width:18em"></label>' +
       '<button type="submit">저장</button></form><div id="v-key-msg"></div>';
     row.after(box);
     const form = $("v-key-form"), show = (has) => { box.hidden = false; $("v-key-has").hidden = !has; form.style.display = has ? "none" : "flex"; form.hidden = has; };

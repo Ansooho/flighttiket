@@ -1233,16 +1233,21 @@ window.SHORTS = (() => {
       if (!FREE_LIC.test(lic)) continue;
       const yr = /(19|20)\d\d/.exec(plain(m.DateTimeOriginal && m.DateTimeOriginal.value)); // 너무 옛날 사진(엽서 등)은 빼요
       if (yr && +yr[0] < 2005) continue;
-      out.push({ url: ii.thumburl || ii.url, by: plain(m.Artist && m.Artist.value).slice(0, 40) || "작가 미상", link: ii.descriptionurl || "", lic, src: "commons", name: String(p.title || ""), rank: p.index || 0, tall: (ii.height || 0) >= (ii.width || 0) });
+      out.push({ url: ii.thumburl || ii.url, by: plain(m.Artist && m.Artist.value).slice(0, 40) || "작가 미상", link: ii.descriptionurl || "", lic, src: "commons", name: String(p.title || ""), cats: plain(m.Categories && m.Categories.value), rank: p.index || 0, tall: (ii.height || 0) >= (ii.width || 0) });
     }
     return out.sort((a, b) => b.tall - a.tall); // 세로 사진 먼저 (쇼츠 화면에 덜 잘려요)
   }
   // 위키미디어는 뒤쪽 결과로 갈수록 이름만 같은 역·건물 사진이 섞여요. 검색어에 가까운 n장만, 여행지 같지 않은 제목은 빼고 써요
   // (검색어에 그 말이 들어 있으면 일부러 찾는 것이라 그대로 둬요). 다 빠지면 가까운 것이라도 써요.
   const DULL = /station|\bstops?\b|building|office|school|universit|hospital|hotel|apartment|parking|\bmaps?\b|\bsigns?\b|plaque|manhole|\bbus(es)?\b|\btrains?\b|\btrams?\b|railway|\bline\b|series|construction|\bwalls?\b|\bstones?\b|\brocks?\b|\blava\b|\bash\b|\bsoil\b|\bfloor\b|detail|texture|close.?up|駅|ビル|庁舎|学校|病院/gi;
+  // 탈것·경기 사진은 도시 이름만 같은 엉뚱한 사진이라 아예 안 써요. 제목뿐 아니라 위키미디어 분류(cats)도 봐요
+  // (거리 사진에는 지나가는 차가 흔해서, 분류에서는 오토바이·경주·모터쇼처럼 그게 주인공인 말만 걸러요).
+  const RIDE = /motor.?cycles?|motor.?bikes?|motorsports?|moto.?gp|super.?bikes?|\bracing\b|\braces?\b|\bracers?\b|race.?cars?|grand prix|formula (one|1)|motor ?shows?|auto ?salon|speedway/gi;
+  const RIDE_NAME = /\b(honda|yamaha|kawasaki|suzuki|ducati|nissan|mazda|subaru|cars?|automobiles?|vehicles?|trucks?|bikes?|bicycles?|scooters?|circuit)\b|オートバイ|バイク|レース|自動車/gi;
   function nearest(list, q, n) {
-    const by = [...list].sort((a, b) => a.rank - b.rank), has = q.toLowerCase();
-    const good = by.filter((p) => !(String(p.name || "").match(DULL) || []).some((w) => !has.includes(w.toLowerCase())));
+    const has = q.toLowerCase(), hit = (t, re) => (String(t || "").match(re) || []).some((w) => !has.includes(w.toLowerCase()));
+    const by = list.filter((p) => !hit(p.name, RIDE) && !hit(p.name, RIDE_NAME) && !hit(p.cats, RIDE)).sort((a, b) => a.rank - b.rank);
+    const good = by.filter((p) => !hit(p.name, DULL));
     return (good.length ? good : by).slice(0, n);
   }
   // 한꺼번에 많이 찾으면 위키미디어가 잠깐 거절(429)해서, 한 번에 하나씩 찾고 거절되면 조금 쉬었다 다시 해요.
@@ -1266,7 +1271,7 @@ window.SHORTS = (() => {
     const u = "https://commons.wikimedia.org/w/api.php?" + new URLSearchParams({
       action: "query", format: "json", origin: "*", ...(Array.isArray(q) ? { titles: q.map((x) => "File:" + x).join("|") }
         : { generator: "search", gsrnamespace: "6", gsrlimit: "40", gsrsearch: q + " filetype:bitmap" }), prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1920",
-      iiextmetadatafilter: "LicenseShortName|Artist|DateTimeOriginal",
+      iiextmetadatafilter: "LicenseShortName|Artist|DateTimeOriginal|Categories",
     });
     const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 12000);
     try {
@@ -1333,11 +1338,11 @@ window.SHORTS = (() => {
 
   // ---------- 나레이션 목소리 ----------
   // 영상 창 위쪽에 "목소리" 칸을 붙여요. 고른 값은 이 브라우저에 저장돼요(localStorage "tts_voice").
-  //   ""          기본: ElevenLabs 키가 있으면 Ruach(서버 설정에서 바꿀 수 있어요), 없으면 선희
+  //   ""          기본: ElevenLabs 키가 있으면 Jessica(서버 설정에서 바꿀 수 있어요), 없으면 선희
   //   "edge:이름" Microsoft 무료 음성 (ElevenLabs 키가 있어도 이 목소리로)
   //   "xi:ID"     ElevenLabs 목소리 (키가 없거나 실패하면 선희로 대신 만들고 알려 줘요)
   const VOICES = [
-    ["", "기본 (Ruach, 키가 없으면 선희)"],
+    ["", "기본 (Jessica, 키가 없으면 선희)"],
     ["edge:ko-KR-SunHiNeural", "선희 · 여성 (무료)"],
     ["edge:ko-KR-InJoonNeural", "인준 · 남성 (무료)"],
     // 여러 나라 말을 하는 새 목소리들 (한국어·일본어 모두 읽어요)
@@ -1347,6 +1352,7 @@ window.SHORTS = (() => {
     ["edge:en-US-AndrewMultilingualNeural", "Andrew · 남성 (무료)"],
     ["edge:en-US-BrianMultilingualNeural", "Brian · 남성 (무료)"],
     // 한국어 원어민 목소리 (ElevenLabs Voice Library. API 로 쓰려면 유료 요금제여야 해요)
+    ["xi:ZYyPb36rFIFpnxQWM6MO", "Min-woo · 한국어 남성 아나운서 (ElevenLabs)"],
     ["xi:uyVNoMrnUku1dZyVEXwD", "Anna Kim · 한국어 여성 (ElevenLabs)"],
     ["xi:hWXqitL3DEOLD49pgNWR", "Ruach · 한국어 여성 (ElevenLabs)"],
     ["xi:z6Kj0hecH20CdetSElRT", "Jennie · 한국어 여성 (ElevenLabs)"],
@@ -1361,8 +1367,18 @@ window.SHORTS = (() => {
     ["xi:JBFqnCBsd6RMkjVDRZzb", "George · 남성 (ElevenLabs)"],
     ["edge:ja-JP-NanamiNeural", "ナナミ · 일본어 여성 (무료)"],
     ["edge:ja-JP-KeitaNeural", "ケイタ · 일본어 남성 (무료)"],
-    ["xi:", "ElevenLabs 목소리 ID 직접 입력"],
+    ["xi:", "ElevenLabs 목소리 직접 입력"],
   ];
+  // 직접 입력 칸에 넣은 글 -> 목소리 값. ID, ID가 들어 있는 주소, 목록에 있는 이름("Ruach", "Ruach · 한국어 여성 …")을 알아들어요. 모르면 ""
+  function readVoice(text) {
+    const t = String(text || "").trim(); if (!t) return "";
+    if (/^[A-Za-z0-9]{10,40}$/.test(t)) return "xi:" + t;
+    const low = t.toLowerCase(), named = VOICES.filter(([k]) => k.startsWith("xi:") && k !== "xi:");
+    const hit = named.find(([, n]) => n.toLowerCase() === low) || named.find(([, n]) => n.split(" · ")[0].toLowerCase() === low.split(/\s*[·(,]|\s+-\s/)[0].trim());
+    if (hit) return hit[0];
+    const id = /(?:^|[^A-Za-z0-9])([A-Za-z0-9]{20})(?![A-Za-z0-9])/.exec(t); // ElevenLabs 목소리 ID 는 20자
+    return id ? "xi:" + id[1] : "";
+  }
   const SAMPLE = "안녕하세요! 오늘의 일본 항공권 특가를 알려 드릴게요.";
   const SAMPLE_JA = "こんにちは！ 今日の 韓国行き 航空券セールを お知らせします。";
   // 일본어 영상(일본 출발 -> 한국행)의 목소리: 한국어 무료 목소리는 일본어 목소리로 바꿔요.
@@ -1381,36 +1397,48 @@ window.SHORTS = (() => {
   const vStore = { get: () => { try { return localStorage.getItem("tts_voice") || ""; } catch { return ""; } }, set: (v) => { try { localStorage.setItem("tts_voice", v); } catch {} } };
   let last = null, busy = false; // 마지막으로 만든 영상(다시 만들기·미리 듣기용), 만드는 중인지
   const vEl = (id) => document.getElementById(id);
+  const BAD_VOICE = "⚠ 모르는 목소리예요. 목록에 있는 이름이나 20자 정도의 목소리 ID를 넣어 주세요. 지금은 기본 목소리로 만들어요";
+  const say = (t) => { const el = vEl("v-voice-msg"); el.textContent = t; el.style.color = t.startsWith("⚠") ? "#d33" : ""; };
   (function voiceUi() {
     const box = document.createElement("div"); box.id = "v-voice-row";
     box.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;margin:8px 0 0";
     box.innerHTML = '<label>목소리 <select id="v-voice"></select></label>' +
-      '<input id="v-voice-id" placeholder="ElevenLabs 목소리 ID" autocomplete="off" hidden style="width:13em">' +
+      '<input id="v-voice-id" placeholder="목소리 이름 또는 ID" autocomplete="off" hidden style="width:13em">' +
       '<button type="button" id="v-try">미리 듣기</button><button type="button" id="v-redo" hidden>이 목소리로 다시 만들기</button>' +
       '<span id="v-voice-msg"></span>';
     const at = vEl("yt") || vEl("vs"); at.parentNode.insertBefore(box, at);
     const sel = vEl("v-voice"), idIn = vEl("v-voice-id");
     VOICES.forEach(([k, t]) => { const o = document.createElement("option"); o.value = k; o.textContent = t; sel.appendChild(o); });
-    const saved = vStore.get();
+    const old = vStore.get(), saved = old.startsWith("xi:") ? readVoice(old.slice(3)) || old : old; // 예전에 이름으로 저장된 값도 ID로 바꿔 읽어요
     if (VOICES.some(([k]) => k === saved)) sel.value = saved;
     else if (saved.startsWith("xi:")) { sel.value = "xi:"; idIn.value = saved.slice(3); }
     idIn.hidden = sel.value !== "xi:";
-    const save = () => { idIn.hidden = sel.value !== "xi:"; vStore.set(sel.value === "xi:" ? "xi:" + idIn.value.trim() : sel.value); vEl("v-voice-msg").textContent = ""; };
+    const save = () => {
+      let note = "";
+      if (sel.value === "xi:" && idIn.value.trim()) {
+        const v = readVoice(idIn.value);
+        if (!v) note = BAD_VOICE;
+        else if (VOICES.some(([k]) => k === v)) { sel.value = v; idIn.value = ""; } // 목록에 있는 목소리면 목록에서 골라 줘요
+        else idIn.value = v.slice(3);
+      }
+      idIn.hidden = sel.value !== "xi:"; vStore.set(sel.value === "xi:" ? "xi:" + idIn.value.trim() : sel.value); say(note);
+    };
     sel.addEventListener("change", save); idIn.addEventListener("change", save);
-    vEl("v-try").addEventListener("click", tryVoice);
-    vEl("v-redo").addEventListener("click", () => { if (last && !busy) last.again(); });
+    // 입력 칸에 글을 쓰다가 바로 누르면 칸이 정리되면서 버튼이 움직여 클릭이 빗나가요. 누르는 동안은 칸을 그대로 두고, 눌린 뒤에 정리해요
+    for (const id of ["v-try", "v-redo"]) vEl(id).addEventListener("mousedown", (e) => e.preventDefault());
+    vEl("v-try").addEventListener("click", () => { save(); tryVoice(); });
+    vEl("v-redo").addEventListener("click", () => { save(); if (last && !busy) last.again(); });
   })();
   // 지금 고른 목소리. 직접 입력한 ID가 이상하면 기본으로 (서버도 한 번 더 걸러요)
   function chosenVoice() {
     const sel = vEl("v-voice").value;
     if (sel !== "xi:") return sel;
-    const id = vEl("v-voice-id").value.trim();
-    return /^[A-Za-z0-9]{10,40}$/.test(id) ? "xi:" + id : "";
+    return readVoice(vEl("v-voice-id").value);
   }
   async function tryVoice() {
-    const b = vEl("v-try"), el = vEl("v-voice-msg"), m = { set textContent(t) { el.textContent = t; el.style.color = t.startsWith("⚠") ? "#d33" : ""; } };
+    const b = vEl("v-try"), m = { set textContent(t) { say(t); } };
     if (!last || !last.tts) { m.textContent = "영상을 한 번 만들면 들어 볼 수 있어요"; return; }
-    if (vEl("v-voice").value === "xi:" && !chosenVoice()) { m.textContent = "⚠ 목소리 ID를 확인해 주세요 (영문·숫자 10자 이상)"; return; }
+    if (vEl("v-voice").value === "xi:" && !chosenVoice()) { m.textContent = BAD_VOICE; return; }
     const want = last.ja ? jaVoice(chosenVoice()) : chosenVoice(); b.disabled = true; m.textContent = "목소리 받는 중...";
     try {
       let v = await last.tts(last.ja ? SAMPLE_JA : SAMPLE, want); if (v instanceof ArrayBuffer) v = { audio: v };
@@ -1418,7 +1446,7 @@ window.SHORTS = (() => {
       const u = URL.createObjectURL(new Blob([v.audio])), a = new Audio(u);
       a.onended = () => URL.revokeObjectURL(u); await a.play();
       // 기본인데 선희가 나왔고 다른 이유가 없으면 키가 비어 있는 거예요
-      if (!want && !v.note && v.voice === "edge:ko-KR-SunHiNeural") v.note = "ElevenLabs 키가 없어서 Ruach 대신 선희로 들려 드려요";
+      if (!want && !v.note && v.voice === "edge:ko-KR-SunHiNeural") v.note = "ElevenLabs 키가 없어서 선희로 들려 드려요";
       m.textContent = (!want && v.note ? "⚠ " : "") + (v.voice && want && v.voice !== want ? `⚠ ${voiceName(want)} 대신 ${voiceName(v.voice)}(으)로 들려 드려요` : "▶ " + (v.voice ? voiceName(v.voice) : voiceName(want) || "기본 목소리")) + (v.note ? " · " + v.note : "") + (busy ? " · 지금 만드는 영상에는 적용되지 않아요. 끝나면 '이 목소리로 다시 만들기'를 눌러 주세요" : "");
     } catch (e) { m.textContent = "⚠ 미리 듣기 실패: " + e.message; }
     finally { b.disabled = false; }
@@ -1472,7 +1500,7 @@ window.SHORTS = (() => {
     if (row.top) { const f = vEl("v-fmt").value || ""; if (!row.mix || f) row.mix = newMix(f); vEl("v-fmt").value = ""; }
     vEl("v-topic").hidden = !!row.top; vEl("v-fmt").hidden = !row.top; vEl("v-next").textContent = row.top ? "다른 구성으로 다시 만들기" : "다른 주제로 다시 만들기";
     last = { tts: hooks.tts, again: hooks.again || (() => make(row, hooks)), ja, row }; busy = true;
-    vEl("v-next").hidden = true; vEl("v-redo").hidden = true; vEl("v-voice-msg").textContent = ""; st.style.whiteSpace = "pre-line";
+    vEl("v-next").hidden = true; vEl("v-redo").hidden = true; say(vEl("v-voice").value === "xi:" && !chosenVoice() ? BAD_VOICE : ""); st.style.whiteSpace = "pre-line";
     const want = ja ? jaVoice(chosenVoice()) : chosenVoice();
     if (typeof MediaRecorder === "undefined" || !cv.captureStream) { st.textContent = "이 브라우저는 영상 녹화를 지원하지 않아요. Chrome/Edge를 사용하세요."; busy = false; return; }
     let actx;
@@ -1622,7 +1650,7 @@ window.SHORTS = (() => {
   document.getElementById("vclose").addEventListener("click", () => document.getElementById("vd").close());
   document.getElementById("vd").addEventListener("close", () => document.getElementById("vv").pause());
   // _draw/_info/_script/_caps 는 미리보기·점검용
-  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, _story: STORY, _topics: TOPICS, _angles: ANGLES, _topFmt: TOP_FMT, _newMix: newMix, _nextTurn: nextTurn, _bgm: bgm, _itemPhotos: getItemPhotos, _cover1: getCover, _coverFiles: coverFiles, _commonsOnce: commonsOnce, _commonsSearch: commonsSearch, _wiki: WIKI, _spokenStarts: spokenStarts, COVER };
+  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, _readVoice: readVoice, _nearest: nearest, _story: STORY, _topics: TOPICS, _angles: ANGLES, _topFmt: TOP_FMT, _newMix: newMix, _nextTurn: nextTurn, _bgm: bgm, _itemPhotos: getItemPhotos, _cover1: getCover, _coverFiles: coverFiles, _commonsOnce: commonsOnce, _commonsSearch: commonsSearch, _wiki: WIKI, _spokenStarts: spokenStarts, COVER };
 })();
 
 // ===== 유튜브에 올린 쇼츠 기록 (같은 항공권으로 영상을 두 번 만들지 않게) =====
