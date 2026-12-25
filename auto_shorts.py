@@ -3,9 +3,8 @@
 """
 새벽 자동 검색이 끝나면, 그날 찾은 최저가로 쇼츠를 만들어 유튜브에 바로 올리고 휴대폰(ntfy)으로 알려 줍니다.
 
-- 하루 두 개: 일본행(한국 출발 -> 일본) 1개, 한국행(일본 출발 -> 한국, 일본어 영상) 1개.
+- 하루 두 개: 일본행(한국 출발 -> 일본) 최저가 1개, 한국행(일본 출발 -> 한국, 일본어 영상) 최저가 1개.
   고르는 표는 그날 자동 검색이 본 날짜(오늘부터 30일 뒤)의 결과 가운데 방향별로 가장 싼 왕복 하나입니다.
-- TOP 5 순위(top_themes, checked_top, top_row)는 매일 자동으로 올리지 않습니다. 화면에서 직접 골라 만들 때 쓰는 코드예요.
 - 영상은 PC 검색 화면의 "동영상 만들기"와 똑같이 ui/shorts.js 로 만듭니다. 화면 없이 도는 크롬(또는 엣지)을
   잠깐 띄워 이 파일이 연 작은 로컬 서버(127.0.0.1)의 화면을 열고, 완성된 영상을 받아 옵니다.
   나레이션·사진은 검색 화면과 같은 방식(flight_ui.py 의 /api/tts, /api/photos)으로 만듭니다.
@@ -93,7 +92,6 @@ def token_problem(direction: str, tok: dict, other: dict) -> str:
                 f"PC에서 {bat} 을 다시 실행해 새로 만든 일본어 채널을 골라 주세요.")
     return ""
 WEEKDAYS = "월화수목금토일"
-WEEK_NAMES = ["첫", "둘", "셋", "넷", "다섯"]
 RENDER_TIMEOUT_SEC = 8 * 60   # 영상 하나 만드는 데 기다리는 최대 시간 (보통 1~2분)
 RETRY = [5, 15, 30, 60]       # 업로드가 끊겼을 때 다시 시도하는 간격(초)
 NO_WINDOW = 0x08000000
@@ -189,11 +187,6 @@ def already_uploaded(uploads: list, r: dict):
     return hit if hit and hit.get("price") == r["price"] else None
 
 
-TOP_GAP_DAYS = 7     # 이 날수 안에 올린 순위는 다시 만들지 않아요
-TOP_DAYS = 14        # TOP 5 는 최근 이 날수 안에 검색한 가격에서 후보를 골라요 (쓰기 전에 지금 가격으로 다시 확인)
-TOP_NEED = {"month": 10, "week": 4}  # 그 달·그 주에서 검색해 둔 출발일이 이보다 적으면 그 순위는 만들지 않아요
-TOP_ROUNDS = 3       # 다시 확인하고 순위를 새로 뽑는 최대 횟수
-TOP_MAX, TOP_MIN = 5, 3  # 도시가 TOP_MIN 곳보다 적으면 순위 영상을 만들지 않아요
 SAME_CITY = {"HND": "NRT", "GMP": "ICN"}  # 같은 도시의 공항 (ui/shorts.js 의 CITY 와 같은 규칙)
 
 
@@ -202,115 +195,6 @@ def under_limit(r: dict, weekend_max: int, weekday_max: int) -> bool:
     back = r["dep_date"] + timedelta(days=r["nights"])
     weekend = r["dep_date"].weekday() in (4, 5, 6) or back.weekday() in (4, 5, 6)
     return r["price"] <= (weekend_max if weekend else weekday_max)
-
-
-def week_of(d: date) -> tuple:
-    """(월요일, 달, 몇째 주). 주는 월~일이고, 목요일이 있는 달의 주로 세요 (2027-01-18 -> 1월 셋째 주)."""
-    mon = d - timedelta(days=d.weekday())
-    thu = mon + timedelta(days=3)
-    return mon, thu.month, (thu.day - 1) // 7 + 1
-
-
-def top_pool(rows: list, today: date, direction_of, direction: str, theme: dict) -> list:
-    """순위를 뽑을 표: 이 출발 시기(theme from~to)이고, 최근 TOP_DAYS 일 안에 검색했고, 아직 떠나지 않은 것."""
-    out = []
-    for r in rows:
-        if direction_of(r["dep"]) != direction or (theme["dep"] and r["dep"] != theme["dep"]):
-            continue
-        if r["dep_date"] <= today or not theme["from"] <= r["dep_date"].isoformat() <= theme["to"]:
-            continue
-        try:
-            age = (today - date.fromisoformat(r["scanned_at"][:10])).days
-        except ValueError:
-            continue
-        if 0 <= age < TOP_DAYS:
-            out.append(r)
-    return out
-
-
-def top_fares(pool: list, direction: str, dep: str = "") -> list:
-    """도시마다 가장 싼 표 하나씩, 싼 순서로 최대 5개.
-    dep(출발 공항)이 있으면 도착 도시별로, 없으면 일본 쪽 도시별로 (일본행은 도착, 한국행은 출발 도시)."""
-    side = "dep" if direction == "jp" and not dep else "arr"
-    best = {}
-    for r in pool:
-        city = SAME_CITY.get(r[side], r[side])
-        rank = (r["price"], r["partial"], r["dep_date"], r["nights"], r["dep"], r["arr"])
-        if city not in best or rank < best[city][0]:
-            best[city] = (rank, r)
-    return sorted((r for _, r in best.values()), key=lambda r: (r["price"], r["dep_date"], r["dep"], r["arr"]))[:TOP_MAX]
-
-
-def top_themes(rows: list, today: date, direction_of, direction: str, used: dict) -> list:
-    """지금 만들 수 있는 순위들, 올린 지 오래된 것부터: 달 전체, 주별, 출발 공항별 달 전체.
-    검색해 둔 출발일이 모자라거나(TOP_NEED) 도시가 적거나 최근 TOP_GAP_DAYS 일 안에 올린 순위는 빼요.
-    used: {"2027-01": "2026-12-20", "2027-01|PUS": ..., "2027-01-18w": ...} 처럼 순위별로 마지막에 올린 날."""
-    mine = [r for r in rows if direction_of(r["dep"]) == direction and r["dep_date"] > today]
-    months, weeks = sorted({r["dep_date"].replace(day=1) for r in mine}), sorted({week_of(r["dep_date"])[0] for r in mine})
-    themes = []
-
-    def month(m, dep):
-        end = (m + timedelta(days=32)).replace(day=1) - timedelta(days=1)
-        return {"key": f"{m:%Y-%m}" + (f"|{dep}" if dep else ""), "kind": "month", "dep": dep, "month": m.month, "n": 0,
-                "from": m.isoformat(), "to": end.isoformat()}
-    themes += [month(m, "") for m in months]
-    for w in weeks:
-        _, m, n = week_of(w)
-        themes.append({"key": f"{w.isoformat()}w", "kind": "week", "dep": "", "month": m, "n": n,
-                       "from": w.isoformat(), "to": (w + timedelta(days=6)).isoformat()})
-    themes += [month(m, dep) for m in months for dep in sorted({r["dep"] for r in mine})]
-    out = []
-    for t in themes:
-        if used.get(t["key"]) and (today - date.fromisoformat(used[t["key"]])).days < TOP_GAP_DAYS:
-            continue
-        pool = top_pool(rows, today, direction_of, direction, t)
-        if len({r["dep_date"] for r in pool}) >= TOP_NEED[t["kind"]] and len(top_fares(pool, direction, t["dep"])) >= TOP_MIN:
-            out.append(t)
-    return sorted(out, key=lambda t: used.get(t["key"], ""))
-
-
-def recheck(search, progress: dict, items: list):
-    """이 표들을 네이버에서 지금 끝까지 다시 검색해 progress 에 적어요. 실패하면 예전 값이 그대로 남아요."""
-    from concurrent.futures import ThreadPoolExecutor
-
-    def one(r):
-        try:
-            search.search_one_date(search.get_session(), r["dep"], r["arr"], r["nights"], r["dep_date"], progress)
-        except Exception as e:
-            say(f"  다시 확인 실패 ({r['dep']}->{r['arr']} {r['dep_date']}): {e}")
-    with ThreadPoolExecutor(max_workers=3) as ex:
-        list(ex.map(one, items))
-    search.save_progress(progress)
-
-
-def checked_top(search, progress: dict, today: date, direction: str, theme: dict) -> tuple:
-    """순위에 드는 표를 지금 가격으로 다시 확인한 (표 목록, 비교한 출발일들).
-    저장된 가격은 날짜마다 검색한 날이 다르고 일찍 끊은 값도 있어서 그대로 쓰지 않아요.
-    다시 보니 비싸졌으면 순위를 새로 뽑아 새로 든 표도 확인하고, 끝내 확인하지 못한 표는 빼요."""
-    def pool():
-        return top_pool(fare_rows(progress), today, search.direction_of, direction, theme)
-
-    def fresh(r):
-        e = progress.get(search.task_key(r["dep"], r["arr"], r["nights"], r["dep_date"])) or {}
-        return r["scanned_at"][:10] == today.isoformat() and (not r["partial"] or e.get("full_wait"))
-    tried = set()
-    for _ in range(TOP_ROUNDS):
-        todo = [r for r in top_fares(pool(), direction, theme["dep"]) if not fresh(r)]
-        todo = [r for r in todo if (r["dep"], r["arr"], r["nights"], r["dep_date"]) not in tried]
-        if not todo:
-            break
-        say(f"  순위에 드는 표 {len(todo)}개를 지금 가격으로 다시 확인해요.")
-        tried |= {(r["dep"], r["arr"], r["nights"], r["dep_date"]) for r in todo}
-        recheck(search, progress, todo)
-    now = pool()
-    return top_fares([r for r in now if fresh(r)], direction, theme["dep"]), [r["dep_date"] for r in now]
-
-
-def top_row(theme: dict, items: list, days: list, today: date, label, weekend_max: int, weekday_max: int) -> dict:
-    """TOP 5 영상 한 줄: 1위 표에 순위 목록(top), 어떤 순위인지(top_theme), 비교한 출발일(top_days)을 붙인 것.
-    모든 날짜를 검색한 게 아니라서, 어떤 날짜를 비교했는지 영상과 설명에 적어요."""
-    all_rows = [video_row(r, [], today, label, weekend_max, weekday_max) for r in items]
-    return {**all_rows[0], "top": all_rows, "top_theme": theme, "top_days": sorted({d.isoformat() for d in days}), "turn": today.toordinal()}
 
 
 def peers_of(rows: list, r: dict, today: date) -> list:
@@ -341,10 +225,6 @@ def video_row(r: dict, rows: list, today: date, label, weekend_max: int, weekday
 def describe(r: dict) -> str:
     """알림·기록용 한 줄: '인천→오사카 3박4일 1/16(토) 출발 198,000원'"""
     d = date.fromisoformat(r["dep_date"])
-    if r.get("top"):
-        t = r["top_theme"]
-        when = f"{t['month']}월" + (f" {WEEK_NAMES[t['n'] - 1]}째 주" if t["n"] else "")
-        return f"{when} {r['dn'] + ' 출발 ' if t['dep'] else ''}최저가 TOP {len(r['top'])} · 1위 " + describe({**r, "top": None})
     return f"{r['dn']}→{r['an']} {r['nights']}박{r['nights'] + 1}일 {d.month}/{d.day}({r['dwk']}) 출발 {r['price']:,}원"
 
 

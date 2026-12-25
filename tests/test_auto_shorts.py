@@ -75,57 +75,6 @@ class PickTests(unittest.TestCase):
         ups = [{"arr": "KIX"}, {"arr": "NRT"}, {"arr": "HND"}, {"arr": "KIX"}, {"arr": "GMP"}]
         self.assertEqual([au.made_before(ups, a) for a in ("KIX", "HND", "ICN", "FUK")], [2, 2, 1, 0])
 
-    def test_top_fares(self):
-        rows = au.fare_rows({
-            "ICN|KIX|3|2027-01-18": entry(300000), "PUS|KIX|3|2027-01-22": entry(280000, scanned="2026-12-11T05:40:00"),
-            "PUS|KMJ|2|2027-01-19": entry(292500), "PUS|KMJ|2|2027-01-20": entry(256900, partial=True),  # 일찍 끊은 값도 후보 (쓰기 전에 다시 확인)
-            "PUS|FUK|2|2027-01-19": entry(260000), "GMP|NRT|2|2027-01-24": entry(290000),
-            "ICN|CTS|2|2027-01-19": entry(90000, scanned="2026-12-03T05:40:00"),   # 14일보다 오래된 검색
-            "ICN|OKA|2|2027-01-25": entry(90000), "ICN|OKA|2|2026-12-17": entry(80000),  # 다른 주, 이미 떠난 표
-            "FUK|ICN|2|2027-01-18": entry(200000), "FUK|GMP|2|2027-01-19": entry(190000), "KIX|PUS|2|2027-01-20": entry(210000),
-        })
-        week = {"dep": "", "from": "2027-01-18", "to": "2027-01-24"}
-        top = lambda d, dep="": [(r["dep"], r["arr"], r["price"]) for r in
-                                 au.top_fares(au.top_pool(rows, TODAY, direction_of, d, {**week, "dep": dep}), d, dep)]
-        self.assertEqual(top("kr"), [("PUS", "KMJ", 256900), ("PUS", "FUK", 260000), ("PUS", "KIX", 280000), ("GMP", "NRT", 290000)])
-        self.assertEqual(top("kr", "PUS"), top("kr")[:3])
-        self.assertEqual(top("jp"), [("FUK", "GMP", 190000), ("KIX", "PUS", 210000)])  # 한국행은 출발 도시마다 하나
-
-    def test_week_names(self):
-        self.assertEqual([au.week_of(date(2027, 1, d))[1:] for d in (3, 4, 18, 24, 25, 31)], [(12, 5), (1, 1), (1, 3), (1, 3), (1, 4), (1, 4)])
-
-    def test_top_themes_rotate_and_need_enough_days(self):
-        rows = au.fare_rows({f"{dep}|{arr}|2|2027-01-{d}": entry(300000 + d) for d in range(11, 23)
-                             for dep, arr in (("PUS", "KMJ"), ("PUS", "FUK"), ("PUS", "KIX"), ("ICN", "NRT"))})
-        keys = lambda used: [t["key"] for t in au.top_themes(rows, TODAY, direction_of, "kr", used)]
-        # 11~22일(12일치): 달 전체, 둘째 주(7일), 셋째 주(5일), 부산 출발. 인천은 한 도시뿐이라 빠져요
-        self.assertEqual(keys({}), ["2027-01", "2027-01-11w", "2027-01-18w", "2027-01|PUS"])
-        self.assertEqual(keys({"2027-01": "2026-12-16"}), ["2027-01-11w", "2027-01-18w", "2027-01|PUS"])  # 7일 안에 올린 순위는 쉬어요
-        self.assertEqual(keys({"2027-01": "2026-12-10"})[-1], "2027-01")
-        few = [r for r in rows if r["dep_date"].day <= 13]  # 3일치로는 안 만들어요
-        self.assertEqual(au.top_themes(few, TODAY, direction_of, "kr", {}), [])
-
-    def test_top_prices_are_checked_again(self):
-        progress = {f"PUS|{a}|2|2027-01-{d}": entry(p + d, scanned="2026-12-15T05:40:00")
-                    for d in range(18, 23) for a, p in (("KMJ", 250000), ("FUK", 260000), ("KIX", 280000), ("NRT", 400000))}
-        progress["PUS|KMJ|2|2027-01-18"]["price"] = 100000  # 저장된 값은 싸지만 지금은 50만 원
-        progress["PUS|KIX|2|2027-01-18"]["price"] = 200000  # 다시 확인하지 못하는 표
-        asked = []
-
-        def fake(search, prog, items):
-            for r in items:
-                k = f"{r['dep']}|{r['arr']}|{r['nights']}|{r['dep_date']}"
-                asked.append(k)
-                if k != "PUS|KIX|2|2027-01-18":
-                    prog[k] = {**entry(500000 if k == "PUS|KMJ|2|2027-01-18" else r["price"]), "full_wait": True}
-        theme = {"key": "x", "kind": "week", "dep": "", "month": 1, "n": 3, "from": "2027-01-18", "to": "2027-01-24"}
-        with mock.patch.object(au, "recheck", fake):
-            items, days = au.checked_top(flight_ui.search, progress, TODAY, "kr", theme)
-        got = [(r["arr"], r["dep_date"].day, r["price"]) for r in items]
-        self.assertEqual(got, [("KMJ", 19, 250019), ("FUK", 18, 260018), ("NRT", 18, 400018)])  # 비싸진 표 대신 다음 표, 확인 못 한 표는 빠짐
-        self.assertEqual(len(asked), len(set(asked)))  # 같은 표를 두 번 검색하지 않아요
-        self.assertEqual(len(set(days)), 5)
-
     def test_video_row_like_pc_screen(self):
         rows = au.fare_rows(PROGRESS)
         r = next(x for x in rows if x["dep"] == "ICN" and x["arr"] == "KIX" and x["dep_date"] == DAY)
