@@ -348,7 +348,7 @@ window.SHORTS = (() => {
       if (I.fx) T(c, I.fx, W / 2, 1680, 28, "#ffffffcc", { a: A(1.2).a, w: 600, sh: "#000" });
     },
   };
-  const MIN = { hook: 3.4, compare: 4.2, dates: 3.6, spots: 4.2, end: 3.8 }; // 장면 최소 길이(초)
+  const MIN = { hook: 3.4, compare: 4.2, dates: 4.4, spots: 4.2, end: 3.8 }; // 장면 최소 길이(초)
 
   // ---------- 표지 (영상 첫 화면 = 유튜브가 고르는 대표 장면, 썸네일 사진) ----------
   // 처음부터 모든 글자가 다 보이는 한 장. 첫 장면처럼 글자가 떠오르기 전의 빈 화면이 대표 사진이 되지 않게 해요.
@@ -471,7 +471,6 @@ window.SHORTS = (() => {
     const low = (th ? th + "천" : "") + (hu ? hu + "백" : "") + (rest ? rest : "");
     return [m ? m + "만" : "", low].filter(Boolean).join(" ") + " 원";
   }
-  const dSpeech = (d, w) => { const [, m, dd] = d.split("-"); return `${+m}월 ${+dd}일 ${w}요일`; };
   const md = (d) => d.slice(5).replace("-", ".");
   function deltaFrom(rows, r) {
     const prev = (rows || []).find((x) => x.scanned_at < r.scanned_at && x.price !== r.price);
@@ -666,7 +665,7 @@ window.SHORTS = (() => {
       near: [`${an} 가면 여기까지 가 보세요! 왕복 ${pr}!`, `${an} 가 본 적 있다면 주목! 왕복 ${pr}!`],
       tips: [`${an} 처음 가도 괜찮아요! 왕복 ${pr}!`, `${an} 가기 전에 이것만 보세요! 왕복 ${pr}!`],
     };
-    const go = `${dSpeech(r.dep_date, r.dwk)}`, back = `${dSpeech(r.ret_date, r.rwk)}`, air = I.air ? I.air.replaceAll(" · ", ", ") + " 직항으로" : "직항으로";
+    const air = I.air ? I.air.replaceAll(" · ", ", ") + " 직항으로" : "직항으로";
     const list = S && {
       deal: () => pick([`${an}에선 ${S[0]}, ${S[1]}, 그리고 ${S[2]}까지 즐길 수 있어요.`, `${an} 가면 ${S[0]}, ${S[1]}, ${S[2]}! 하나도 놓치지 마세요.`], Math.floor(I.turn / 5)),
       food: () => pick([`먹을 건 ${S[0]}, ${S[1]}, 그리고 ${S[2]}! 벌써 배고프죠?`, `${S[0]}, ${S[1]}, ${S[2]}까지! 하루 세 끼로는 모자라요.`], Math.floor(I.turn / 5)),
@@ -680,10 +679,10 @@ window.SHORTS = (() => {
         `같은 노선 다른 날짜는 평균 ${pSpeech(Math.round(v.avg / 1000) * 1000)}인데, 이 날짜는 ${pSpeech(v.save)} 더 싸요.`,
         `얼마나 싼 거냐고요? 다른 날짜 평균보다 ${pSpeech(v.save)} 아낄 수 있어요.`,
       ]) + (v.best ? ` ${v.n + 1}개 날짜 중에 제일 싸요!` : ""),
-      dates: pick([
-        `${air} ${go}에 떠나서 ${back}에 돌아오는 ${n}박 ${n + 1}일.`,
-        `날짜는 ${go} 출발, ${back} 도착! ${air} 다녀오는 ${n}박 ${n + 1}일이에요.`,
-        `${go}, 달력에 표시해 두세요! ${air} 떠나서 ${back}에 돌아와요.`,
+      dates: pick([ // 날짜와 시각은 화면에만 보여 주고 읽지 않아요
+        `${air} 다녀오는 ${n}박 ${n + 1}일이에요.`,
+        `${air} 편하게, ${n}박 ${n + 1}일 일정이에요.`,
+        `자세한 일정은 화면에서 확인하세요! ${air} ${n}박 ${n + 1}일이에요.`,
       ]) + (I.weekend ? pick([" 주말 끼고 다녀오기 딱 좋아요.", " 주말이 끼어 있어서 부담이 적어요."]) : ""),
       spots: list && list(),
       end: pick([
@@ -697,7 +696,7 @@ window.SHORTS = (() => {
   }
   // 일본어 나레이션. 자막이 말에 맞춰 나오도록 구절 사이를 띄어 써요 (자막에는 띄어쓰기 없이 붙여서 보여 줘요).
   function scriptJa(r, I) {
-    const n = r.nights, v = I.vs, d = (x, w) => { const [, mm, dd] = x.split("-"); return `${+mm}月${+dd}日 ${jaWd(w)}曜日`; };
+    const n = r.nights, v = I.vs;
     const pr = jaSay(r, r.price), S = I.spots, L = I.labels, an = I.an, pick = (a, k = I.turn) => a[k % a.length];
     const open = {
       deal: [`${an}往復が、 ${pr}？`, `${an}行きを 探しているなら、 往復 ${pr}！`, `今回は ${an}！ 往復 ${pr}！`],
@@ -706,7 +705,7 @@ window.SHORTS = (() => {
       near: [`${an}に 行くなら ここまで！ 往復 ${pr}！`, `${an}が 2回目の 方、 注目！ 往復 ${pr}！`],
       tips: [`初めての ${an}でも 大丈夫！ 往復 ${pr}！`, `${an}に 行く前に これだけ 見て！ 往復 ${pr}！`],
     };
-    const go = d(r.dep_date, r.dwk), back = d(r.ret_date, r.rwk), air = I.air ? I.air.replaceAll("・", "、 ") + "の 直行便で、" : "直行便で、";
+    const air = I.air ? I.air.replaceAll("・", "、 ") + "の 直行便で、" : "直行便で、";
     const list = S && {
       deal: () => pick([`${an}では、 ${S[0]}、 ${S[1]}、 そして ${S[2]}も 楽しめます。`, `${an}に 行ったら、 ${S[0]}、 ${S[1]}、 ${S[2]}！ どれも 外せません。`], Math.floor(I.turn / 5)),
       food: () => pick([`食べたいのは、 ${S[0]}、 ${S[1]}、 そして ${S[2]}！ もう お腹が すいてきますね。`, `${S[0]}、 ${S[1]}、 ${S[2]}まで！ 一日 三食では 足りません。`], Math.floor(I.turn / 5)),
@@ -721,9 +720,9 @@ window.SHORTS = (() => {
         `どれくらい 安いの？ 他の日程の 平均より ${jaSay(r, v.save)} お得です。`,
       ]) + (v.best ? ` ${v.n + 1}件の 日程で 一番 安いです！` : ""),
       dates: pick([
-        `${air} ${go}に 出発、 ${back}に 帰ってくる ${n}泊${n + 1}日。`,
-        `日程は ${go} 出発、 ${back} 帰国！ ${air} ${n}泊${n + 1}日の 旅です。`,
-        `${go}、 カレンダーに メモしてください！ ${air} ${back}に 帰ってきます。`,
+        `${air} ${n}泊${n + 1}日の 旅です。`,
+        `${air} 楽に 行ける ${n}泊${n + 1}日です。`,
+        `詳しい 日程は 画面で チェック！ ${air} ${n}泊${n + 1}日です。`,
       ]) + (I.weekend ? pick([" 週末旅行に ぴったりです。", " 週末を はさむので 行きやすいです。"]) : ""),
       spots: list && list(),
       end: pick([
