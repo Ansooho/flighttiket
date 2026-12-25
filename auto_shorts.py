@@ -4,9 +4,8 @@
 새벽 자동 검색이 끝나면, 그날 찾은 최저가로 쇼츠를 만들어 유튜브에 바로 올리고 휴대폰(ntfy)으로 알려 줍니다.
 
 - 하루 두 개: 일본행(한국 출발 -> 일본) 1개, 한국행(일본 출발 -> 한국, 일본어 영상) 1개.
-  그날 자동 검색이 본 날짜(오늘부터 30일 뒤)에 기준 금액 이하인 표가 있으면 그중 가장 싼 표로 "특가" 영상을,
-  없으면 저장된 가격으로 "1월 셋째 주 최저가 TOP 5" 같은 순위 영상을 만듭니다(1월 전체, 주별, 출발 공항별로 돌아가며).
-  최근 7일 안에 올린 노선은 특가로 다시 올리지 않습니다.
+  고르는 표는 그날 자동 검색이 본 날짜(오늘부터 30일 뒤)의 결과 가운데 방향별로 가장 싼 왕복 하나입니다.
+- TOP 5 순위(top_themes, checked_top, top_row)는 매일 자동으로 올리지 않습니다. 화면에서 직접 골라 만들 때 쓰는 코드예요.
 - 영상은 PC 검색 화면의 "동영상 만들기"와 똑같이 ui/shorts.js 로 만듭니다. 화면 없이 도는 크롬(또는 엣지)을
   잠깐 띄워 이 파일이 연 작은 로컬 서버(127.0.0.1)의 화면을 열고, 완성된 영상을 받아 옵니다.
   나레이션·사진은 검색 화면과 같은 방식(flight_ui.py 의 /api/tts, /api/photos)으로 만듭니다.
@@ -144,7 +143,7 @@ def done_today(state: dict, today: date, direction: str):
 
 def mark_done(state: dict, today: date, direction: str, info: dict) -> dict:
     if state.get("date") != today.isoformat():
-        state = {**({"tops": state["tops"]} if state.get("tops") else {}), "date": today.isoformat(), "done": {}}
+        state = {"date": today.isoformat(), "done": {}}
     state.setdefault("done", {})[direction] = info
     return state
 
@@ -190,7 +189,7 @@ def already_uploaded(uploads: list, r: dict):
     return hit if hit and hit.get("price") == r["price"] else None
 
 
-ROUTE_GAP_DAYS = 7   # 이 날수 안에 올린 노선은 특가 영상으로 다시 만들지 않아요
+TOP_GAP_DAYS = 7     # 이 날수 안에 올린 순위는 다시 만들지 않아요
 TOP_DAYS = 14        # TOP 5 는 최근 이 날수 안에 검색한 가격에서 후보를 골라요 (쓰기 전에 지금 가격으로 다시 확인)
 TOP_NEED = {"month": 10, "week": 4}  # 그 달·그 주에서 검색해 둔 출발일이 이보다 적으면 그 순위는 만들지 않아요
 TOP_ROUNDS = 3       # 다시 확인하고 순위를 새로 뽑는 최대 횟수
@@ -203,20 +202,6 @@ def under_limit(r: dict, weekend_max: int, weekday_max: int) -> bool:
     back = r["dep_date"] + timedelta(days=r["nights"])
     weekend = r["dep_date"].weekday() in (4, 5, 6) or back.weekday() in (4, 5, 6)
     return r["price"] <= (weekend_max if weekend else weekday_max)
-
-
-def recent_routes(uploads: list, today: date) -> set:
-    """최근 ROUTE_GAP_DAYS 일 안에 올린 (출발, 도착). 올린 시각은 이 PC 시간대의 날짜로 봐요."""
-    out = set()
-    for u in uploads:
-        try:
-            at = datetime.fromisoformat(str(u.get("uploaded_at") or "").replace("Z", "+00:00"))
-        except ValueError:
-            continue
-        day = (at.astimezone() if at.tzinfo else at).date()
-        if (today - day).days < ROUTE_GAP_DAYS:
-            out.add((u["dep"], u["arr"]))
-    return out
 
 
 def week_of(d: date) -> tuple:
@@ -258,7 +243,7 @@ def top_fares(pool: list, direction: str, dep: str = "") -> list:
 
 def top_themes(rows: list, today: date, direction_of, direction: str, used: dict) -> list:
     """지금 만들 수 있는 순위들, 올린 지 오래된 것부터: 달 전체, 주별, 출발 공항별 달 전체.
-    검색해 둔 출발일이 모자라거나(TOP_NEED) 도시가 적거나 최근 ROUTE_GAP_DAYS 일 안에 올린 순위는 빼요.
+    검색해 둔 출발일이 모자라거나(TOP_NEED) 도시가 적거나 최근 TOP_GAP_DAYS 일 안에 올린 순위는 빼요.
     used: {"2027-01": "2026-12-20", "2027-01|PUS": ..., "2027-01-18w": ...} 처럼 순위별로 마지막에 올린 날."""
     mine = [r for r in rows if direction_of(r["dep"]) == direction and r["dep_date"] > today]
     months, weeks = sorted({r["dep_date"].replace(day=1) for r in mine}), sorted({week_of(r["dep_date"])[0] for r in mine})
@@ -276,7 +261,7 @@ def top_themes(rows: list, today: date, direction_of, direction: str, used: dict
     themes += [month(m, dep) for m in months for dep in sorted({r["dep"] for r in mine})]
     out = []
     for t in themes:
-        if used.get(t["key"]) and (today - date.fromisoformat(used[t["key"]])).days < ROUTE_GAP_DAYS:
+        if used.get(t["key"]) and (today - date.fromisoformat(used[t["key"]])).days < TOP_GAP_DAYS:
             continue
         pool = top_pool(rows, today, direction_of, direction, t)
         if len({r["dep_date"] for r in pool}) >= TOP_NEED[t["kind"]] and len(top_fares(pool, direction, t["dep"])) >= TOP_MIN:
@@ -815,49 +800,30 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
 
     import flight_ui  # 나레이션·사진·가격 이력 (검색 화면 서버와 같은 코드)
     search = flight_ui.search
-    progress = search.load_progress()
-    rows = fare_rows(progress)
+    rows = fare_rows(search.load_progress())
     uploads = shorts_log.all_uploads()["uploads"]  # 자동·PC·폰에서 이미 올린 것
-    limits = (search.WEEKEND_MAX_PRICE, search.WEEKDAY_MAX_PRICE)
-    recent = recent_routes(uploads, today)
-    picks = pick_fares(rows, day, today, search.direction_of, directions,
-                       skip=lambda r: not under_limit(r, *limits) or (r["dep"], r["arr"]) in recent or already_uploaded(uploads, r))
+    picks = pick_fares(rows, day, today, search.direction_of, directions, skip=lambda r: already_uploaded(uploads, r))
     state = load_json(STATE_FILE, {})
 
     jobs = []
     for d in directions:
-        if not pick_fares(rows, day, today, search.direction_of, [d]).get(d):
+        r = picks.get(d)
+        if not r and pick_fares(rows, day, today, search.direction_of, [d]).get(d):
+            say(f"[{DIR_NAMES[d]}] {day} 출발 항공권은 모두 같은 가격으로 이미 올린 것이라 쇼츠를 만들지 않아요.")
+            continue
+        if not r:
             say(f"[{DIR_NAMES[d]}] {day} 출발 결과가 오늘 검색에 없어서 쇼츠를 만들지 않아요.")
             if not dry_run:
                 notify(f"쇼츠 건너뜀 · {DIR_NAMES[d]}", f"오늘 검색에 {day:%m/%d} 출발 {DIR_NAMES[d]} 결과가 없어서 영상을 만들지 않았어요.",
                        tags=["warning"])
             continue
+        row = video_row(r, rows, today, search.airport_label, search.WEEKEND_MAX_PRICE, search.WEEKDAY_MAX_PRICE)
+        row["made"] = made_before(uploads, row["arr"])
         prev = done_today(state, today, d)
         if prev and not force and not dry_run:
             say(f"[{DIR_NAMES[d]}] 오늘 이미 올렸어요: {short_url(prev.get('id', ''))} (다시 하려면 --force)")
             continue
-        r = picks.get(d)
-        if r:
-            row = video_row(r, rows, today, search.airport_label, *limits)
-            row["made"] = made_before(uploads, row["arr"])
-        else:  # 새로 올릴 만한 특가가 없는 날은 순위 영상
-            row = None
-            for theme in top_themes(rows, today, search.direction_of, d, (state.get("tops") or {}).get(d) or {})[:2]:
-                if dry_run:  # 보기만 할 때는 다시 검색하지 않아요 (저장된 가격 그대로)
-                    pool = top_pool(rows, today, search.direction_of, d, theme)
-                    items, days = top_fares(pool, d, theme["dep"]), [r["dep_date"] for r in pool]
-                else:
-                    items, days = checked_top(search, progress, today, d, theme)
-                if len(items) >= TOP_MIN:
-                    row = top_row(theme, items, days, today, search.airport_label, *limits)
-                    break
-            if not row:
-                msg = "기준 금액 이하인 새 특가가 없고, 새로 만들 순위도 없어요 (검색해 둔 날짜가 모자라거나 최근에 이미 올렸어요)."
-                say(f"[{DIR_NAMES[d]}] {msg}")
-                if not dry_run:
-                    notify(f"쇼츠 건너뜀 · {DIR_NAMES[d]}", msg, tags=["warning"])
-                continue
-        say(f"[{DIR_NAMES[d]}] {describe(row)}" + (" (빠른 확인 값)" if r and r["partial"] else ""))
+        say(f"[{DIR_NAMES[d]}] {describe(row)}" + (" (빠른 확인 값)" if r["partial"] else ""))
         jobs.append((d, row))
     if dry_run or not jobs:
         return 0
@@ -904,8 +870,7 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                 continue
             ext = "mp4" if "mp4" in (res.get("type") or "") else "webm"
             OUT_DIR.mkdir(parents=True, exist_ok=True)
-            tag = f"TOP{len(row['top'])}_{row['top_theme']['key'].replace('|', '_')}" if row.get("top") else f"{row['dep']}-{row['arr']}_{row['dep_date'].replace('-', '')}"
-            out = OUT_DIR / f"{today:%Y%m%d}_{d}_{tag}.{ext}"
+            out = OUT_DIR / f"{today:%Y%m%d}_{d}_{row['dep']}-{row['arr']}_{row['dep_date'].replace('-', '')}.{ext}"
             out.write_bytes(res["video"])
             say(f"[{name}] 영상 완성: {out.name} ({len(res['video']) / 1e6:.1f}MB) · {res.get('status', '')[:300]}")
             if res.get("silent") or res.get("missing"):
@@ -928,11 +893,9 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                 v = upload(session, at, res["video"], res.get("type") or "video/webm", meta)
                 vid = v["id"]
                 state = mark_done(load_json(STATE_FILE, {}), today, d, {"id": vid, "what": what, "at": datetime.now().isoformat(timespec="seconds")})
-                if row.get("top"):  # 다음에는 다른 순위를 올리게
-                    state.setdefault("tops", {}).setdefault(d, {})[row["top_theme"]["key"]] = today.isoformat()
                 save_json(STATE_FILE, state)
-                try:  # 검색 화면·폰 대시보드에 "업로드됨" 으로 보이게 (순위 영상은 표 하나의 영상이 아니라서 남기지 않아요)
-                    note = "" if row.get("top") else shorts_log.record(shorts_log.entry(row, vid, "auto", cfg["privacy"], chn))["note"]
+                try:  # 검색 화면·폰 대시보드에 "업로드됨" 으로 보이게
+                    note = shorts_log.record(shorts_log.entry(row, vid, "auto", cfg["privacy"], chn))["note"]
                     if note:
                         say(f"  (업로드 기록은 PC에만 남겼어요: {note})")
                 except Exception as e:

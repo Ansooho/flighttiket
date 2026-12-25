@@ -75,11 +75,6 @@ class PickTests(unittest.TestCase):
         ups = [{"arr": "KIX"}, {"arr": "NRT"}, {"arr": "HND"}, {"arr": "KIX"}, {"arr": "GMP"}]
         self.assertEqual([au.made_before(ups, a) for a in ("KIX", "HND", "ICN", "FUK")], [2, 2, 1, 0])
 
-    def test_recent_routes(self):
-        ups = [{"dep": "ICN", "arr": "KIX", "uploaded_at": "2026-12-11T09:00:00"}, {"dep": "PUS", "arr": "FUK", "uploaded_at": "2026-12-10T09:00:00"},
-               {"dep": "GMP", "arr": "NRT", "uploaded_at": "2026-12-16T03:00:00Z"}, {"dep": "TAE", "arr": "KIX", "uploaded_at": ""}]
-        self.assertEqual(au.recent_routes(ups, TODAY), {("ICN", "KIX"), ("GMP", "NRT")})  # 7일째부터는 다시 올릴 수 있어요
-
     def test_top_fares(self):
         rows = au.fare_rows({
             "ICN|KIX|3|2027-01-18": entry(300000), "PUS|KIX|3|2027-01-22": entry(280000, scanned="2026-12-11T05:40:00"),
@@ -481,42 +476,18 @@ class RunTests(unittest.TestCase):
         au.run(day=DAY, today=TODAY, session=self.youtube())
         self.assertNotIn("GMP-NRT", [r[0]["dep"] + "-" + r[0]["arr"] for r in self.renders])
 
-    def test_top5_when_no_new_deal(self):
+    def one(self):
+        return FakeSession([Resp(200, {"access_token": "AT"}), Resp(200, {}, {"Location": "https://up/1"}), Resp(200, {"id": "VID1"}), Resp(404)])
+
+    def test_dear_day_uploads_cheapest_not_top5(self):
+        # 기준 금액보다 비싼 날에도 그날 제일 싼 표 하나. 순위(TOP 5)는 자동으로 올리지 않아요
         dear = {f"PUS|{a}|2|2027-01-{d}": entry(p + d) for d in range(11, 21) for a, p in (("KMJ", 250000), ("FUK", 260000), ("KIX", 280000), ("NRT", 290000))}
-        session = lambda: FakeSession([Resp(200, {"access_token": "AT"}), Resp(200, {}, {"Location": "https://up/1"}), Resp(200, {"id": "VID1"}), Resp(404)])
         self.settings["daily_search"]["directions"] = ["kr"]
-
-        def fake(search, prog, items):
-            for r in items:
-                prog[f"{r['dep']}|{r['arr']}|{r['nights']}|{r['dep_date']}"] = entry(r["price"], scanned="2026-12-18T09:00:00")
-        with mock.patch.object(flight_ui.search, "load_progress", lambda: json.loads(json.dumps(dear))), mock.patch.object(au, "recheck", fake):
-            self.assertEqual(au.run(day=DAY, today=TODAY, session=session()), 0)
-            row = self.renders[0][0]
-            self.assertEqual(([x["arr"] for x in row["top"]], row["top_theme"]["key"], row["price"]), (["KMJ", "FUK", "KIX", "NRT"], "2027-01", 250011))
-            self.assertEqual((row["top_days"][0], row["top_days"][-1], len(row["top_days"])), ("2027-01-11", "2027-01-20", 10))
-            self.assertIn("1월 최저가 TOP 4 · 1위 부산→구마모토", self.alerts[0][1])
-            self.assertEqual(au.load_json(au.STATE_FILE, {})["tops"], {"kr": {"2027-01": "2026-12-17"}})
-            self.assertTrue(list(au.OUT_DIR.glob("20261217_kr_TOP4_2027-01.mp4")))
-            self.assertEqual(au.shorts_log.all_uploads()["uploads"], [])  # 표 하나의 영상이 아니라서 기록에 안 남겨요
-            # 다음 날은 다른 순위. 전날 순위 기록은 날짜가 바뀌어도 남아요
-            self.assertEqual(au.run(day=date(2027, 1, 17), today=date(2026, 12, 18), session=session()), 0)
-        self.assertEqual(self.alerts[-1][0], "쇼츠 건너뜀 · 일본행")  # 오늘 검색한 결과가 없는 날은 만들지 않아요
-        nxt = {k: {**v, "scanned_at": "2026-12-18T05:40:00"} for k, v in dear.items()}
-        with mock.patch.object(flight_ui.search, "load_progress", lambda: nxt):
-            self.assertEqual(au.run(day=DAY, today=date(2026, 12, 18), session=session()), 0)
-        self.assertEqual(self.renders[1][0]["top_theme"]["key"], "2027-01-11w")
-        self.assertIn("1월 둘째 주 최저가 TOP 4", self.alerts[-1][1])
-        self.assertEqual(au.load_json(au.STATE_FILE, {})["tops"], {"kr": {"2027-01": "2026-12-17", "2027-01-11w": "2026-12-18"}})
-
-    def test_recent_route_is_not_a_deal_again(self):
-        only = {"ICN|KIX|3|2027-01-16": entry(150000)}
-        self.settings["daily_search"]["directions"] = ["kr"]
-        old = {"video_id": "V0", "dep": "ICN", "arr": "KIX", "dep_date": "2027-01-10", "nights": 3, "price": 190000, "uploaded_at": "2026-12-14T09:00:00"}
-        with mock.patch.object(flight_ui.search, "load_progress", lambda: only):
-            au.shorts_log.record(old)
-            self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([])), 0)
-        self.assertEqual(self.renders, [])
-        self.assertIn("새 특가가 없고", self.alerts[0][1])
+        with mock.patch.object(flight_ui.search, "load_progress", lambda: dear):
+            self.assertEqual(au.run(day=DAY, today=TODAY, session=self.one()), 0)
+        row = self.renders[0][0]
+        self.assertEqual((row["arr"], row["dep_date"], row["price"], row["ok"]), ("KMJ", "2027-01-16", 250016, False))
+        self.assertNotIn("top", row)
 
     def test_thumbnail_twice_and_in_alert(self):
         token = Resp(200, {"access_token": "AT"})
