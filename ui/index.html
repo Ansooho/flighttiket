@@ -10,6 +10,7 @@
 <nav class="dir-tabs" role="tablist" aria-label="출발 나라">
   <button type="button" role="tab" id="tab-kr" data-dir="kr" aria-selected="true">한국<small>한국 출발 → 일본 도착</small></button>
   <button type="button" role="tab" id="tab-jp" data-dir="jp" aria-selected="false">일본<small>일본 출발 → 한국 도착</small></button>
+  <button type="button" role="tab" id="tab-top" data-dir="top" aria-selected="false">TOP 5 영상<small>주별 순위 확인하고 올리기</small></button>
 </nav>
 <div class="shell">
 
@@ -129,6 +130,32 @@
   </main>
 </div>
 
+<main class="top-view" id="top-view" hidden>
+  <section class="top-pick">
+    <h1>주간 TOP 5 영상</h1>
+    <p class="lede">출발하는 주를 고르고 순위를 확인한 뒤, 영상을 만들어 직접 올려요. 저절로 올라가지 않아요.</p>
+    <fieldset><legend>방향</legend><div class="chips" id="top-dir" role="group" aria-label="방향"></div></fieldset>
+    <fieldset><legend>출발 공항</legend><div class="chips" id="top-dep" role="group" aria-label="출발 공항"></div></fieldset>
+    <fieldset><legend>출발하는 주<span class="hint">괄호는 7일 중 가격을 검색해 둔 출발일 수</span></legend>
+      <div class="chips" id="top-week" role="group" aria-label="출발하는 주"></div></fieldset>
+  </section>
+  <section class="board" aria-label="TOP 5 순위">
+    <div class="board-head">
+      <div><div class="board-title" id="top-title"></div><div class="board-sub" id="top-sub"></div></div>
+      <div id="top-up"></div>
+    </div>
+    <div id="top-rows"></div>
+    <div class="top-foot">
+      <p id="top-msg" role="status"></p>
+      <div class="bar" id="top-bar" hidden><i></i></div>
+      <div class="top-actions">
+        <button type="button" class="stop" id="top-check">지금 가격으로 다시 확인</button>
+        <button type="button" class="go" id="top-make">영상 만들기</button>
+      </div>
+    </div>
+  </section>
+</main>
+
 <dialog id="vd">
   <strong>쇼츠 영상 만들기</strong>
   <canvas id="vc" width="1080" height="1920"></canvas>
@@ -154,6 +181,7 @@
 
 <script src="/board.js"></script>
 <script src="/shorts.js"></script>
+<script src="/top.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
