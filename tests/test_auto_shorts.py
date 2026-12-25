@@ -85,7 +85,7 @@ class PickTests(unittest.TestCase):
         self.assertTrue(v["ok"])  # 주말 20만 원 이하
         self.assertEqual([(x["dep_date"], x["price"]) for x in sorted(v["peers"], key=lambda x: x["dep_date"])],
                          [("2027-01-10", 120000), ("2027-01-11", 260000), ("2027-01-12", 250000), ("2027-01-13", 240000)])
-        self.assertEqual(set(v["peers"][0]), {"dep", "arr", "nights", "dep_date", "price", "scanned_at", "partial"})  # peersOf 가 쓰는 칸
+        self.assertEqual(set(v["peers"][0]), {"dep", "arr", "nights", "dep_date", "price", "scanned_at"})  # peersOf 가 쓰는 칸
         self.assertEqual(au.describe(v), "인천→오사카 3박4일 1/16(토) 출발 198,000원")
         v2 = au.video_row(r, rows, TODAY, flight_ui.search.airport_label, 150000, 150000)
         self.assertFalse(v2["ok"])

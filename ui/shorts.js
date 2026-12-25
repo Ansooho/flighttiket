@@ -658,7 +658,7 @@ window.SHORTS = (() => {
   }
   // 같은 노선의 다른 날짜 가격 (저장된 검색 결과에서). 같은 숙박 수가 3개 이상이면 그것만, 아니면 숙박 수와 상관없이 날짜마다 가장 싼 것.
   // 검색한 날이 이 표와 14일 넘게 차이 나는 가격은 빼고, 출발일이 가까운 30개까지만 비교해요.
-  // rows: [{dep, arr, nights, dep_date, price, scanned_at, partial}]  ->  날짜순 [{d, n, p, at, partial}]
+  // rows: [{dep, arr, nights, dep_date, price, scanned_at}]  ->  날짜순 [{d, n, p, at}]
   const PEER_AGE = 14, PEER_MAX = 30;
   const dayGap = (a, b) => Math.abs(Date.parse(a.slice(0, 10)) - Date.parse(b.slice(0, 10))) / 864e5;
   function peersOf(rows, r) {
@@ -668,7 +668,7 @@ window.SHORTS = (() => {
     const same = all.filter((x) => Number(x.nights) === Number(r.nights)), byDay = new Map();
     for (const x of same.length >= 3 ? same : all) {
       const p = Number(x.price), had = byDay.get(x.dep_date);
-      if (!had || p < had.p) byDay.set(x.dep_date, { d: x.dep_date, n: Number(x.nights), p, at: x.scanned_at.slice(0, 10), partial: !!x.partial });
+      if (!had || p < had.p) byDay.set(x.dep_date, { d: x.dep_date, n: Number(x.nights), p, at: x.scanned_at.slice(0, 10) });
     }
     return [...byDay.values()].sort((a, b) => dayGap(a.d, r.dep_date) - dayGap(b.d, r.dep_date)).slice(0, PEER_MAX).sort((a, b) => (a.d < b.d ? -1 : 1));
   }
@@ -714,9 +714,9 @@ window.SHORTS = (() => {
             : [L(`${cheapest} 이 날짜는 그보다 ${say(gap)} 비싸니, 날짜를 옮길 수 있으면 같이 비교해 보세요.`, `${cheapest} この日程は それより ${say(gap)} 高いので、 日程を 変えられるなら 比べてみてください。`)],
         desc: best ? L(`검색한 ${total}개 날짜 중 최저가`, `検索した${total}件の日程で最安値`) : L(`검색한 ${total}개 날짜 중 ${rank}번째로 싼 가격 (최저가 ${md(low.d)} 출발 ${m(low.p)})`, `検索した${total}件の日程で${rank}番目に安い価格（最安 ${md(low.d)}発 ${m(low.p)}）`) };
     }
-    { // 가장 비싼 날. 여행사 응답을 다 받기 전 값(partial)은 실제보다 비쌀 수 있어서 빼요
-      const full = ps.filter((v) => !v.partial), hi = full.length ? full.reduce((a, b) => (b.p > a.p ? b : a)) : null, save = hi ? hi.p - r.price : 0;
-      if (hi) out.high = { kind: "bars", good: under && worth(save, hi.p), val: hi.p, save, pct: pct(save, hi.p), lab: L(`${x.day(hi.d)} 출발`, `${x.day(hi.d)}発`),
+    { // 가장 비싼 날
+      const hi = ps.reduce((a, b) => (b.p > a.p ? b : a)), save = hi.p - r.price;
+      out.high = { kind: "bars", good: under && worth(save, hi.p), val: hi.p, save, pct: pct(save, hi.p), lab: L(`${x.day(hi.d)} 출발`, `${x.day(hi.d)}発`),
         badge: L("날짜만 바꿔도 이 차이", "日程だけで この差"), title: L("비싼 날엔 얼마?", "高い日は いくら？"),
         sticker: L(`▼ ${m(save)} 차이`, `▼ ${m(save)}の 差`), claim: L(`가장 비싼 날보다 ${m(save)} 싸요`, `一番 高い日より ${m(save)} お得`), tagline: L(`비싼 날보다 ${m(save)}↓`, `高い日より${m(save)}お得`),
         hooks: [L(`${an} 왕복 ${pr}! 날짜만 바꿔도 ${say(save)} 차이가 나요!`, `${an}往復 ${pr}！ 日程を 変えるだけで ${say(save)}の 差！`), L(`같은 ${an}인데 ${say(save)}이나 차이가 나요! 이 날짜는 왕복 ${pr}!`, `同じ ${an}行きで ${say(save)}の 差！ この日程は 往復 ${pr}！`)],

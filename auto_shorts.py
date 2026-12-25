@@ -190,7 +190,7 @@ def already_uploaded(uploads: list, r: dict):
 def peers_of(rows: list, r: dict, today: date) -> list:
     """같은 노선 다른 날짜 결과 (영상의 가격 비교용). 어떤 것과 비교할지는 ui/auto.js 가 ui/shorts.js 의 peersOf 로 골라요."""
     return [{"dep": x["dep"], "arr": x["arr"], "nights": x["nights"], "dep_date": x["dep_date"].isoformat(), "price": x["price"],
-             "scanned_at": x["scanned_at"], "partial": x["partial"]}
+             "scanned_at": x["scanned_at"]}
             for x in rows if x["dep"] == r["dep"] and x["arr"] == r["arr"] and x["dep_date"] != r["dep_date"] and x["dep_date"] >= today]
 
 

@@ -52,10 +52,10 @@ assert.deepStrictEqual(S._info({ ...row, arr: "XXX", peers: [] }, null).scenes, 
 // 같은 숙박 수가 3개 미만이면 숙박 수와 상관없이, 날짜마다 가장 싼 것 하나씩
 assert.deepStrictEqual(S.peersOf([...mkRows([300000, 310000]), ...mkRows([320000, 290000, 280000], 2)], row).map((x) => x.p), [300000, 290000, 280000]);
 { // 이야기마다 숫자가 맞는지: 1/15(금) 출발 198,000원
-  const P = (d, p, o = {}) => ({ d, n: 3, p, at: "2026-12-16", partial: false, ...o }), an = "오사카";
-  const peers = [P("2027-01-12", 240000), P("2027-01-13", 210000), P("2027-01-16", 280000), P("2027-01-17", 260000), P("2027-02-05", 412000), P("2027-02-10", 900000, { partial: true })];
+  const P = (d, p) => ({ d, n: 3, p, at: "2026-12-16" });
+  const peers = [P("2027-01-12", 240000), P("2027-01-13", 210000), P("2027-01-16", 280000), P("2027-01-17", 260000), P("2027-02-05", 412000)];
   const at = (topic, r = {}) => S._info({ ...row, peers, topic, ...r }, null).cmp[0];
-  assert.deepStrictEqual([at("high").val, at("high").save], [412000, 214000]); // 응답을 덜 받은 값(partial)은 가장 비싼 날로 쓰지 않아요
+  assert.deepStrictEqual([at("high").val, at("high").save], [412000, 214000]);
   assert(at("high").says[0].includes("2월 5일에 떠나면 41만 2천 원"), at("high").says[0]);
   assert.deepStrictEqual(at("close").all.map((x) => x.d), ["2027-01-12", "2027-01-13", "2027-01-15", "2027-01-16", "2027-01-17"]);
   assert.strictEqual(at("close").save, 12000); assert(at("close").says[0].includes("21만 원에서 28만 원"), at("close").says[0]);
@@ -151,7 +151,7 @@ L = S._capLines(Array(24).fill(200), 20); assert.strictEqual(L.rows.length, 3); 
 // 1-3) 일본 출발(한국행) 영상은 일본 시청자용: 일본어 화면·자막·나레이션, 엔화 환산(근거 표시), 한국 도시 사진
 const jrow = { dep: "FUK", arr: "ICN", dn: "후쿠오카", an: "인천", nights: 2, dep_date: "2027-01-16", ret_date: "2027-01-18", dwk: "토", rwk: "월",
   price: 98000, out_flight: "7C1401", in_flight: "7C1402", scanned_at: "2026-12-16T09:00:00", ok: true,
-  peers: [140000, 150000, 160000].map((p, i) => ({ d: `2027-02-0${i + 1}`, n: 2, p, at: "2026-12-16", partial: false })), jpy: { rate: 0.1057, date: "2026-12-16", src: "欧州中央銀行" } };
+  peers: [140000, 150000, 160000].map((p, i) => ({ d: `2027-02-0${i + 1}`, n: 2, p, at: "2026-12-16" })), jpy: { rate: 0.1057, date: "2026-12-16", src: "欧州中央銀行" } };
 const J = S._info(jrow, { abs: 12000, up: false });
 assert.strictEqual(J.ja, true); assert.strictEqual(S._info(row, null).ja, false);
 assert.strictEqual(J.an, "ソウル"); assert.strictEqual(J.dn, "福岡"); assert.strictEqual(J.unit, "円");
@@ -187,7 +187,7 @@ assert(S._credits([{ src: "pexels", by: "A" }], true).long.startsWith("写真: A
 
 // 1-4) 같은 도시라도 영상마다 다르게: 가격 비교 이야기 다섯 가지를 돌고, 색·배치·문장도 바뀌어요. 여행지 이야기는 직접 고르면 나와요
 {
-  const near = (b, ps) => ps.map(([k, p]) => { const d = new Date(b.dep_date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + k); return { d: d.toISOString().slice(0, 10), n: b.nights, p, at: "2026-12-16", partial: false }; });
+  const near = (b, ps) => ps.map(([k, p]) => { const d = new Date(b.dep_date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + k); return { d: d.toISOString().slice(0, 10), n: b.nights, p, at: "2026-12-16" }; });
   const gaps = [[-3, 330000], [-2, 260000], [-1, 240000], [1, 280000], [2, 300000], [7, 350000], [14, 420000]];
   const krow = { ...row, peers: near(row, gaps) }, prow = { ...jrow, peers: near(jrow, gaps) }, angles = Object.keys(S._angles), cities = Object.keys(S._topics);
   const seenHook = new Set(), seenEnd = new Set(), full = new Set(), pairs = new Set();
