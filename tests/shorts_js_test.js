@@ -25,27 +25,53 @@ const row = { dep: "ICN", arr: "KIX", dn: "인천", an: "오사카", nights: 3, 
   price: 198000, out_flight: "7C1301", in_flight: "7C1302", scanned_at: "2026-12-16T09:00:00", ok: true };
 const img = { width: 1200, height: 1800 };
 
-// 0) 같은 노선 다른 날짜 가격으로 비교 장면을 만들어요
-const mkRows = (ps, nights = 3) => ps.map((price, i) => ({ dep: "ICN", arr: "KIX", nights, dep_date: `2099-02-${String(i + 1).padStart(2, "0")}`, price }));
-row.peers = S.peersOf([...mkRows([250000, 260000, 270000]), { dep: "ICN", arr: "KIX", nights: 3, dep_date: "2027-01-15", price: 198000 },
-  { dep: "ICN", arr: "FUK", nights: 3, dep_date: "2099-02-01", price: 90000 }, { dep: "ICN", arr: "KIX", nights: 3, dep_date: "2000-01-01", price: 1 }], row);
-assert.deepStrictEqual(row.peers, [250000, 260000, 270000]); // 같은 날짜·다른 노선·지난 날짜는 빼요
+// 0) 같은 노선 다른 날짜 가격으로 가격 비교 이야기를 만들어요
+const AT = "2026-12-16T09:00:00";
+const mkRows = (ps, nights = 3) => ps.map((price, i) => ({ dep: "ICN", arr: "KIX", nights, dep_date: `2099-02-${String(i + 1).padStart(2, "0")}`, price, scanned_at: AT }));
+const raw = [...mkRows([250000, 260000, 270000]), { dep: "ICN", arr: "KIX", nights: 3, dep_date: "2027-01-15", price: 198000, scanned_at: AT },
+  { dep: "ICN", arr: "FUK", nights: 3, dep_date: "2099-02-01", price: 90000, scanned_at: AT }, { dep: "ICN", arr: "KIX", nights: 3, dep_date: "2000-01-01", price: 1, scanned_at: AT },
+  { dep: "ICN", arr: "KIX", nights: 3, dep_date: "2099-02-09", price: 900000, scanned_at: "2026-11-20T09:00:00" }];
+row.peers = S.peersOf(raw, row);
+assert.deepStrictEqual(row.peers.map((x) => [x.d, x.p]), [["2099-02-01", 250000], ["2099-02-02", 260000], ["2099-02-03", 270000]]); // 같은 날짜·다른 노선·지난 날짜·오래된 검색은 빼요
 const I = S._info(row, { abs: 12000, up: false });
-assert.deepStrictEqual(I.scenes, ["hook", "compare", "dates", "spots", "end"]);
-assert.deepStrictEqual(I.vs, { avg: 260000, save: 62000, pct: 24, n: 3, best: true });
+assert.deepStrictEqual(I.scenes, ["hook", "compare", "compare2", "dates", "end"]);
+assert.deepStrictEqual([I.cmp[0].key, I.cmp[0].val, I.cmp[0].save, I.cmp[0].pct], ["avg", 260000, 62000, 24]);
+assert.strictEqual(I.cmp[1].key, "rank"); assert(I.cmp[1].best);
 assert.strictEqual(I.fo, "제주항공 7C1301");
 const texts = S._script(row, I);
 assert.strictEqual(texts.length, 5); assert(texts.every((t) => typeof t === "string" && t.length > 5), texts);
-assert(texts[1].includes("26만 원") && texts[1].includes("6만 2천 원") && texts[1].includes("4개 날짜 중에 제일 싸요"), texts[1]);
-assert(texts[2].startsWith("제주항공 직항으로"), texts[2]);
-assert(texts[3].includes("도톤보리"), texts[3]); assert(texts[4].includes("구독"), texts[4]);
+assert(texts[0].includes("19만 8천 원") && texts[0].includes("24퍼센트"), texts[0]);
+assert(texts[1].includes("26만 원") && texts[1].includes("6만 2천 원") && texts[1].includes("12만 4천 원"), texts[1]);
+assert(texts[2].includes("4개 날짜") && texts[2].includes("제일 싸요") && texts[2].includes("5만 2천 원"), texts[2]);
+assert(texts[3].startsWith("제주항공 직항으로"), texts[3]); assert(texts[4].includes("구독"), texts[4]);
+assert(!texts.join(" ").includes("도톤보리"), "가격 비교 영상에 도시 소개가 있음");
 assert(S._desc(row, I).some((l) => l.includes("62,000원(24%)")), S._desc(row, I));
-// 비교할 날짜가 적거나 별로 안 싸면 비교 장면을 빼고, 볼거리가 없는 도시는 볼거리 장면을 빼요
-assert.deepStrictEqual(S._info({ ...row, peers: [250000, 260000] }, null).scenes, ["hook", "dates", "spots", "end"]);
-assert.deepStrictEqual(S._info({ ...row, peers: [200000, 201000, 199000] }, null).scenes, ["hook", "dates", "spots", "end"]);
+// 비교할 날짜가 3개보다 적으면 여행지 이야기로, 볼거리가 없는 도시는 볼거리 장면을 빼요
+assert.deepStrictEqual(S._info({ ...row, peers: row.peers.slice(0, 2) }, null).scenes, ["hook", "dates", "spots", "end"]);
 assert.deepStrictEqual(S._info({ ...row, arr: "XXX", peers: [] }, null).scenes, ["hook", "dates", "end"]);
-// 같은 숙박 수가 3개 미만이면 숙박 수와 상관없이 비교
-assert.strictEqual(S.peersOf([...mkRows([300000, 310000]), ...mkRows([320000], 2)], row).length, 3);
+// 같은 숙박 수가 3개 미만이면 숙박 수와 상관없이, 날짜마다 가장 싼 것 하나씩
+assert.deepStrictEqual(S.peersOf([...mkRows([300000, 310000]), ...mkRows([320000, 290000, 280000], 2)], row).map((x) => x.p), [300000, 290000, 280000]);
+{ // 이야기마다 숫자가 맞는지: 1/15(금) 출발 198,000원
+  const P = (d, p, o = {}) => ({ d, n: 3, p, at: "2026-12-16", partial: false, ...o }), an = "오사카";
+  const peers = [P("2027-01-12", 240000), P("2027-01-13", 210000), P("2027-01-16", 280000), P("2027-01-17", 260000), P("2027-02-05", 412000), P("2027-02-10", 900000, { partial: true })];
+  const at = (topic, r = {}) => S._info({ ...row, peers, topic, ...r }, null).cmp[0];
+  assert.deepStrictEqual([at("high").val, at("high").save], [412000, 214000]); // 응답을 덜 받은 값(partial)은 가장 비싼 날로 쓰지 않아요
+  assert(at("high").says[0].includes("2월 5일에 떠나면 41만 2천 원"), at("high").says[0]);
+  assert.deepStrictEqual(at("close").all.map((x) => x.d), ["2027-01-12", "2027-01-13", "2027-01-15", "2027-01-16", "2027-01-17"]);
+  assert.strictEqual(at("close").save, 12000); assert(at("close").says[0].includes("21만 원에서 28만 원"), at("close").says[0]);
+  assert.strictEqual(at("week").val, 317000); // 금·토·일 출발(1/16, 1/17, 2/5) 평균
+  assert(at("week").says[0].startsWith("다른 금토일") && at("week", { dep_date: "2027-01-14", dwk: "목" }).says[0].includes("평일에 떠나는"));
+  assert(new Set(["high", "close", "week"].map((k) => S._script({ ...row, peers, topic: k }, S._info({ ...row, peers, topic: k }, null))[0])).size === 3);
+  // 두 번째로 싸면 두 번째라고, 제일 싼 날도 같이 말해요
+  const two = at("rank", { price: 215000 }); assert(two.good && !two.best && two.says[0].includes("2번째로") && two.says[0].includes("1월 13일, 21만 원"), two.says[0]);
+  // 싼 편이 아니면 싸다고 하지 않아요 (더 비싼 날이 하나 있어도)
+  const bad = { ...row, peers: [...peers.slice(0, 4), P("2027-02-05", 330000)], price: 300000 };
+  for (let turn = 0; turn < 10; turn++) for (const b of [bad, { ...bad, arr: "KIX", topic: "avg" }]) {
+    const i = S._info({ ...b, turn }, null), t = S._script({ ...b, turn }, i).join(" ");
+    assert.deepStrictEqual(i.scenes, ["hook", "compare", "dates", "end"]); assert.strictEqual(i.claim, ""); assert(!i.cmp[0].good);
+    assert(t.includes("1월 13일, 21만 원") && t.includes("9만 원 비싸니") && !/싸요|아껴|최저가/.test(t), t);
+  }
+}
 const durs = I.scenes.map(() => 3.8);
 
 // 1) 첫 화면(표지)에는 도시·가격·날짜가 처음부터 다 그려져요
@@ -67,7 +93,7 @@ delete ctx.fillRect;
 S._draw(ctx, row, I, 0, durs, { photos: [] });
 calls.length = 0;
 for (let t = 0; t < S.COVER + 19; t += 0.25) S._draw(ctx, row, I, t, durs, { photos: [{ img }, { img }], caps: [], credit: "Photos · x" });
-for (const want of ["이번 특가", "▼ 62,000원 (24%) 싸요", "제주항공 7C1302", "유니버설 스튜디오 재팬", "구독하고 매일 일본 특가 받기"]) assert(calls.includes(want), "장면에 없음: " + want);
+for (const want of ["이 날짜", "다른 날짜 평균", "▼ 62,000원 (24%) 싸요", "4개 날짜 중 최저가!", "제주항공 7C1302", "구독하고 매일 일본 특가 받기"]) assert(calls.includes(want), "장면에 없음: " + want);
 
 // 1-0-1) 출발·도착 시각이 있으면 일정 장면과 설명란에 나오고, 없으면(예전 결과) 편명만 나와요
 for (const [base, out, inn, wants, desc] of [
@@ -82,8 +108,7 @@ for (const [base, out, inn, wants, desc] of [
 assert.strictEqual(I.to, ""); assert(S._desc(row, I).some((l) => l === "편명: 가는 편 제주항공 7C1301 · 오는 편 제주항공 7C1302"), S._desc(row, I));
 
 // 1-1) 가운데 장면(유튜브가 썸네일로 고르는 곳)에는 도시·가격·날짜 띠가 처음부터 다 보여요
-assert.deepStrictEqual(I.scenes, ["hook", "compare", "dates", "spots", "end"]);
-assert.deepStrictEqual(S._midScenes(durs, I), [1, 2, 3]); // 비교·일정·볼거리
+assert.deepStrictEqual(S._midScenes(durs, I), [1, 2, 3]); // 비교·비교·일정
 const band = ["오사카 왕복 198,000원", "01.15(금) ~ 01.18(월) · 3박4일"];
 const mid = S.COVER + durs.reduce((a, b) => a + b, 0) / 2;
 for (const t of [mid, S.COVER + 3.8 + 0.3, S.COVER + 3.8 * 4 - 0.05]) { // 장면 시작 직후·끝 직전에도
@@ -114,7 +139,7 @@ L = S._capLines(Array(24).fill(200), 20); assert.strictEqual(L.rows.length, 3); 
 // 1-3) 일본 출발(한국행) 영상은 일본 시청자용: 일본어 화면·자막·나레이션, 엔화 환산(근거 표시), 한국 도시 사진
 const jrow = { dep: "FUK", arr: "ICN", dn: "후쿠오카", an: "인천", nights: 2, dep_date: "2027-01-16", ret_date: "2027-01-18", dwk: "토", rwk: "월",
   price: 98000, out_flight: "7C1401", in_flight: "7C1402", scanned_at: "2026-12-16T09:00:00", ok: true,
-  peers: [140000, 150000, 160000], jpy: { rate: 0.1057, date: "2026-12-16", src: "欧州中央銀行" } };
+  peers: [140000, 150000, 160000].map((p, i) => ({ d: `2027-02-0${i + 1}`, n: 2, p, at: "2026-12-16", partial: false })), jpy: { rate: 0.1057, date: "2026-12-16", src: "欧州中央銀行" } };
 const J = S._info(jrow, { abs: 12000, up: false });
 assert.strictEqual(J.ja, true); assert.strictEqual(S._info(row, null).ja, false);
 assert.strictEqual(J.an, "ソウル"); assert.strictEqual(J.dn, "福岡"); assert.strictEqual(J.unit, "円");
@@ -122,15 +147,15 @@ assert.strictEqual(J.price, "10,360"); assert.strictEqual(J.m(12000), "1,270円"
 assert.strictEqual(J.od, "01.16(土)"); assert.strictEqual(J.fo, "チェジュ航空 7C1401");
 assert(J.fx.includes("₩98,000") && J.fx.includes("1円=9.46ウォン") && J.fx.includes("12.16 欧州中央銀行"), J.fx);
 const jt = S._script(jrow, J);
-assert(jt[0].startsWith("ソウル往復が、 約10,360円？") && jt[0].includes("前回より 約1,270円 値下がり"), jt[0]);
-assert(jt[2].includes("チェジュ航空の 直行便で") && jt[2].includes("1月16日 土曜日") && jt[2].includes("週末旅行"), jt[2]);
-assert(jt[3].includes("ミョンドン"), jt[3]); assert(jt[4].includes("スカイスキャナー") && jt[4].includes("チャンネル登録"), jt[4]);
+assert(jt[0].startsWith("ソウル往復 約10,360円！") && jt[0].includes("前回より 約1,270円 値下がり"), jt[0]);
+assert(jt[1].includes("平均 約15,860円") && jt[2].includes("一番 安いです"), jt.join(" / "));
+assert(jt[3].includes("チェジュ航空の 直行便で") && jt[3].includes("1月16日 土曜日") && jt[3].includes("週末旅行"), jt[3]); assert(jt[4].includes("スカイスキャナー") && jt[4].includes("チャンネル登録"), jt[4]);
 assert(jt.every((t) => !/[가-힣]/.test(t)), "일본어 나레이션에 한글이 섞임: " + jt.join(" / "));
 assert(S._desc(jrow, J).some((l) => l.includes("お得") && l.includes("円")), S._desc(jrow, J));
 calls.length = 0;
 for (let t = 0; t < S.COVER + 19; t += 0.25) S._draw(ctx, jrow, J, t, J.scenes.map(() => 3.8), { photos: [{ img }], caps: [] });
-for (const want of ["福岡 → ソウル 往復 ✈", "往復総額", "10,360", "円", "この価格、安いの？", "今回の特価", "行き", "帰り", "2泊3日",
-  "スカイスキャナーで チェック ›", "チャンネル登録で 毎日 韓国行きセール", "✈ 韓国行き 格安航空券", "ソウル 往復 10,360円"]) assert(calls.includes(want), "일본어 장면에 없음: " + want);
+for (const want of ["福岡 → ソウル 往復 ✈", "往復総額", "10,360", "円", "この価格、安いの？", "この日程", "行き", "帰り", "2泊3日",
+  "スカイスキャナーで チェック ›", "チャンネル登録で 毎日 韓国行きセール", "✈ 他の日程と 価格比較", "ソウル 往復 10,360円"]) assert(calls.includes(want), "일본어 장면에 없음: " + want);
 const jdrawn = calls.filter((x) => /[가-힣]/.test(x) && !x.startsWith("Photos"));
 assert.deepStrictEqual(jdrawn, [], "일본어 영상 화면에 한글이 있음");
 calls.length = 0; S._draw(ctx, jrow, J, 0, J.scenes.map(() => 3.8), { photos: [{ img }], caps: [] });
@@ -141,34 +166,45 @@ assert.deepStrictEqual(jc.map((k) => k.ws.map((w) => w.w).join("")), ["ソウル
 // 환율을 못 받으면 원화 그대로 (ウォン)
 const J0 = S._info({ ...jrow, jpy: null }, null);
 assert.strictEqual(J0.unit, "ウォン"); assert.strictEqual(J0.price, "98,000"); assert.strictEqual(J0.fx, "");
-assert(S._script({ ...jrow, jpy: null }, J0)[0].includes("98,000ウォン？"));
+assert(S._script({ ...jrow, jpy: null }, J0)[0].includes("98,000ウォン！"));
 // 목소리: 한국어 무료 목소리는 일본어 목소리로, ElevenLabs 는 그대로
 assert.strictEqual(S._jaVoice(""), "edge:ja-JP-NanamiNeural"); assert.strictEqual(S._jaVoice("edge:ko-KR-SunHiNeural"), "edge:ja-JP-NanamiNeural");
 assert.strictEqual(S._jaVoice("edge:ko-KR-InJoonNeural"), "edge:ja-JP-KeitaNeural"); assert.strictEqual(S._jaVoice("xi:abcdefghij12"), "xi:abcdefghij12");
 // 사진 출처도 일본어
 assert(S._credits([{ src: "pexels", by: "A" }], true).long.startsWith("写真: A / Pexels"));
 
-// 1-4) 같은 도시라도 영상마다 다르게: 주제 다섯 가지를 돌고, 색·배치·문장도 바뀌어요
+// 1-4) 같은 도시라도 영상마다 다르게: 가격 비교 이야기 다섯 가지를 돌고, 색·배치·문장도 바뀌어요. 여행지 이야기는 직접 고르면 나와요
 {
-  const keys = Object.keys(S._topics), seenHook = new Set(), seenEnd = new Set(), seenList = new Set(), full = new Set();
-  for (let turn = 0; turn < 10; turn++) for (const base of [row, jrow]) for (const nights of [1, 2, 3, 4]) {
-    const r = { ...base, nights, turn }, i = S._info(r, null), say = S._script(r, i), ko = base === row;
-    assert.strictEqual(i.topic, keys[turn % 5]);
+  const near = (b, ps) => ps.map(([k, p]) => { const d = new Date(b.dep_date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + k); return { d: d.toISOString().slice(0, 10), n: b.nights, p, at: "2026-12-16", partial: false }; });
+  const gaps = [[-3, 330000], [-2, 260000], [-1, 240000], [1, 280000], [2, 300000], [7, 350000], [14, 420000]];
+  const krow = { ...row, peers: near(row, gaps) }, prow = { ...jrow, peers: near(jrow, gaps) }, angles = Object.keys(S._angles), cities = Object.keys(S._topics);
+  const seenHook = new Set(), seenEnd = new Set(), full = new Set(), pairs = new Set();
+  for (let turn = 0; turn < 10; turn++) for (const base of [krow, prow]) for (const topic of ["", ...cities]) for (const nights of topic ? [1, 3] : [2]) {
+    const r = { ...base, nights, turn, topic }, i = S._info(r, null), say = S._script(r, i), ko = base === krow;
+    assert.strictEqual(i.topic, topic || angles[turn % 5]);
     assert.strictEqual(i.scenes[0], "hook"); assert.strictEqual(i.scenes[i.scenes.length - 1], "end");
     assert(say.length === i.scenes.length && say.every((x) => x.length > 5 && !/undefined|null|NaN|\|/.test(x)), say.join(" / "));
     assert(say[0].includes(ko ? "19만 8천 원" : "約10,360円"), say[0]); // 어떤 주제든 첫 문장에 가격
-    if (!ko) assert(!/[가-힣]/.test(say.join("")), say.join(" / "));
-    if (ko && nights === 3) { seenHook.add(say[0]); seenEnd.add(say[say.length - 1]); seenList.add(i.spots.join()); full.add(say.join()); }
-    // 말하는 세 가지의 시각을 자막에서 찾아요 (배경 사진이 말에 맞춰 바뀌게)
-    const k = i.scenes.indexOf("spots"), st = S._spokenStarts(S._caps(say[k], null, 6), i.spots);
-    assert(st && st.length === i.spots.length && st.every((x, j) => !j || x > st[j - 1]), say[k]);
-    i.starts = st; i.scenes.forEach((_, j) => { // 모든 장면이 그려지고, 첫 화면에는 늘 노선과 가격
+    assert(!/\d{1,2}:\d{2}|\d시/.test(say.join(" ")), "나레이션이 시각을 읽음: " + say.join(" / "));
+    if (!ko) assert(!/[가-힣]/.test(say.join("") + S._desc(r, i).join("") + i.badge + i.tagline), say.join(" / "));
+    if (!topic) {
+      assert(i.cmp[0].hooks.some((h) => say[0].startsWith(h)), "첫 문장이 가격 비교가 아님: " + say[0]);
+      assert(i.cmp.length === 2 && i.cmp[0].kind !== i.cmp[1].kind && !i.scenes.includes("spots"), "비교 장면 두 개가 서로 달라야 해요");
+      if (ko) { seenHook.add(say[0]); seenEnd.add(say[say.length - 1]); full.add(say.join()); pairs.add(i.cmp.map((v) => v.key).join()); }
+    } else { // 말하는 세 가지의 시각을 자막에서 찾아요 (배경 사진이 말에 맞춰 바뀌게)
+      const k = i.scenes.indexOf("spots"), st = S._spokenStarts(S._caps(say[k], null, 6), i.spots);
+      assert(st && st.length === i.spots.length && st.every((x, j) => !j || x > st[j - 1]), say[k]);
+      i.starts = st;
+    }
+    i.scenes.forEach((_, j) => { // 모든 장면이 그려지고, 첫 화면에는 늘 노선과 가격
       calls.length = 0; S._draw(ctx, r, i, j ? S.COVER + 3.8 * j + 3 : 0, i.scenes.map(() => 3.8), { photos: [{ img }], items: [{ img }, null, { img }], caps: [] });
       if (!j) assert(calls.includes(ko ? "198,000" : "10,360"), "표지에 가격 없음");
+      assert(!calls.some((x) => /undefined|NaN/.test(x)), calls.join(" / "));
       if (!ko) assert(!calls.some((x) => /[가-힣]/.test(x)), "일본어 화면에 한글: " + calls.filter((x) => /[가-힣]/.test(x)));
     });
   }
-  assert.strictEqual(seenHook.size, 10); assert.strictEqual(seenEnd.size, 4); assert(seenList.size >= 7, seenList.size); assert.strictEqual(full.size, 10);
+  assert.strictEqual(seenHook.size, 10); assert.strictEqual(seenEnd.size, 4); assert.strictEqual(full.size, 10); assert.strictEqual(pairs.size, 5);
+  assert(!angles.some((k) => cities.includes(k)), "주제 이름이 겹쳐요");
   // 도시마다 이야깃거리가 다 채워져 있어요
   for (const [c, st] of Object.entries(S._story)) for (const k of ["spots", "food", "course", "near", "tips"]) {
     assert([3, 6].includes(st[k].length), c + " " + k); st[k].forEach((x) => assert(/^[^|]+\|[A-Za-z0-9 :'-]+$/.test(x), c + " " + x));

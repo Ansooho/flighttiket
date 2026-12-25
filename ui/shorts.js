@@ -283,20 +283,8 @@ window.SHORTS = (() => {
       hero(c, r, I, 1 + 0.08 * Math.max(0, 1 - Math.abs((s - 1.6) / 0.18)), 1 + 0.18 * Math.max(0, 1 - Math.abs((s - 1.7) / 0.18)));
       notePill(c, I.ja ? "直行便・大人1名 エコノミー・往復総額" : "직항 · 성인 1명 일반석 · 왕복 총액", 1180 + LOOK.oy, A(1.1).a);
     },
-    compare: (c, r, I, A, s) => { // 가격 비교: 같은 노선 다른 날짜 평균 vs 이번 특가 막대
-      const v = I.vs;
-      T(c, I.ja ? "この価格、安いの？" : "이 가격, 싼 걸까?", W / 2, 450, 80, "#fff", { ...A(0), w: 900, sh: "#000c" });
-      const pa = A(0.15); glass(c, 110, 560, 860, 640, pa.a);
-      T(c, I.ja ? `同じ路線の 他の日程 ${v.n}件と比較` : `같은 노선 다른 날짜 ${v.n}개와 비교`, W / 2, 625, 36, SOFT, { ...pa, w: 600 });
-      const mx = Math.max(v.avg, r.price), base = 1090, HB = 330;
-      [[I.ja ? "他の日の平均" : "다른 날짜 평균", v.avg, "#8f98c2", 330], [I.ja ? "今回の特価" : "이번 특가", r.price, null, 750]].forEach(([lab, val, col, x], k) => {
-        const g = ease((s - 0.4 - k * 0.35) / 0.6), h = (HB * val) / mx * g;
-        if (h > 2) rr(c, x - 95, base - h, 190, h, 20, col || gold(c, base - h / 2, h), null, !col);
-        T(c, I.m(Math.round(val / 1000) * 1000), x, base - h - 40, k ? 54 : 46, k ? G1 : "#fff", { a: clamp(g * 2), w: 900, sh: "#000" });
-        T(c, lab, x, base + 50, 38, k ? G1 : SOFT, { a: pa.a, w: 700 });
-      });
-      sticker(c, I.ja ? `▼ ${I.m(v.save)}（${v.pct}%）お得` : `▼ ${won(v.save)}원 (${v.pct}%) 싸요`, W / 2, 1290, -0.05, "#22c55e", "#06240f", (s - 1.5) / 0.35);
-    },
+    compare: (c, r, I, A, s) => cmpScene(c, r, I, A, s, I.cmp[0]), // 가격 비교: 이번 영상의 이야기
+    compare2: (c, r, I, A, s) => cmpScene(c, r, I, A, s, I.cmp[1]), // 가격 비교: 다른 방법으로 한 번 더
     dates: (c, r, I, A, s) => { // 일정: 탑승권 두 장이 양옆에서 들어옴 (편명 포함)
       T(c, I.ja ? "いつ 出発？" : "언제 떠나요?", W / 2, 470, 84, "#fff", { ...A(0), w: 900, sh: "#000c" });
       ticket(c, 590, I.ja ? "行き" : "가는 날", `${r.dep} → ${r.arr}`, I.od, -1, (s - 0.2) / 0.5, I.fo, I.to);
@@ -348,7 +336,57 @@ window.SHORTS = (() => {
       if (I.fx) T(c, I.fx, W / 2, 1680, 28, "#ffffffcc", { a: A(1.2).a, w: 600, sh: "#000" });
     },
   };
-  const MIN = { hook: 3.4, compare: 4.2, dates: 3.6, spots: 4.2, end: 3.8 }; // 장면 최소 길이(초)
+  const fitT = (c, t, max, w) => { c.save(); c.font = `900 ${max}px ${FONT}`; const k = Math.min(max, (max * w) / Math.max(1, c.measureText(t).width)); c.restore(); return k; };
+  // 가격 비교 장면 한 개. v: storiesOf() 의 이야기 하나 (v.kind 에 따라 막대 두 개 / 날짜별 막대 / 가까운 날짜 목록)
+  function cmpScene(c, r, I, A, s, v) {
+    T(c, v.title, W / 2, 450, fitT(c, v.title, 80, 960), "#fff", { ...A(0), w: 900, sh: "#000c" });
+    const pa = A(0.15); glass(c, 90, 540, 900, 670, pa.a);
+    T(c, v.sub, W / 2, 595, fitT(c, v.sub, 34, 840), SOFT, { ...pa, w: 600 });
+    CMP[v.kind](c, r, I, s, v, pa);
+    sticker(c, v.sticker, W / 2, 1290, -0.04, v.good ? "#22c55e" : "#dfe4ff", v.good ? "#06240f" : "#12163a", (s - 1.5) / 0.35);
+  }
+  const CMP = {
+    bars: (c, r, I, s, v, pa) => { // 비교 대상 하나와 이번 가격
+      const mx = Math.max(v.val, r.price), base = 1090, HB = 360;
+      [[v.lab, v.val, "#8f98c2", 320], [I.ja ? "この日程" : "이 날짜", r.price, null, 760]].forEach(([lab, val, col, x], k) => {
+        const g = ease((s - 0.4 - k * 0.35) / 0.6), h = (HB * val) / mx * g;
+        if (h > 2) rr(c, x - 95, base - h, 190, h, 20, col || gold(c, base - h / 2, h), null, !col);
+        T(c, I.m(val), x, base - h - 40, k ? 56 : 48, k ? G1 : "#fff", { a: clamp(g * 2), w: 900, sh: "#000" });
+        T(c, lab, x, base + 55, fitT(c, lab, 40, 400), k ? G1 : SOFT, { a: pa.a, w: 700 });
+      });
+    },
+    chart: (c, r, I, s, v, pa) => { // 출발 날짜 순서대로 세운 막대. 이번 날짜만 강조색
+      const x0 = 150, w = 780, base = 1110, HB = 330, n = v.all.length, step = w / n, mx = Math.max(...v.all.map((x) => x.p));
+      T(c, v.range, W / 2, 650, fitT(c, v.range, 34, 840), "#fff", { ...pa, w: 700 });
+      let me = null;
+      v.all.forEach((x, i) => {
+        const g = ease((s - 0.3 - (i / n) * 0.6) / 0.5), h = ((HB * x.p) / mx) * g, cx = x0 + step * (i + 0.5), bw = Math.min(70, step * 0.72);
+        if (x.me) me = { cx, h, g };
+        if (h > 2) rr(c, cx - bw / 2, base - h, bw, h, Math.min(12, bw / 3), x.me ? gold(c, base - h / 2, h) : "#8f98c2aa", null, x.me);
+      });
+      const edge = (x, cx) => { if (Math.abs(cx - me.cx) > 190) T(c, I.day(x.d), cx, base + 50, 32, SOFT, { a: pa.a, w: 600 }); };
+      edge(v.all[0], x0 + 60); edge(v.all[n - 1], x0 + w - 60);
+      const lx = Math.min(x0 + w - 90, Math.max(x0 + 90, me.cx));
+      T(c, I.day(r.dep_date), lx, base + 50, 40, G1, { a: pa.a, w: 900 });
+      // 가격은 막대들 위에 (옆의 높은 막대와 겹치지 않게), 이번 날짜 막대까지 선으로 이어요
+      const top = base - HB - 45, a = clamp(me.g * 2);
+      c.save(); c.globalAlpha *= a; c.strokeStyle = G1; c.lineWidth = 4; c.setLineDash([8, 8]); c.beginPath(); c.moveTo(me.cx, top + 34); c.lineTo(me.cx, base - me.h - 6); c.stroke(); c.restore();
+      T(c, I.m(r.price), Math.min(x0 + w - 120, Math.max(x0 + 120, me.cx)), top, 54, G1, { a, w: 900, sh: "#000" });
+    },
+    rows: (c, r, I, s, v) => { // 가까운 날짜를 날짜 순서대로 한 줄씩
+      const n = v.all.length, lh = 112, y0 = 915 - (lh * (n - 1)) / 2;
+      v.all.forEach((x, i) => {
+        const p = (s - 0.3 - i * 0.18) / 0.4, k = ease(p), y = y0 + i * lh; if (k <= 0) return;
+        c.save(); c.globalAlpha *= clamp(p * 3); c.translate((1 - k) * 300, 0);
+        rr(c, 125, y - 48, 830, 96, 26, x.me ? gold(c, y, 96) : "#ffffff1c", null, x.me);
+        const f = x.me ? NAVY : "#fff";
+        T(c, I.day(x.d), 160, y + 2, 44, f, { al: "left", w: 800 }); T(c, I.m(x.p), 630, y + 2, x.me ? 54 : 46, f, { al: "right", w: 900 });
+        const tag = x.me ? (I.ja ? "この日程" : "이 날짜") : "+" + I.m(x.p - r.price); T(c, tag, 925, y + 2, fitT(c, tag, 38, 270), x.me ? NAVY : "#ff9aa8", { al: "right", w: 800 });
+        c.restore();
+      });
+    },
+  };
+  const MIN = { hook: 3.4, compare: 4.2, compare2: 4.2, dates: 3.6, spots: 4.2, end: 3.8 }; // 장면 최소 길이(초)
 
   // ---------- 표지 (영상 첫 화면 = 유튜브가 고르는 대표 장면, 썸네일 사진) ----------
   // 처음부터 모든 글자가 다 보이는 한 장. 첫 장면처럼 글자가 떠오르기 전의 빈 화면이 대표 사진이 되지 않게 해요.
@@ -381,7 +419,7 @@ window.SHORTS = (() => {
     const raw = c.measureText(txt).width, k = Math.min(1, 860 / raw), w = raw * k + 90; c.restore(); // 길면 글자를 줄여요
     rr(c, W / 2 - w / 2, HERO.dates - 60, w, 120, 60, gold(c, HERO.dates, 120), null, true);
     T(c, txt, W / 2, HERO.dates + 2, 60 * k, NAVY, { w: 900 });
-    if (I.vs) T(c, I.ja ? `他の日の平均より ${I.m(I.vs.save)} お得` : `다른 날짜 평균보다 ${won(I.vs.save)}원 싸요`, W / 2, HERO.vs, 52, "#fff", { w: 900, sh: "#000", blur: 20 });
+    if (I.claim) T(c, I.claim, W / 2, HERO.vs, fitT(c, I.claim, 52, 960), "#fff", { w: 900, sh: "#000", blur: 20 });
   }
   function cover(c, r, I, media) {
     const ph = media && media.photos && media.photos[0];
@@ -489,7 +527,9 @@ window.SHORTS = (() => {
   }
   const isWeekend = (r) => ["금", "토", "일"].includes(r.dwk) || ["토", "일"].includes(r.rwk);
   // ---------- 주제 (같은 도시라도 영상마다 다른 이야기) ----------
-  // 도시마다 몇 번째 영상인지(row.turn)에 따라 다섯 주제를 돌아가며 써요. 색·배치·문장·배경음도 같은 숫자로 바뀌어요.
+  // 기본은 가격 비교 이야기(ANGLES). 도시마다 몇 번째 영상인지(row.turn)에 따라 다섯 가지를 돌아가며 써요. 색·배치·문장·배경음도 같은 숫자로 바뀌어요.
+  const ANGLES = { avg: "평균과 비교", rank: "날짜별 가격 순위", high: "가장 비싼 날과 비교", close: "가까운 날짜와 비교", week: "주말 출발과 비교" };
+  // 여행지 이야기는 영상 창에서 직접 고르거나, 비교할 다른 날짜 가격이 모자랄 때만 써요.
   const TOPICS = {
     deal: { name: "특가·볼거리", desc: "볼거리", descJa: "見どころ" },
     food: { name: "먹거리", desc: "먹거리", descJa: "グルメ" },
@@ -616,20 +656,110 @@ window.SHORTS = (() => {
     })[topic];
     return { topic, title, badge, tagline, labels, spots: items.map((x) => x.split("|")[0]), queries: items.map((x) => x.split("|")[1]) };
   }
-  // 같은 노선의 다른 날짜 가격 (화면에 있는 검색 결과에서). 같은 숙박 수가 3개 이상이면 그것만, 아니면 숙박 수와 상관없이.
-  // rows: [{dep, arr, nights, dep_date, price}]  ->  [가격]
+  // 같은 노선의 다른 날짜 가격 (저장된 검색 결과에서). 같은 숙박 수가 3개 이상이면 그것만, 아니면 숙박 수와 상관없이 날짜마다 가장 싼 것.
+  // 검색한 날이 이 표와 14일 넘게 차이 나는 가격은 빼고, 출발일이 가까운 30개까지만 비교해요.
+  // rows: [{dep, arr, nights, dep_date, price, scanned_at, partial}]  ->  날짜순 [{d, n, p, at, partial}]
+  const PEER_AGE = 14, PEER_MAX = 30;
+  const dayGap = (a, b) => Math.abs(Date.parse(a.slice(0, 10)) - Date.parse(b.slice(0, 10))) / 864e5;
   function peersOf(rows, r) {
     const t = new Date(), today = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
-    const all = (rows || []).filter((x) => x && x.dep === r.dep && x.arr === r.arr && x.dep_date !== r.dep_date && x.dep_date >= today && Number(x.price) > 0);
-    const same = all.filter((x) => Number(x.nights) === Number(r.nights));
-    return (same.length >= 3 ? same : all).map((x) => Number(x.price));
+    const all = (rows || []).filter((x) => x && x.dep === r.dep && x.arr === r.arr && x.dep_date !== r.dep_date && x.dep_date >= today && Number(x.price) > 0
+      && x.scanned_at && r.scanned_at && dayGap(x.scanned_at, r.scanned_at) <= PEER_AGE);
+    const same = all.filter((x) => Number(x.nights) === Number(r.nights)), byDay = new Map();
+    for (const x of same.length >= 3 ? same : all) {
+      const p = Number(x.price), had = byDay.get(x.dep_date);
+      if (!had || p < had.p) byDay.set(x.dep_date, { d: x.dep_date, n: Number(x.nights), p, at: x.scanned_at.slice(0, 10), partial: !!x.partial });
+    }
+    return [...byDay.values()].sort((a, b) => dayGap(a.d, r.dep_date) - dayGap(b.d, r.dep_date)).slice(0, PEER_MAX).sort((a, b) => (a.d < b.d ? -1 : 1));
   }
-  // 다른 날짜 평균보다 5% 이상(최소 5천 원) 싸면 비교 장면을 넣어요. {avg, save, pct, n, best}
-  function versus(r) {
-    const ps = (r.peers || []).filter((x) => x > 0); if (ps.length < 3) return null;
-    const avg = ps.reduce((a, b) => a + b, 0) / ps.length, save = Math.round((avg - r.price) / 1000) * 1000;
-    if (save < Math.max(5000, avg * 0.05)) return null;
-    return { avg: Math.round(avg), save, pct: Math.round(((avg - r.price) / avg) * 100), n: ps.length, best: r.price <= Math.min(...ps) };
+  // 가격 비교 이야기들. 비교할 날짜가 3개보다 적으면 null.
+  // good: 이 표가 유리하게 나온 이야기. 유리하지 않으면 화면과 말도 있는 그대로 (rank 만 good 이 아니어도 쓸 수 있어요).
+  // 각 이야기: {key, kind(장면 모양), good, badge, title, sub, sticker, claim(첫 화면 한 줄), tagline(유튜브 제목), hooks, says, desc}
+  const wdOf = (d) => new Date(d + "T00:00:00Z").getUTCDay(), offDay = (d) => [5, 6, 0].includes(wdOf(d)); // 금·토·일 출발
+  function storiesOf(r, x) { // x: info() 의 {ja, m, an}
+    const ps = r.peers || []; if (ps.length < 3) return null;
+    const { ja, m, an } = x, L = (ko, j) => (ja ? j : ko), say = (v) => (ja ? jaSay(r, v) : pSpeech(v));
+    const day = (d) => { const [, mm, dd] = d.split("-"); return L(`${+mm}월 ${+dd}일`, `${+mm}月${+dd}日`); };
+    const R = (v) => Math.round(v / 1000) * 1000, mean = (a) => R(a.reduce((t, v) => t + v.p, 0) / a.length);
+    const worth = (save, of) => save >= Math.max(5000, of * 0.05), pct = (save, of) => Math.round((save / of) * 100);
+    const pr = say(r.price), n = ps.length, total = n + 1, mixed = ps.some((v) => v.n !== r.nights);
+    const all = [...ps, { d: r.dep_date, p: r.price, at: (r.scanned_at || "").slice(0, 10), me: true }].sort((a, b) => (a.d < b.d ? -1 : 1));
+    const seen = all.map((v) => v.at).filter(Boolean).sort(), when = seen[0] === seen[seen.length - 1] ? md(seen[0]) : `${md(seen[0])}~${md(seen[seen.length - 1])}`;
+    const sub = L(`같은 노선 다른 날짜 ${n}개 · ${mixed ? "숙박 일수 섞음" : `${r.nights}박 ${r.nights + 1}일`} · ${when} 검색`, `同じ路線の 他の日程 ${n}件・${mixed ? "泊数は 混在" : `${r.nights}泊${r.nights + 1}日`}・${when} 検索`);
+    const out = {}, by = (a, b) => (b.p < a.p ? b : a), low = ps.reduce(by), under = r.price < mean(ps); // under: 평균보다 비싼 표는 "비싼 날보다 싸다"고 자랑하지 않아요
+    { // 다른 날짜 평균
+      const val = mean(ps), save = val - r.price, k = pct(save, val);
+      out.avg = { kind: "bars", good: worth(save, val), val, save, pct: k, lab: L("다른 날짜 평균", "他の日の 平均"),
+        badge: L("다른 날짜와 가격 비교", "他の日程と 価格比較"), title: L("이 가격, 싼 걸까?", "この価格、安いの？"),
+        sticker: L(`▼ ${m(save)} (${k}%) 싸요`, `▼ ${m(save)}（${k}%）お得`), claim: L(`다른 날짜 평균보다 ${m(save)} 싸요`, `他の日の平均より ${m(save)} お得`),
+        tagline: L(`평균보다 ${k}% 저렴`, `平均より${k}%お得`),
+        hooks: [L(`${an} 왕복 ${pr}, 다른 날짜 평균보다 ${k}퍼센트 싸요!`, `${an}往復 ${pr}！ 他の日の 平均より ${k}パーセント 安い！`), L(`${an} 왕복이 ${pr}? 이 가격, 진짜 싼 걸까요?`, `${an}往復が、 ${pr}？ この価格、 本当に 安いの？`)],
+        says: [L(`다른 날짜 ${n}개는 평균 ${say(val)}인데, 이 날짜는 ${say(save)} 더 싸요. 둘이 가면 ${say(save * 2)} 차이예요!`, `他の ${n}件の 日程は 平均 ${say(val)}。 この日程は ${say(save)} お得です。 2人なら ${say(save * 2)}の 差！`),
+          L(`다른 날에 가면 평균 ${say(val)}. 이 날짜로 가면 ${say(save)}을 아낄 수 있어요.`, `他の日なら 平均 ${say(val)}。 この日程なら ${say(save)} 節約できます。`)],
+        desc: L(`같은 노선 다른 날짜 ${n}개 평균 ${m(val)}보다 ${m(save)}(${k}%) 싸요`, `同じ路線の他の日程${n}件の平均 ${m(val)} より ${m(save)}（${k}%）お得`) };
+    }
+    { // 날짜별 가격 순위
+      const rank = 1 + ps.filter((v) => v.p < r.price).length, best = rank === 1, good = rank <= Math.ceil(total * 0.3), gap = Math.abs(low.p - r.price);
+      const nth = L(`${total}개 날짜 중 ${rank}번째로 싸요`, `${total}件中 ${rank}番目に 安い`), top = L(`검색한 ${total}개 날짜 중 최저가`, `検索した ${total}件で 最安値`);
+      const cheapest = L(`제일 싼 날은 ${day(low.d)}, ${say(low.p)}이에요.`, `一番 安いのは ${day(low.d)}の ${say(low.p)}です。`);
+      const lo = Math.min(low.p, r.price), hi = Math.max(r.price, ...ps.map((v) => v.p));
+      out.rank = { kind: "chart", good, all, rank, best, range: L(`최저 ${m(lo)} ~ 최고 ${m(hi)}`, `最安 ${m(lo)} 〜 最高 ${m(hi)}`),
+        badge: L("날짜별 가격 비교", "日付別の 価格比較"), title: L("언제 가야 쌀까?", "いつ 行くのが 安い？"),
+        sticker: best ? L(`${total}개 날짜 중 최저가!`, `${total}件の 日程で 最安値！`) : good ? nth : L(`최저가와 ${m(gap)} 차이`, `最安値との 差 ${m(gap)}`), claim: best ? top : good ? nth : "",
+        tagline: best ? L(`${total}개 날짜 중 최저가`, `${total}日程で最安値`) : L("날짜별 가격 비교", "日付別の価格比較"),
+        hooks: best ? [L(`${an} 왕복 ${pr}! ${total}개 날짜 중에 제일 싸요!`, `${an}往復 ${pr}！ ${total}件の 日程で 一番 安い！`), L(`${total}개 날짜를 비교해서 찾은 ${an} 최저가! 왕복 ${pr}!`, `${total}件の 日程を 比べて 見つけた 最安値！ ${an}往復 ${pr}！`)]
+          : [good ? L(`${an} 왕복 ${pr}! ${total}개 날짜 중에 ${rank}번째로 싸요!`, `${an}往復 ${pr}！ ${total}件中 ${rank}番目に 安い！`) : L(`${an} 왕복 ${pr}! 다른 날짜와 비교해 봤어요.`, `${an}往復 ${pr}！ 他の日程と 比べてみました。`), L(`${an}, 언제 가야 쌀까요? 이 날짜는 왕복 ${pr}!`, `${an}、 いつ 行くのが 安い？ この日程は 往復 ${pr}！`)],
+        says: best ? [L(`${total}개 날짜를 늘어놓고 보면 이 날짜가 제일 싸요.`, `${total}件の 日程を 並べてみると、 この日程が 一番 安いです。`) + (gap ? L(` 그다음으로 싼 ${day(low.d)}보다도 ${say(gap)} 싸요.`, ` 次に 安い ${day(low.d)}より ${say(gap)} お得です。`) : "")]
+          : good ? [L(`${total}개 날짜 중에 ${rank}번째로 싼 가격이에요. ${cheapest}`, `${total}件の 日程の中で ${rank}番目に 安い 価格です。 ${cheapest}`)]
+            : [L(`${cheapest} 이 날짜는 그보다 ${say(gap)} 비싸니, 날짜를 옮길 수 있으면 같이 비교해 보세요.`, `${cheapest} この日程は それより ${say(gap)} 高いので、 日程を 変えられるなら 比べてみてください。`)],
+        desc: best ? L(`검색한 ${total}개 날짜 중 최저가`, `検索した${total}件の日程で最安値`) : L(`검색한 ${total}개 날짜 중 ${rank}번째로 싼 가격 (최저가 ${md(low.d)} 출발 ${m(low.p)})`, `検索した${total}件の日程で${rank}番目に安い価格（最安 ${md(low.d)}発 ${m(low.p)}）`) };
+    }
+    { // 가장 비싼 날. 여행사 응답을 다 받기 전 값(partial)은 실제보다 비쌀 수 있어서 빼요
+      const full = ps.filter((v) => !v.partial), hi = full.length ? full.reduce((a, b) => (b.p > a.p ? b : a)) : null, save = hi ? hi.p - r.price : 0;
+      if (hi) out.high = { kind: "bars", good: under && worth(save, hi.p), val: hi.p, save, pct: pct(save, hi.p), lab: L(`${x.day(hi.d)} 출발`, `${x.day(hi.d)}発`),
+        badge: L("날짜만 바꿔도 이 차이", "日程だけで この差"), title: L("비싼 날엔 얼마?", "高い日は いくら？"),
+        sticker: L(`▼ ${m(save)} 차이`, `▼ ${m(save)}の 差`), claim: L(`가장 비싼 날보다 ${m(save)} 싸요`, `一番 高い日より ${m(save)} お得`), tagline: L(`비싼 날보다 ${m(save)}↓`, `高い日より${m(save)}お得`),
+        hooks: [L(`${an} 왕복 ${pr}! 날짜만 바꿔도 ${say(save)} 차이가 나요!`, `${an}往復 ${pr}！ 日程を 変えるだけで ${say(save)}の 差！`), L(`같은 ${an}인데 ${say(save)}이나 차이가 나요! 이 날짜는 왕복 ${pr}!`, `同じ ${an}行きで ${say(save)}の 差！ この日程は 往復 ${pr}！`)],
+        says: [L(`제일 비싼 ${day(hi.d)}에 떠나면 ${say(hi.p)}. 이 날짜를 고르면 ${say(save)}을 아껴요.`, `一番 高い ${day(hi.d)}発は ${say(hi.p)}。 この日程なら ${say(save)} 節約できます。`),
+          L(`같은 노선인데 ${day(hi.d)}엔 ${say(hi.p)}이에요. 이 날짜보다 ${say(save)} 더 비싸요.`, `同じ路線でも ${day(hi.d)}発は ${say(hi.p)}。 この日程より ${say(save)} 高いです。`)],
+        desc: L(`가장 비싼 ${md(hi.d)} 출발 ${m(hi.p)}보다 ${m(save)} 싸요`, `一番高い ${md(hi.d)}発 ${m(hi.p)} より ${m(save)} お得`) };
+    }
+    { // 출발일이 3일 안쪽으로 가까운 날짜
+      const near = ps.filter((v) => dayGap(v.d, r.dep_date) <= 3).sort((a, b) => dayGap(a.d, r.dep_date) - dayGap(b.d, r.dep_date)).slice(0, 4), low = near.length ? near.reduce(by) : null, save = low ? low.p - r.price : 0;
+      if (near.length >= 2) {
+        const hi = Math.max(...near.map((v) => v.p)), span = low.p === hi ? say(hi) : L(`${say(low.p)}에서 ${say(hi)}`, `${say(low.p)}から ${say(hi)}`);
+        out.close = { kind: "rows", good: worth(save, low.p), save, all: all.filter((v) => v.me || near.some((q) => q.d === v.d)),
+          badge: L("가까운 날짜와 가격 비교", "近い日程と 価格比較"), title: L("며칠 차이로 이 가격", "数日の差で この価格"),
+          sticker: L(`가까운 날짜보다 ${m(save)} 이상 싸요`, `近い日程より ${m(save)}以上 お得`), claim: L(`가까운 날짜보다 ${m(save)} 이상 싸요`, `近い日程より ${m(save)}以上 お得`), tagline: L("가까운 날짜보다 저렴", "近い日程より安い"),
+          hooks: [L(`${an} 왕복 ${pr}! 가까운 날짜는 더 비싸요!`, `${an}往復 ${pr}！ 近い日程は もっと 高いです！`), L(`며칠 차이로 ${an} 왕복이 ${pr}!`, `数日の差で ${an}往復が ${pr}！`)],
+          says: [L(`가까운 날짜는 ${span}이에요. 이 날짜가 적어도 ${say(save)} 더 싸요.`, `近い日程は ${span}です。 この日程が 少なくとも ${say(save)} お得です。`),
+            L(`날짜를 며칠만 옮겨도 ${span}이 돼요. 이 날짜를 놓치지 마세요!`, `数日 ずらすと ${span}に なります。 この日程を お見逃しなく！`)],
+          desc: L(`3일 안쪽 다른 날짜보다 ${m(save)} 이상 싸요`, `前後3日以内の日程より ${m(save)}以上お得`) };
+      }
+    }
+    { // 금·토·일 출발 평균 (이 표도 금·토·일 출발이면 다른 금·토·일과 비교)
+      const g = ps.filter((v) => offDay(v.d)), mine = offDay(r.dep_date), val = g.length ? mean(g) : 0, save = val - r.price;
+      if (g.length >= 2) out.week = { kind: "bars", good: under && worth(save, val), val, save, pct: pct(save, val), lab: mine ? L("다른 금·토·일 평균", "他の 金土日 平均") : L("금·토·일 출발 평균", "金土日発の 平均"),
+        badge: mine ? L("주말 출발 가격 비교", "週末発の 価格比較") : L("주말·평일 가격 비교", "週末と平日の 価格比較"), title: mine ? L("주말 출발인데 이 가격", "週末発で この価格") : L("평일에 가면 얼마나 쌀까?", "平日発なら いくら 安い？"),
+        sticker: L(`▼ ${m(save)} 싸요`, `▼ ${m(save)} お得`), claim: mine ? L(`다른 주말 출발보다 평균 ${m(save)} 싸요`, `他の週末発より 平均 ${m(save)} お得`) : L(`주말 출발보다 평균 ${m(save)} 싸요`, `週末発より 平均 ${m(save)} お得`),
+        tagline: mine ? L("주말 출발 특가", "週末発セール") : L("주말보다 싼 평일 출발", "週末より安い平日発"),
+        hooks: mine ? [L(`주말에 떠나는 ${an} 왕복이 ${pr}!`, `週末発の ${an}往復が ${pr}！`), L(`${an} 왕복 ${pr}! 다른 주말보다 ${say(save)} 싸요!`, `${an}往復 ${pr}！ 他の 週末より ${say(save)} お得！`)]
+          : [L(`${an}, 평일에 떠나면 왕복 ${pr}!`, `${an}、 平日発なら 往復 ${pr}！`), L(`${an} 왕복 ${pr}! 주말 출발보다 ${say(save)} 싸요!`, `${an}往復 ${pr}！ 週末発より ${say(save)} お得！`)],
+        says: [mine ? L(`다른 금토일 출발은 평균 ${say(val)}이에요. 똑같이 주말에 떠나는데 ${say(save)} 더 싸요.`, `他の 金土日発は 平均 ${say(val)}。 同じ 週末発でも ${say(save)} お得です。`)
+          : L(`금토일에 떠나면 평균 ${say(val)}이에요. 평일에 떠나는 이 날짜는 ${say(save)} 더 싸요.`, `金土日発は 平均 ${say(val)}。 平日発の この日程は ${say(save)} お得です。`)],
+        desc: L(`${mine ? "다른 " : ""}금·토·일 출발 평균 ${m(val)}보다 ${m(save)} 싸요`, `${mine ? "他の" : ""}金土日発の平均 ${m(val)} より ${m(save)} お得`) };
+    }
+    for (const [k, v] of Object.entries(out)) { v.key = k; v.sub = sub; }
+    return out;
+  }
+  // 이번 영상에서 할 비교 이야기 [첫 번째, 두 번째(없을 수도)]. 유리한 이야기 중에서 순서대로 돌고, 하나도 없으면 날짜별 순위를 있는 그대로.
+  function pickStories(r, x, turn) {
+    const S = storiesOf(r, x); if (!S) return [];
+    const good = Object.keys(ANGLES).filter((k) => S[k] && S[k].good); if (!good.length) return [S.rank];
+    const a = S[good.includes(r.topic) ? r.topic : good[turn % good.length]], from = good.indexOf(a.key);
+    const rest = good.map((_, i) => S[good[(from + 1 + i) % good.length]]).filter((v) => v !== a);
+    const b = rest.find((v) => v.kind !== a.kind) || (a.key !== "rank" ? S.rank : rest[0]); // 모양이 다른 장면을 먼저
+    return b ? [a, b] : [a];
   }
   function info(r, delta) {
     const ja = toKorea(r); // 일본 출발(한국행)은 일본 시청자용 일본어 영상
@@ -637,12 +767,17 @@ window.SHORTS = (() => {
     const m = ja ? (n) => jaMoney(r, n) : (n) => won(n) + "원";
     const tag = drop ? { text: ja ? `▼ ${m(drop.abs)} 値下げ` : `▼ ${won(drop.abs)}원 내림`, bg: "#22c55e", fg: "#06240f" }
       : r.ok ? { text: ja ? "基準価格以下の特価" : "기준가 이하 특가", bg: "#ff4d5e", fg: "#fff" } : null;
-    const vs = versus(r), turn = r.turn || 0, plan = planOf(r, ja, turn), air = airline(r, ja);
+    const turn = r.turn || 0, air = airline(r, ja), an = ja ? JA_CITY[r.arr] || r.an : r.an;
+    const day = (d) => { const w = "日月火水木金土"[wdOf(d)], k = "일월화수목금토"[wdOf(d)]; return `${md(d)}(${ja ? w : k})`; };
+    const cmp = pickStories(r, { ja, m, an, day }, turn), a = cmp[0];
+    // 여행지 이야기는 직접 골랐거나 비교할 가격이 없을 때만
+    const city = !a || TOPICS[r.topic], plan = city ? planOf(r, ja, turn) : { topic: a.key, badge: a.badge, tagline: a.tagline, spots: null, labels: null, queries: [], title: "" };
+    const scenes = city ? ORDER[plan.topic] : turn % 2 ? ["hook", "compare", "dates", "compare2", "end"] : ["hook", "compare", "compare2", "dates", "end"];
     const out = flightOf(r.out_flight, ja), inn = flightOf(r.in_flight, ja);
     const fl = (f) => (f ? [(ja ? JA_AIR : AIR)[(f.match(/^[A-Z0-9]{2}/) || [])[0]], f].filter(Boolean).join(" ") : "");
     const wk = (w) => (ja ? jaWd(w) : w), n = r.nights;
     return {
-      ja, dn: ja ? JA_CITY[r.dep] || r.dn : r.dn, an: ja ? JA_CITY[r.arr] || r.an : r.an,
+      ja, dn: ja ? JA_CITY[r.dep] || r.dn : r.dn, an, day,
       num: ja ? (x) => jaNum(r, x) : won, unit: ja ? jaUnit(r) : "원", m,
       stay: ja ? `${n}泊${n + 1}日` : `${n}박 ${n + 1}일`, stay1: ja ? `${n}泊${n + 1}日` : `${n}박${n + 1}일`,
       // 엔화 환산 근거 (화면 아래 작은 글씨): "₩198,000・1円=9.46ウォン（12/17 欧州中央銀行）"
@@ -650,15 +785,18 @@ window.SHORTS = (() => {
       scan: fmtScan(r.scanned_at), price: ja ? jaNum(r, r.price) : won(r.price), od: `${md(r.dep_date)}(${wk(r.dwk)})`, rd: `${md(r.ret_date)}(${wk(r.rwk)})`, drop, tag, air, weekend: isWeekend(r),
       turn, topic: plan.topic, badge: plan.badge, tagline: plan.tagline, listTitle: plan.title, labels: plan.labels, queries: plan.queries,
       look: { pal: turn % PALS.length, oy: turn % 2 ? 150 : 0, big: Math.floor(turn / 2) % 2 === 1, cut: turn % 3, bgm: turn % 4 },
-      fo: fl(out.no), fi: fl(inn.no), to: out.time, ti: inn.time, vs, spots: plan.spots,
-      scenes: ORDER[plan.topic].filter((k) => (k !== "compare" || vs) && (k !== "spots" || plan.spots)),
+      fo: fl(out.no), fi: fl(inn.no), to: out.time, ti: inn.time, cmp, claim: a && a.good ? a.claim : "", spots: plan.spots,
+      scenes: scenes.filter((k) => (k !== "compare" || a) && (k !== "compare2" || cmp[1]) && (k !== "spots" || plan.spots)),
     };
   }
+  // 첫 문장: 여행지 이야기는 open 에서, 가격 비교는 이야기에 딸린 말에서. 비교 장면의 말도 영상마다 돌려 써요.
+  const hookOf = (I, open) => { const a = open[I.topic] || I.cmp[0].hooks; return a[Math.floor(I.turn / 5) % a.length]; };
+  const sayCmp = (I) => { const [a, b] = I.cmp.map((v) => v.says[Math.floor(I.turn / 5) % v.says.length]); return { compare: a, compare2: b }; };
   // 장면마다 나레이션 한 문장 (I.scenes 순서와 같아요)
   function script(r, I) {
     if (I.ja) return scriptJa(r, I);
     // 첫 문장이 turn 0 의 말. 도시마다 영상 번호(I.turn)가 올라가면 다른 말로 바꿔 써요.
-    const pr = pSpeech(r.price), n = r.nights, v = I.vs, S = I.spots, L = I.labels, an = r.an, pick = (a, k = I.turn) => a[k % a.length];
+    const pr = pSpeech(r.price), n = r.nights, S = I.spots, L = I.labels, an = r.an, pick = (a, k = I.turn) => a[k % a.length];
     const open = {
       deal: [`${an} 왕복이 ${pr}?`, `${an} 항공권 찾고 있었다면, 왕복 ${pr}!`, `이번엔 ${an}! 왕복 ${pr}!`],
       food: [`${an} 먹방 여행, 왕복 ${pr}이면 떠나요!`, `배고플 때 보면 안 되는 ${an} 특가! 왕복 ${pr}!`],
@@ -675,11 +813,8 @@ window.SHORTS = (() => {
       tips: () => `공항에선 ${S[0]}, 준비물은 ${S[1]}, 기념품은 ${S[2]}! 이것만 기억하세요.`,
     }[I.topic];
     const say = {
-      hook: pick(open[I.topic], Math.floor(I.turn / 5)) + " " + (I.drop ? `지난번보다 ${pSpeech(I.drop.abs)} 더 내렸어요!` : r.ok ? "기준가 아래로 떨어진 특가예요!" : "지금 이 가격이에요!"),
-      compare: v && pick([
-        `같은 노선 다른 날짜는 평균 ${pSpeech(Math.round(v.avg / 1000) * 1000)}인데, 이 날짜는 ${pSpeech(v.save)} 더 싸요.`,
-        `얼마나 싼 거냐고요? 다른 날짜 평균보다 ${pSpeech(v.save)} 아낄 수 있어요.`,
-      ]) + (v.best ? ` ${v.n + 1}개 날짜 중에 제일 싸요!` : ""),
+      hook: hookOf(I, open) + " " + (I.drop ? `지난번보다 ${pSpeech(I.drop.abs)} 더 내렸어요!` : r.ok ? "기준가 아래로 떨어진 특가예요!" : open[I.topic] ? "지금 이 가격이에요!" : ""),
+      ...sayCmp(I),
       dates: pick([
         `${air} ${go}에 떠나서 ${back}에 돌아오는 ${n}박 ${n + 1}일.`,
         `날짜는 ${go} 출발, ${back} 도착! ${air} 다녀오는 ${n}박 ${n + 1}일이에요.`,
@@ -693,11 +828,11 @@ window.SHORTS = (() => {
         `여러분이라면 누구랑 갈래요? 댓글로 알려 주시고, 구독하고 다음 특가도 받아 보세요!`,
       ]),
     };
-    return I.scenes.map((k) => say[k]);
+    return I.scenes.map((k) => say[k].trim());
   }
   // 일본어 나레이션. 자막이 말에 맞춰 나오도록 구절 사이를 띄어 써요 (자막에는 띄어쓰기 없이 붙여서 보여 줘요).
   function scriptJa(r, I) {
-    const n = r.nights, v = I.vs, d = (x, w) => { const [, mm, dd] = x.split("-"); return `${+mm}月${+dd}日 ${jaWd(w)}曜日`; };
+    const n = r.nights, d = (x, w) => { const [, mm, dd] = x.split("-"); return `${+mm}月${+dd}日 ${jaWd(w)}曜日`; };
     const pr = jaSay(r, r.price), S = I.spots, L = I.labels, an = I.an, pick = (a, k = I.turn) => a[k % a.length];
     const open = {
       deal: [`${an}往復が、 ${pr}？`, `${an}行きを 探しているなら、 往復 ${pr}！`, `今回は ${an}！ 往復 ${pr}！`],
@@ -715,11 +850,8 @@ window.SHORTS = (() => {
       tips: () => `空港からは ${S[0]}、 準備するのは ${S[1]}、 お土産は ${S[2]}！`,
     }[I.topic];
     const say = {
-      hook: pick(open[I.topic], Math.floor(I.turn / 5)) + " " + (I.drop ? `前回より ${jaSay(r, I.drop.abs)} 値下がり！` : r.ok ? "基準価格を 下回る 特価です！" : "今 この価格です！"),
-      compare: v && pick([
-        `同じ路線の 他の日程は 平均 ${jaSay(r, Math.round(v.avg / 1000) * 1000)}。 この日程は ${jaSay(r, v.save)} お得です。`,
-        `どれくらい 安いの？ 他の日程の 平均より ${jaSay(r, v.save)} お得です。`,
-      ]) + (v.best ? ` ${v.n + 1}件の 日程で 一番 安いです！` : ""),
+      hook: hookOf(I, open) + " " + (I.drop ? `前回より ${jaSay(r, I.drop.abs)} 値下がり！` : r.ok ? "基準価格を 下回る 特価です！" : open[I.topic] ? "今 この価格です！" : ""),
+      ...sayCmp(I),
       dates: pick([
         `${air} ${go}に 出発、 ${back}に 帰ってくる ${n}泊${n + 1}日。`,
         `日程は ${go} 出発、 ${back} 帰国！ ${air} ${n}泊${n + 1}日の 旅です。`,
@@ -733,18 +865,19 @@ window.SHORTS = (() => {
         "あなたなら 誰と 行きますか？ コメントで 教えてください。 チャンネル登録も お願いします！",
       ]),
     };
-    return I.scenes.map((k) => say[k]);
+    return I.scenes.map((k) => say[k].trim());
   }
   // 유튜브 설명란에 더할 줄 (가격 비교, 볼거리)
+  const cmpDesc = (I) => (I.cmp.length ? [...I.cmp.map((v) => v.desc), `${I.ja ? "比較の基準" : "비교 기준"}: ${I.cmp[0].sub.replace(/([ぁ-んァ-ン一-龥]) (?=[^\s])/g, "$1")}`] : []);
   function descLines(r, I) {
     const timed = (no, t) => (t ? `${no} (${t})` : no);
     if (I.ja) return [
-      ...(I.vs ? [`同じ路線の他の日程${I.vs.n}件の平均 ${I.m(Math.round(I.vs.avg / 1000) * 1000)} より ${I.m(I.vs.save)}（${I.vs.pct}%）お得` + (I.vs.best ? "・比較した日程で最安値" : "")] : []),
+      ...cmpDesc(I),
       ...(I.fo || I.fi ? [`便名: 行き ${timed(I.fo, I.to) || "要確認"}・帰り ${timed(I.fi, I.ti) || "要確認"}`] : []),
       ...(I.spots ? [`${I.an}の${TOPICS[I.topic].descJa}: ${I.spots.map((x) => x.replaceAll(" ", "")).join("、")}`] : []),
     ];
     return [
-      ...(I.vs ? [`같은 노선 다른 날짜 ${I.vs.n}개 평균 ${won(Math.round(I.vs.avg / 1000) * 1000)}원보다 ${won(I.vs.save)}원(${I.vs.pct}%) 싸요` + (I.vs.best ? " · 비교한 날짜 중 최저가" : "")] : []),
+      ...cmpDesc(I),
       ...(I.fo || I.fi ? [`편명: 가는 편 ${timed(I.fo, I.to) || "확인 필요"} · 오는 편 ${timed(I.fi, I.ti) || "확인 필요"}`] : []),
       ...(I.spots ? [`${r.an} ${TOPICS[I.topic].desc}: ${I.spots.join(", ")}`] : []),
     ];
@@ -980,7 +1113,7 @@ window.SHORTS = (() => {
     box.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;margin:8px 0 0";
     box.innerHTML = '<label>주제 <select id="v-topic"></select></label><button type="button" id="v-next" hidden>다른 주제로 다시 만들기</button>';
     const at = vEl("yt") || vEl("vs"); at.parentNode.insertBefore(box, at);
-    [["", "자동 (매번 다르게)"], ...Object.entries(TOPICS).map(([k, t]) => [k, t.name])].forEach(([k, t]) => {
+    [["", "자동 (가격 비교, 매번 다르게)"], ...Object.entries(ANGLES).map(([k, t]) => [k, "가격: " + t]), ...Object.entries(TOPICS).map(([k, t]) => [k, "여행지: " + t.name])].forEach(([k, t]) => {
       const o = document.createElement("option"); o.value = k; o.textContent = t; vEl("v-topic").appendChild(o);
     });
     vEl("v-next").addEventListener("click", () => {
@@ -1086,9 +1219,11 @@ window.SHORTS = (() => {
       else if (ph.src === "commons") extra.push("사진: 위키미디어 공용" + (ph.err ? ` (Pexels 대신: ${ph.err})` : ""));
       else if (ph.src === "both") extra.push("사진: Pexels + 위키미디어 공용");
       else extra.push("사진: Pexels");
+      if (!I.cmp.length) extra.push("같은 노선의 다른 날짜 가격이 3개보다 적어서 가격 비교를 못 넣었어요");
+      else if (!I.cmp[0].good) extra.push("이 표는 다른 날짜보다 싼 편이 아니라서 순위를 그대로 보여 줘요");
       const coverBlob = await coverJpeg(row, I, media);
       const ca = vEl("vcover"); if (ca) { if (cvUrl) URL.revokeObjectURL(cvUrl); cvUrl = coverBlob ? URL.createObjectURL(coverBlob) : null; ca.hidden = !cvUrl; if (cvUrl) { ca.href = cvUrl; ca.download = dl.download.replace(/\.(mp4|webm)$/, "_cover.jpg"); } }
-      st.textContent = (warn.length ? warn.join("\n") + "\n" : "") + `완성! (${ext.toUpperCase()}, ${TOT.toFixed(0)}초) · 주제: ${TOPICS[I.topic].name} · ` + extra.join(" · ");
+      st.textContent = (warn.length ? warn.join("\n") + "\n" : "") + `완성! (${ext.toUpperCase()}, ${TOT.toFixed(0)}초) · 주제: ${ANGLES[I.topic] || TOPICS[I.topic].name} · ` + extra.join(" · ");
       if (hooks.done) hooks.done(blob, { silent: !narr, missing, cover: coverBlob });
     } catch (e) { st.textContent = "영상 생성 실패: " + e.message; }
     finally { try { actx && actx.close(); } catch {} busy = false; vEl("v-try").disabled = false; vEl("v-redo").hidden = false; vEl("v-next").hidden = false; }
@@ -1159,7 +1294,7 @@ window.SHORTS = (() => {
   document.getElementById("vclose").addEventListener("click", () => document.getElementById("vd").close());
   document.getElementById("vd").addEventListener("close", () => document.getElementById("vv").pause());
   // _draw/_info/_script/_caps 는 미리보기·점검용
-  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, _story: STORY, _topics: TOPICS, _nextTurn: nextTurn, _bgm: bgm, _itemPhotos: getItemPhotos, _commonsSearch: commonsSearch, _wiki: WIKI, _spokenStarts: spokenStarts, COVER };
+  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, _story: STORY, _topics: TOPICS, _angles: ANGLES, _nextTurn: nextTurn, _bgm: bgm, _itemPhotos: getItemPhotos, _commonsSearch: commonsSearch, _wiki: WIKI, _spokenStarts: spokenStarts, COVER };
 })();
 
 // ===== 유튜브에 올린 쇼츠 기록 (같은 항공권으로 영상을 두 번 만들지 않게) =====
