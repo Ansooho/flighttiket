@@ -48,7 +48,7 @@ PROGRESS = {
     "PUS|FUK|3|2027-01-16": entry(90000, scanned="2026-12-10T05:40:00"),  # 오늘 검색한 게 아님
     "ICN|KIX|3|2027-01-10": entry(120000, scanned="2026-12-11T05:40:00"),  # 다른 날짜
     "ICN|KIX|3|2027-01-11": entry(260000), "ICN|KIX|3|2027-01-12": entry(250000), "ICN|KIX|3|2027-01-13": entry(240000),
-    "FUK|ICN|2|2027-01-16": entry(210000, out="LJ222", inn="LJ221"),
+    "FUK|ICN|2|2027-01-16": entry(190000, out="LJ222", inn="LJ221"),
     "KIX|PUS|3|2027-01-16": entry(230000),
     "FUK|GMP|2|2027-01-16": {"price": None, "scanned_at": "2026-12-17T05:40:00"},  # 결과 없음
 }
@@ -59,7 +59,7 @@ class PickTests(unittest.TestCase):
         rows = au.fare_rows(PROGRESS)
         picks = au.pick_fares(rows, DAY, TODAY, direction_of)
         self.assertEqual((picks["kr"]["dep"], picks["kr"]["arr"], picks["kr"]["price"]), ("GMP", "NRT", 170000))
-        self.assertEqual((picks["jp"]["dep"], picks["jp"]["arr"], picks["jp"]["price"]), ("FUK", "ICN", 210000))
+        self.assertEqual((picks["jp"]["dep"], picks["jp"]["arr"], picks["jp"]["price"]), ("FUK", "ICN", 190000))
 
     def test_partial_only_when_nothing_else(self):
         rows = au.fare_rows({"ICN|FUK|2|2027-01-16": entry(150000, partial=True)})
@@ -74,6 +74,31 @@ class PickTests(unittest.TestCase):
     def test_made_before_counts_same_city(self):
         ups = [{"arr": "KIX"}, {"arr": "NRT"}, {"arr": "HND"}, {"arr": "KIX"}, {"arr": "GMP"}]
         self.assertEqual([au.made_before(ups, a) for a in ("KIX", "HND", "ICN", "FUK")], [2, 2, 1, 0])
+
+    def test_recent_routes(self):
+        ups = [{"dep": "ICN", "arr": "KIX", "uploaded_at": "2026-12-11T09:00:00"}, {"dep": "PUS", "arr": "FUK", "uploaded_at": "2026-12-10T09:00:00"},
+               {"dep": "GMP", "arr": "NRT", "uploaded_at": "2026-12-16T03:00:00Z"}, {"dep": "TAE", "arr": "KIX", "uploaded_at": ""}]
+        self.assertEqual(au.recent_routes(ups, TODAY), {("ICN", "KIX"), ("GMP", "NRT")})  # 7일째부터는 다시 올릴 수 있어요
+
+    def test_top_fares(self):
+        rows = au.fare_rows({
+            "ICN|KIX|3|2027-01-16": entry(300000), "PUS|KIX|3|2027-01-10": entry(280000, scanned="2026-12-11T05:40:00"),
+            "PUS|KMJ|2|2027-01-16": entry(250000), "PUS|FUK|2|2027-01-16": entry(260000), "GMP|NRT|2|2027-01-16": entry(290000),
+            "ICN|NRT|2|2027-01-16": entry(100000, partial=True),            # 끝까지 받은 값이 있는 도시라 안 씀
+            "ICN|CTS|2|2027-01-16": entry(90000, scanned="2026-12-10T05:40:00"),   # 7일보다 오래된 검색
+            "ICN|OKA|2|2026-12-17": entry(90000),                            # 이미 떠난 표
+            "FUK|ICN|2|2027-01-16": entry(200000), "FUK|GMP|2|2027-01-16": entry(190000), "KIX|PUS|2|2027-01-16": entry(210000),
+        })
+        top = lambda d, dep="": [(r["dep"], r["arr"], r["price"]) for r in au.top_fares(rows, TODAY, direction_of, d, dep)]
+        self.assertEqual(top("kr"), [("PUS", "KMJ", 250000), ("PUS", "FUK", 260000), ("PUS", "KIX", 280000), ("GMP", "NRT", 290000)])
+        self.assertEqual(top("kr", "PUS"), top("kr")[:3])
+        self.assertEqual(top("jp"), [("FUK", "GMP", 190000), ("KIX", "PUS", 210000)])  # 한국행은 출발 도시마다 하나
+        # 돌아가며: 전체 -> (도시 3곳이 되는) 부산 출발 -> 다시 전체
+        pick = lambda used: au.pick_top(rows, TODAY, direction_of, "kr", used)[0]
+        self.assertEqual(pick({}), "")
+        self.assertEqual(pick({"": "2026-12-15"}), "PUS")
+        self.assertEqual(pick({"": "2026-12-15", "PUS": "2026-12-16"}), "")
+        self.assertEqual(au.pick_top(rows, TODAY, direction_of, "jp", {}), ("", []))  # 두 곳뿐이면 안 만들어요
 
     def test_video_row_like_pc_screen(self):
         rows = au.fare_rows(PROGRESS)
@@ -424,6 +449,35 @@ class RunTests(unittest.TestCase):
         self.renders.clear()
         au.run(day=DAY, today=TODAY, session=self.youtube())
         self.assertNotIn("GMP-NRT", [r[0]["dep"] + "-" + r[0]["arr"] for r in self.renders])
+
+    def test_top5_when_no_new_deal(self):
+        dear = {f"PUS|{a}|2|2027-01-16": entry(p) for a, p in (("KMJ", 250000), ("FUK", 260000), ("KIX", 280000), ("NRT", 290000))}
+        session = lambda: FakeSession([Resp(200, {"access_token": "AT"}), Resp(200, {}, {"Location": "https://up/1"}), Resp(200, {"id": "VID1"}), Resp(404)])
+        self.settings["daily_search"]["directions"] = ["kr"]
+        with mock.patch.object(flight_ui.search, "load_progress", lambda: dear):
+            self.assertEqual(au.run(day=DAY, today=TODAY, session=session()), 0)
+            row = self.renders[0][0]
+            self.assertEqual(([x["arr"] for x in row["top"]], row["top_dep"], row["price"]), (["KMJ", "FUK", "KIX", "NRT"], "", 250000))
+            self.assertIn("이번 주 최저가 TOP 4 · 1위 부산→구마모토", self.alerts[0][1])
+            self.assertEqual(au.load_json(au.STATE_FILE, {})["tops"], {"kr": {"": "2026-12-17"}})
+            self.assertTrue(list(au.OUT_DIR.glob("20261217_kr_TOP4_ALL.mp4")))
+            self.assertEqual(au.shorts_log.all_uploads()["uploads"], [])  # 표 하나의 영상이 아니라서 기록에 안 남겨요
+            # 다음 날은 다른 순위. 전날 순위 기록은 날짜가 바뀌어도 남아요
+            nxt = {k: {**v, "scanned_at": "2026-12-18T05:40:00"} for k, v in dear.items()}
+            with mock.patch.object(flight_ui.search, "load_progress", lambda: nxt):
+                self.assertEqual(au.run(day=DAY, today=date(2026, 12, 18), session=session()), 0)
+        self.assertEqual(self.renders[1][0]["top_dep"], "PUS")
+        self.assertEqual(au.load_json(au.STATE_FILE, {})["tops"], {"kr": {"": "2026-12-17", "PUS": "2026-12-18"}})
+
+    def test_recent_route_is_not_a_deal_again(self):
+        only = {"ICN|KIX|3|2027-01-16": entry(150000)}
+        self.settings["daily_search"]["directions"] = ["kr"]
+        old = {"video_id": "V0", "dep": "ICN", "arr": "KIX", "dep_date": "2027-01-10", "nights": 3, "price": 190000, "uploaded_at": "2026-12-14T09:00:00"}
+        with mock.patch.object(flight_ui.search, "load_progress", lambda: only):
+            au.shorts_log.record(old)
+            self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([])), 0)
+        self.assertEqual(self.renders, [])
+        self.assertIn("새 특가가 없고", self.alerts[0][1])
 
     def test_thumbnail_twice_and_in_alert(self):
         token = Resp(200, {"access_token": "AT"})

@@ -252,7 +252,7 @@ class ShortsFileTest(unittest.TestCase):
         self.assertIn("youtube/v3/thumbnails/set", shared)  # 업로드 뒤 표지를 썸네일로
         self.assertIn("cover: coverBlob", shared)
         self.assertIn("part=status,processingDetails", shared)
-        self.assertIn("if (midScenes(durs, I).includes(i)) dealBand(c, r, I);", shared)  # 가운데 장면 특가 띠  # 쇼츠는 처리가 끝난 뒤에 썸네일을 올려야 적용돼요
+        self.assertIn("if (!I.top && midScenes(durs, I).includes(i)) dealBand(c, r, I);", shared)  # 가운데 장면 특가 띠  # 쇼츠는 처리가 끝난 뒤에 썸네일을 올려야 적용돼요
         # 썸네일은 올리자마자 한 번(폰 화면이 꺼져도 들어가 있게), 유튜브 처리가 끝난 뒤 한 번 더 넣어요
         send = shared[shared.index("async function send(tokP)"):]
         self.assertLess(send.index("early = await thumbPost("), send.index("await waitReady(tok, v.id"))
