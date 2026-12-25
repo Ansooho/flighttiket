@@ -438,6 +438,7 @@ create policy "signed-in add shorts_uploads" on public.shorts_uploads for insert
 - **기본 (설정대로)**: ElevenLabs 키가 있으면 설정한 목소리, 없으면 선희.
 - **선희·인준**: Microsoft 무료 음성. ElevenLabs 키가 있어도 이 목소리로 만듭니다.
 - **현수·Ava·Emma·Andrew·Brian (무료)**: 한국어와 일본어를 모두 읽는 Microsoft 다국어 무료 음성.
+- **Anna Kim·Ruach·Jennie·Annie·Taehyung·Chris·Hyunbin·Bin**: ElevenLabs Voice Library의 한국어 목소리. ElevenLabs **유료 요금제**(Starter 이상)의 키가 있어야 합니다. 목록에 없는 목소리는 ID를 복사해 직접 입력에 넣으세요.
 - **Jessica·Sarah·Brian·George, 직접 입력**: ElevenLabs 목소리. 키가 없거나 실패하면 선희로 대신 만들고 그 이유를 알려 줍니다.
 
 나레이션이 하나라도 빠지거나 고른 목소리 대신 다른 목소리로 만들어지면, 완성 메시지 맨 위에 ⚠ 로 이유를 적습니다. 목소리가 빠진 영상은 '자동 업로드'가 켜져 있어도 올리지 않습니다.

@@ -1346,6 +1346,15 @@ window.SHORTS = (() => {
     ["edge:en-US-EmmaMultilingualNeural", "Emma · 여성 (무료)"],
     ["edge:en-US-AndrewMultilingualNeural", "Andrew · 남성 (무료)"],
     ["edge:en-US-BrianMultilingualNeural", "Brian · 남성 (무료)"],
+    // 한국어 원어민 목소리 (ElevenLabs Voice Library. API 로 쓰려면 유료 요금제여야 해요)
+    ["xi:uyVNoMrnUku1dZyVEXwD", "Anna Kim · 한국어 여성 (ElevenLabs)"],
+    ["xi:hWXqitL3DEOLD49pgNWR", "Ruach · 한국어 여성 (ElevenLabs)"],
+    ["xi:z6Kj0hecH20CdetSElRT", "Jennie · 한국어 여성 (ElevenLabs)"],
+    ["xi:Lb7qkOn5hF8p7qfCDH8q", "Annie · 한국어 여성 (ElevenLabs)"],
+    ["xi:m3gJBS8OofDJfycyA2Ip", "Taehyung · 한국어 남성 (ElevenLabs)"],
+    ["xi:PDoCXqBQFGsvfO0hNkEs", "Chris · 한국어 남성 (ElevenLabs)"],
+    ["xi:s07IwTCOrCDCaETjUVjx", "Hyunbin · 한국어 남성 (ElevenLabs)"],
+    ["xi:jB1Cifc2UQbq1gR3wnb0", "Bin · 한국어 남성 (ElevenLabs)"],
     ["xi:cgSgspJ2msm6clMCkdW9", "Jessica · 여성 (ElevenLabs)"],
     ["xi:EXAVITQu4vr4xnzDN7ka", "Sarah · 여성 (ElevenLabs)"],
     ["xi:nPczCjzI2devNBz1zQrb", "Brian · 남성 (ElevenLabs)"],
@@ -1364,7 +1373,7 @@ window.SHORTS = (() => {
     return v;
   }
   const voiceName = (v) => {
-    const hit = VOICES.find(([k]) => k && k === v); if (hit) return hit[1].split(" ")[0];
+    const hit = VOICES.find(([k]) => k && k === v); if (hit) return hit[1].split(" · ")[0];
     if (v === "windows") return "윈도우 음성";
     if (v.startsWith("xi:")) return "ElevenLabs 목소리(" + v.slice(3, 9) + "…)";
     return v.startsWith("edge:") ? v.slice(5) : v;
