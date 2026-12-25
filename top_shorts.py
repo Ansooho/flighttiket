@@ -22,6 +22,7 @@ UPLOADS_FILE = Path(__file__).resolve().parent / "data" / "top_uploads.json"
 TOP_DAYS = 14            # 최근 이 날수 안에 검색한 가격만 써요
 TOP_MAX, TOP_MIN = 5, 3  # 도시가 TOP_MIN 곳보다 적으면 영상을 만들지 않아요
 TOP_ROUNDS = 3           # 다시 확인하고 순위를 새로 뽑는 최대 횟수
+RECENT_MIN = 30          # 이 분 안에 끝까지 받은 가격은 다시 확인하지 않아요 (못 받은 것만 이어서 확인하게)
 CHECK_WORKERS = 3        # 동시에 다시 확인하는 표 수
 WEEK_NAMES = ["첫", "둘", "셋", "넷", "다섯"]
 SAME_CITY = auto_shorts.SAME_CITY  # 같은 도시의 공항
@@ -99,6 +100,15 @@ def is_fresh(search, progress: dict, r: dict, today: date) -> bool:
     return r["scanned_at"][:10] == today.isoformat() and (not r["partial"] or bool(e.get("full_wait")))
 
 
+def is_recent(search, progress: dict, r: dict, today: date) -> bool:
+    """방금(RECENT_MIN 분 안에) 끝까지 받은 가격인지. 오늘 새벽 가격은 그사이 바뀌었을 수 있어서 다시 확인할 수 있어야 해요."""
+    try:
+        age = datetime.now() - datetime.fromisoformat(r["scanned_at"])
+    except (ValueError, TypeError):
+        return False
+    return is_fresh(search, progress, r, today) and timedelta(0) <= age < timedelta(minutes=RECENT_MIN)
+
+
 # ------------------------------------------------------------------------------
 # 화면에 줄 내용
 # ------------------------------------------------------------------------------
@@ -137,7 +147,7 @@ def view(search, direction: str = "kr", week: str = "", dep: str = "", today: da
     out["week"] = week
     limits = (search.WEEKEND_MAX_PRICE, search.WEEKDAY_MAX_PRICE)
     vrows = [auto_shorts.video_row(r, [], today, search.airport_label, *limits) for r in items]
-    out["items"] = [{**v, "partial": r["partial"], "fresh": is_fresh(search, progress, r, today),
+    out["items"] = [{**v, "partial": r["partial"], "fresh": is_fresh(search, progress, r, today), "recent": is_recent(search, progress, r, today),
                      "link": search.build_link(r["dep"], r["arr"], r["dep_date"], r["dep_date"] + timedelta(days=r["nights"]))}
                     for v, r in zip(vrows, items)]
     if len(items) >= TOP_MIN:
@@ -182,7 +192,7 @@ class Checker:
             for _ in range(TOP_ROUNDS):  # 비싸졌으면 순위를 새로 뽑고, 새로 든 표도 확인해요
                 progress = load_progress(search)
                 pool = in_theme(usable(auto_shorts.fare_rows(progress), today, search.direction_of, direction), theme)
-                todo = [r for r in top_fares(pool, direction, theme["dep"]) if not is_fresh(search, progress, r, today) and key_of(r) not in tried]
+                todo = [r for r in top_fares(pool, direction, theme["dep"]) if not is_recent(search, progress, r, today) and key_of(r) not in tried]
                 if not todo:
                     break
                 tried |= {key_of(r) for r in todo}

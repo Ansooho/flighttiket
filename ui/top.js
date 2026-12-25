@@ -40,7 +40,7 @@ window.TOP = (() => {
     rt.appendChild(el("small", "f-flights", r.out_flight || r.in_flight ? `가는 편 ${r.out_flight || "-"} · 오는 편 ${r.in_flight || "-"}` : "편명 없음"));
     const st = el("div", "f-stay"); st.append(el("b", "", `${md(r.dep_date)}(${r.dwk}) ~ ${md(r.ret_date)}(${r.rwk})`), ` ${r.nights}박${r.nights + 1}일`);
     st.appendChild(el("small", "top-state" + (r.fresh ? " good" : ""),
-      r.fresh ? "✓ 오늘 확인한 가격" : `${md(r.scanned_at.slice(0, 10))}에 검색한 가격` + (r.partial ? " (빠른 확인 값)" : "")));
+      r.fresh ? `✓ 오늘 ${r.scanned_at.slice(11, 16)}에 확인한 가격` : `${md(r.scanned_at.slice(0, 10))}에 검색한 가격` + (r.partial ? " (빠른 확인 값)" : "")));
     const pr = el("div", "f-price r", won(r.price)); pr.appendChild(el("small", "", "원"));
     const a = el("a", "f-open", data.dir === "jp" ? "스카이스캐너 ↗" : "네이버 ↗"); a.href = r.link; a.target = "_blank"; a.rel = "noopener";
     e.append(el("div", "top-rank", String(i + 1)), rt, st, pr, a);
@@ -54,7 +54,7 @@ window.TOP = (() => {
     chips($("top-week"), d.weeks.map((w) => [w.from, `${w.uploaded ? "✅ " : ""}${w.label} ${md(w.from)}~${md(w.to)} (${w.days}일)`, w.uploaded ? "이미 올린 순위예요" : ""]), d.week, (v) => choose({ week: v }));
     box.textContent = ""; $("top-up").textContent = "";
     const stale = d.items.filter((r) => !r.fresh).length, mine = c.what && c.what.dir === d.dir && c.what.week === d.week && c.what.dep === d.dep;
-    $("top-check").disabled = !n || !stale || c.running;
+    $("top-check").disabled = !n || c.running || d.items.every((r) => r.recent);
     $("top-make").disabled = !d.row || c.running;
     $("top-bar").hidden = !c.running;
     if (!week) {
@@ -77,7 +77,8 @@ window.TOP = (() => {
     else if (mine && c.error) note("가격을 확인하다 멈췄어요: " + c.error, true);
     else if (mine && c.failed && stale) note(`${stale}개는 네이버에서 확인하지 못했어요. 잠시 뒤 다시 눌러 주세요.`, true);
     else if (stale) note(`${stale}개는 예전에 검색한 가격이라 지금과 다를 수 있어요. 올리기 전에 다시 확인하는 걸 권해요.`);
-    else note("모두 오늘 확인한 가격이에요. 목록이 괜찮으면 영상을 만드세요.");
+    else note(d.items.every((r) => r.recent) ? "모두 방금 확인한 가격이에요. 목록이 괜찮으면 영상을 만드세요."
+      : "모두 오늘 확인한 가격이에요. 그사이 바뀌었을 수 있으니, 실제와 다르면 다시 확인을 누르세요.");
   }
 
   async function check() {
