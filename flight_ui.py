@@ -288,7 +288,7 @@ _TTS_ERR = ""
 
 # 쇼츠용 API 키 (ElevenLabs 나레이션, Pexels 여행지 사진). shorts_config.example.json 을 복사해 만드세요.
 SHORTS_CONFIG = BASE / "shorts_config.json"
-ELEVEN_VOICE = "cgSgspJ2msm6clMCkdW9"   # 기본 목소리 (ElevenLabs 기본 제공 'Jessica'). shorts_config.json 에서 바꿀 수 있어요.
+ELEVEN_VOICE = "ZYyPb36rFIFpnxQWM6MO"   # 기본 목소리 (Voice Library 의 한국어 아나운서 'Min-woo', 유료 요금제 필요). shorts_config.json 에서 바꿀 수 있어요.
 ELEVEN_MODEL = "eleven_multilingual_v2"
 # 말투: 정보 전달용이라 과장(style)은 끄고 안정성은 ElevenLabs 권장값(가운데)으로. 바꾸면 저장해 둔 음성도 새로 만들어요
 ELEVEN_TONE = {"stability": 0.5, "similarity_boost": 0.8, "style": 0.0, "use_speaker_boost": True}

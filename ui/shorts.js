@@ -1338,11 +1338,11 @@ window.SHORTS = (() => {
 
   // ---------- 나레이션 목소리 ----------
   // 영상 창 위쪽에 "목소리" 칸을 붙여요. 고른 값은 이 브라우저에 저장돼요(localStorage "tts_voice").
-  //   ""          기본: ElevenLabs 키가 있으면 Jessica(서버 설정에서 바꿀 수 있어요), 없으면 선희
+  //   ""          기본: ElevenLabs 키가 있으면 Min-woo(서버 설정에서 바꿀 수 있어요), 없으면 선희
   //   "edge:이름" Microsoft 무료 음성 (ElevenLabs 키가 있어도 이 목소리로)
   //   "xi:ID"     ElevenLabs 목소리 (키가 없거나 실패하면 선희로 대신 만들고 알려 줘요)
   const VOICES = [
-    ["", "기본 (Jessica, 키가 없으면 선희)"],
+    ["", "기본 (Min-woo, 키가 없으면 선희)"],
     ["edge:ko-KR-SunHiNeural", "선희 · 여성 (무료)"],
     ["edge:ko-KR-InJoonNeural", "인준 · 남성 (무료)"],
     // 여러 나라 말을 하는 새 목소리들 (한국어·일본어 모두 읽어요)
