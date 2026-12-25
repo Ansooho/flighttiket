@@ -82,23 +82,54 @@ class PickTests(unittest.TestCase):
 
     def test_top_fares(self):
         rows = au.fare_rows({
-            "ICN|KIX|3|2027-01-16": entry(300000), "PUS|KIX|3|2027-01-10": entry(280000, scanned="2026-12-11T05:40:00"),
-            "PUS|KMJ|2|2027-01-16": entry(250000), "PUS|FUK|2|2027-01-16": entry(260000), "GMP|NRT|2|2027-01-16": entry(290000),
-            "ICN|NRT|2|2027-01-16": entry(100000, partial=True),            # 끝까지 받은 값이 있는 도시라 안 씀
-            "ICN|CTS|2|2027-01-16": entry(90000, scanned="2026-12-10T05:40:00"),   # 7일보다 오래된 검색
-            "ICN|OKA|2|2026-12-17": entry(90000),                            # 이미 떠난 표
-            "FUK|ICN|2|2027-01-16": entry(200000), "FUK|GMP|2|2027-01-16": entry(190000), "KIX|PUS|2|2027-01-16": entry(210000),
+            "ICN|KIX|3|2027-01-18": entry(300000), "PUS|KIX|3|2027-01-22": entry(280000, scanned="2026-12-11T05:40:00"),
+            "PUS|KMJ|2|2027-01-19": entry(292500), "PUS|KMJ|2|2027-01-20": entry(256900, partial=True),  # 일찍 끊은 값도 후보 (쓰기 전에 다시 확인)
+            "PUS|FUK|2|2027-01-19": entry(260000), "GMP|NRT|2|2027-01-24": entry(290000),
+            "ICN|CTS|2|2027-01-19": entry(90000, scanned="2026-12-03T05:40:00"),   # 14일보다 오래된 검색
+            "ICN|OKA|2|2027-01-25": entry(90000), "ICN|OKA|2|2026-12-17": entry(80000),  # 다른 주, 이미 떠난 표
+            "FUK|ICN|2|2027-01-18": entry(200000), "FUK|GMP|2|2027-01-19": entry(190000), "KIX|PUS|2|2027-01-20": entry(210000),
         })
-        top = lambda d, dep="": [(r["dep"], r["arr"], r["price"]) for r in au.top_fares(rows, TODAY, direction_of, d, dep)]
-        self.assertEqual(top("kr"), [("PUS", "KMJ", 250000), ("PUS", "FUK", 260000), ("PUS", "KIX", 280000), ("GMP", "NRT", 290000)])
+        week = {"dep": "", "from": "2027-01-18", "to": "2027-01-24"}
+        top = lambda d, dep="": [(r["dep"], r["arr"], r["price"]) for r in
+                                 au.top_fares(au.top_pool(rows, TODAY, direction_of, d, {**week, "dep": dep}), d, dep)]
+        self.assertEqual(top("kr"), [("PUS", "KMJ", 256900), ("PUS", "FUK", 260000), ("PUS", "KIX", 280000), ("GMP", "NRT", 290000)])
         self.assertEqual(top("kr", "PUS"), top("kr")[:3])
         self.assertEqual(top("jp"), [("FUK", "GMP", 190000), ("KIX", "PUS", 210000)])  # 한국행은 출발 도시마다 하나
-        # 돌아가며: 전체 -> (도시 3곳이 되는) 부산 출발 -> 다시 전체
-        pick = lambda used: au.pick_top(rows, TODAY, direction_of, "kr", used)[0]
-        self.assertEqual(pick({}), "")
-        self.assertEqual(pick({"": "2026-12-15"}), "PUS")
-        self.assertEqual(pick({"": "2026-12-15", "PUS": "2026-12-16"}), "")
-        self.assertEqual(au.pick_top(rows, TODAY, direction_of, "jp", {}), ("", []))  # 두 곳뿐이면 안 만들어요
+
+    def test_week_names(self):
+        self.assertEqual([au.week_of(date(2027, 1, d))[1:] for d in (3, 4, 18, 24, 25, 31)], [(12, 5), (1, 1), (1, 3), (1, 3), (1, 4), (1, 4)])
+
+    def test_top_themes_rotate_and_need_enough_days(self):
+        rows = au.fare_rows({f"{dep}|{arr}|2|2027-01-{d}": entry(300000 + d) for d in range(11, 23)
+                             for dep, arr in (("PUS", "KMJ"), ("PUS", "FUK"), ("PUS", "KIX"), ("ICN", "NRT"))})
+        keys = lambda used: [t["key"] for t in au.top_themes(rows, TODAY, direction_of, "kr", used)]
+        # 11~22일(12일치): 달 전체, 둘째 주(7일), 셋째 주(5일), 부산 출발. 인천은 한 도시뿐이라 빠져요
+        self.assertEqual(keys({}), ["2027-01", "2027-01-11w", "2027-01-18w", "2027-01|PUS"])
+        self.assertEqual(keys({"2027-01": "2026-12-16"}), ["2027-01-11w", "2027-01-18w", "2027-01|PUS"])  # 7일 안에 올린 순위는 쉬어요
+        self.assertEqual(keys({"2027-01": "2026-12-10"})[-1], "2027-01")
+        few = [r for r in rows if r["dep_date"].day <= 13]  # 3일치로는 안 만들어요
+        self.assertEqual(au.top_themes(few, TODAY, direction_of, "kr", {}), [])
+
+    def test_top_prices_are_checked_again(self):
+        progress = {f"PUS|{a}|2|2027-01-{d}": entry(p + d, scanned="2026-12-15T05:40:00")
+                    for d in range(18, 23) for a, p in (("KMJ", 250000), ("FUK", 260000), ("KIX", 280000), ("NRT", 400000))}
+        progress["PUS|KMJ|2|2027-01-18"]["price"] = 100000  # 저장된 값은 싸지만 지금은 50만 원
+        progress["PUS|KIX|2|2027-01-18"]["price"] = 200000  # 다시 확인하지 못하는 표
+        asked = []
+
+        def fake(search, prog, items):
+            for r in items:
+                k = f"{r['dep']}|{r['arr']}|{r['nights']}|{r['dep_date']}"
+                asked.append(k)
+                if k != "PUS|KIX|2|2027-01-18":
+                    prog[k] = {**entry(500000 if k == "PUS|KMJ|2|2027-01-18" else r["price"]), "full_wait": True}
+        theme = {"key": "x", "kind": "week", "dep": "", "month": 1, "n": 3, "from": "2027-01-18", "to": "2027-01-24"}
+        with mock.patch.object(au, "recheck", fake):
+            items, days = au.checked_top(flight_ui.search, progress, TODAY, "kr", theme)
+        got = [(r["arr"], r["dep_date"].day, r["price"]) for r in items]
+        self.assertEqual(got, [("KMJ", 19, 250019), ("FUK", 18, 260018), ("NRT", 18, 400018)])  # 비싸진 표 대신 다음 표, 확인 못 한 표는 빠짐
+        self.assertEqual(len(asked), len(set(asked)))  # 같은 표를 두 번 검색하지 않아요
+        self.assertEqual(len(set(days)), 5)
 
     def test_video_row_like_pc_screen(self):
         rows = au.fare_rows(PROGRESS)
@@ -451,23 +482,31 @@ class RunTests(unittest.TestCase):
         self.assertNotIn("GMP-NRT", [r[0]["dep"] + "-" + r[0]["arr"] for r in self.renders])
 
     def test_top5_when_no_new_deal(self):
-        dear = {f"PUS|{a}|2|2027-01-16": entry(p) for a, p in (("KMJ", 250000), ("FUK", 260000), ("KIX", 280000), ("NRT", 290000))}
+        dear = {f"PUS|{a}|2|2027-01-{d}": entry(p + d) for d in range(11, 21) for a, p in (("KMJ", 250000), ("FUK", 260000), ("KIX", 280000), ("NRT", 290000))}
         session = lambda: FakeSession([Resp(200, {"access_token": "AT"}), Resp(200, {}, {"Location": "https://up/1"}), Resp(200, {"id": "VID1"}), Resp(404)])
         self.settings["daily_search"]["directions"] = ["kr"]
-        with mock.patch.object(flight_ui.search, "load_progress", lambda: dear):
+
+        def fake(search, prog, items):
+            for r in items:
+                prog[f"{r['dep']}|{r['arr']}|{r['nights']}|{r['dep_date']}"] = entry(r["price"], scanned="2026-12-18T09:00:00")
+        with mock.patch.object(flight_ui.search, "load_progress", lambda: json.loads(json.dumps(dear))), mock.patch.object(au, "recheck", fake):
             self.assertEqual(au.run(day=DAY, today=TODAY, session=session()), 0)
             row = self.renders[0][0]
-            self.assertEqual(([x["arr"] for x in row["top"]], row["top_dep"], row["price"]), (["KMJ", "FUK", "KIX", "NRT"], "", 250000))
-            self.assertIn("이번 주 최저가 TOP 4 · 1위 부산→구마모토", self.alerts[0][1])
-            self.assertEqual(au.load_json(au.STATE_FILE, {})["tops"], {"kr": {"": "2026-12-17"}})
-            self.assertTrue(list(au.OUT_DIR.glob("20261217_kr_TOP4_ALL.mp4")))
+            self.assertEqual(([x["arr"] for x in row["top"]], row["top_theme"]["key"], row["price"]), (["KMJ", "FUK", "KIX", "NRT"], "2027-01", 250011))
+            self.assertEqual((row["top_days"][0], row["top_days"][-1], len(row["top_days"])), ("2027-01-11", "2027-01-20", 10))
+            self.assertIn("1월 최저가 TOP 4 · 1위 부산→구마모토", self.alerts[0][1])
+            self.assertEqual(au.load_json(au.STATE_FILE, {})["tops"], {"kr": {"2027-01": "2026-12-17"}})
+            self.assertTrue(list(au.OUT_DIR.glob("20261217_kr_TOP4_2027-01.mp4")))
             self.assertEqual(au.shorts_log.all_uploads()["uploads"], [])  # 표 하나의 영상이 아니라서 기록에 안 남겨요
             # 다음 날은 다른 순위. 전날 순위 기록은 날짜가 바뀌어도 남아요
-            nxt = {k: {**v, "scanned_at": "2026-12-18T05:40:00"} for k, v in dear.items()}
-            with mock.patch.object(flight_ui.search, "load_progress", lambda: nxt):
-                self.assertEqual(au.run(day=DAY, today=date(2026, 12, 18), session=session()), 0)
-        self.assertEqual(self.renders[1][0]["top_dep"], "PUS")
-        self.assertEqual(au.load_json(au.STATE_FILE, {})["tops"], {"kr": {"": "2026-12-17", "PUS": "2026-12-18"}})
+            self.assertEqual(au.run(day=date(2027, 1, 17), today=date(2026, 12, 18), session=session()), 0)
+        self.assertEqual(self.alerts[-1][0], "쇼츠 건너뜀 · 일본행")  # 오늘 검색한 결과가 없는 날은 만들지 않아요
+        nxt = {k: {**v, "scanned_at": "2026-12-18T05:40:00"} for k, v in dear.items()}
+        with mock.patch.object(flight_ui.search, "load_progress", lambda: nxt):
+            self.assertEqual(au.run(day=DAY, today=date(2026, 12, 18), session=session()), 0)
+        self.assertEqual(self.renders[1][0]["top_theme"]["key"], "2027-01-11w")
+        self.assertIn("1월 둘째 주 최저가 TOP 4", self.alerts[-1][1])
+        self.assertEqual(au.load_json(au.STATE_FILE, {})["tops"], {"kr": {"2027-01": "2026-12-17", "2027-01-11w": "2026-12-18"}})
 
     def test_recent_route_is_not_a_deal_again(self):
         only = {"ICN|KIX|3|2027-01-16": entry(150000)}

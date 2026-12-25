@@ -790,17 +790,22 @@ window.SHORTS = (() => {
     const b = rest.find((v) => v.kind !== a.kind) || (a.key !== "rank" ? S.rank : rest[0]); // 모양이 다른 장면을 먼저
     return b ? [a, b] : [a];
   }
-  // 순위(TOP 5) 영상: r 은 1위 표, r.top 은 싼 순서의 표들, r.top_dep 은 출발 공항(없으면 전체)
+  // 순위(TOP 5) 영상: r 은 1위 표, r.top 은 싼 순서의 표들, r.top_theme 은 {kind: "month"|"week", month, n(몇째 주), dep(출발 공항, 없으면 전체)}, r.top_days 는 비교한 출발일들
   function topInfo(r) {
     const I = info({ ...r, top: null, peers: [], topic: "", ok: false }, null), n = r.top.length, ja = I.ja;
-    const city = (x) => (ja ? JA_CITY[x] : ""), from = r.top_dep ? (ja ? `${I.dn}発 ` : `${I.dn} 출발 `) : "";
+    const city = (x) => (ja ? JA_CITY[x] : ""), from = r.top_theme.dep ? (ja ? `${I.dn}発 ` : `${I.dn} 출발 `) : "";
+    const th = r.top_theme, P = ja ? `${th.month}月${th.n ? `第${th.n}週` : ""}` : `${th.month}월${th.n ? ` ${["첫", "둘", "셋", "넷", "다섯"][th.n - 1]}째 주` : ""}`;
     const seen = r.top.map((x) => (x.scanned_at || "").slice(0, 10)).filter(Boolean).sort(), a = seen[0] || "", b = seen[seen.length - 1] || "";
-    const when = a === b ? md(a) : `${md(a)}~${md(b)}`, rest = r.top.slice(1).reverse(); // 말하는 순서: 꼴찌부터 2위까지
+    const when = a === b ? md(a) : `${md(a)}~${md(b)}`, ds = r.top_days && r.top_days.length ? r.top_days : r.top.map((x) => x.dep_date).sort();
+    // 비교한 출발일: "01.18~01.24" (빈 날이 있으면 개수도)
+    const d0 = ds[0], d1 = ds[ds.length - 1], gap = dayGap(d0, d1) + 1 > ds.length;
+    const span = d0 === d1 ? md(d0) : `${md(d0)}~${md(d1)}${gap ? (ja ? `の うち${ds.length}日` : ` 중 ${ds.length}일`) : ""}`;
+    const rest = r.top.slice(1).reverse(); // 말하는 순서: 꼴찌부터 2위까지
     return { ...I, top: true, topic: "top", from, tagline: "", claim: "", labels: null, spots: null,
-      badge: ja ? `${from}韓国行き 最安値ランキング` : `${from}일본행 최저가 순위`,
-      topHead: ja ? `今週の ${from}韓国行き 往復` : `이번 주 ${from}일본 왕복`, topTitle: ja ? `今週の ${from}最安値 TOP ${n}` : `이번 주 ${from}최저가 TOP ${n}`,
-      topWhen: ja ? `${when} に検索した価格` : `${when}에 검색한 가격`, when,
-      topName: (x) => { const d = city(x.dep) || x.dn, t = city(x.arr) || x.an; return r.top_dep ? t : `${d}→${t}`; },
+      badge: ja ? `${P} 出発・最安値ランキング` : `${P} 출발 최저가 순위`,
+      period: P, topHead: ja ? `${P} ${from}韓国行き 往復` : `${P} ${from}일본 왕복`, topTitle: ja ? `${P} ${from}韓国行き TOP ${n}` : `${P} ${from}일본행 TOP ${n}`,
+      topWhen: ja ? `${span}発を 比較・${when} 検索` : `${span} 출발 비교 · ${when} 검색`, when, span,
+      topName: (x) => { const d = city(x.dep) || x.dn, t = city(x.arr) || x.an; return r.top_theme.dep ? t : `${d}→${t}`; },
       spoken: rest.map((_, i) => `${n - i}${ja ? "位" : "위"}`), listScene: "toplist",
       queries: rest.map((x, i) => (WIKI_Q[x.arr] || [ja ? "Seoul" : "Japan"])[i % (WIKI_Q[x.arr] || [0]).length]),
       scenes: ["hook", "toplist", "topone", "end"] };
@@ -808,20 +813,20 @@ window.SHORTS = (() => {
   function topScript(r, I) {
     const n = r.top.length, rest = r.top.slice(1).reverse(), alt = I.turn % 2, [, mm, dd] = r.dep_date.split("-");
     if (I.ja) {
-      const say = (x) => (r.top_dep ? JA_CITY[x.arr] : `${JA_CITY[x.dep]}から ${JA_CITY[x.arr]}`);
+      const say = (x) => (r.top_theme.dep ? JA_CITY[x.arr] : `${JA_CITY[x.dep]}から ${JA_CITY[x.arr]}`);
       return [
-        alt ? `今週 ${I.from}一番 安い 韓国行きは どこ？` : `今週の ${I.from}韓国行き 往復、 安い順 トップ${n}！`,
+        alt ? `${I.period} ${I.from}一番 安い 韓国行きは どこ？` : `${I.period} ${I.from}韓国行き 往復、 安い順 トップ${n}！`,
         rest.map((x, i) => `${n - i}位 ${say(x)}、 ${jaSay(r, x.price)}。`).join(" "),
         `1位は ${say(r)}！ ${+mm}月${+dd}日 出発、 往復 ${jaSay(r, r.price)}！`,
-        "ランキングは 毎週 変わります。 チャンネル登録と、 行きたい 路線の コメントを お願いします！",
+        "他の 週の ランキングも お届けします。 チャンネル登録と、 行きたい 路線の コメントを お願いします！",
       ];
     }
-    const say = (x) => (r.top_dep ? x.an : `${x.dn}에서 ${x.an}`), man = (v) => (v >= 10000 ? `${Math.floor(v / 10000)}만 원대` : pSpeech(v));
+    const say = (x) => (r.top_theme.dep ? x.an : `${x.dn}에서 ${x.an}`), man = (v) => (v >= 10000 ? `${Math.floor(v / 10000)}만 원대` : pSpeech(v));
     return [
-      alt ? `이번 주 ${I.from}제일 싼 일본은 어디?` : `이번 주 ${I.from}일본 왕복, 싼 순서대로 톱 ${n}!`,
+      alt ? `${I.period} ${I.from}제일 싼 일본은 어디?` : `${I.period} ${I.from}일본 왕복, 싼 순서대로 톱 ${n}!`,
       rest.map((x, i) => `${n - i}위 ${say(x)}, ${man(x.price)}.`).join(" "),
       `1위는 ${say(r)}! ${+mm}월 ${+dd}일 출발, 왕복 ${pSpeech(r.price)}!`,
-      "순위는 매주 바뀌어요. 구독하고, 가고 싶은 노선은 댓글로 남겨 주세요!",
+      "다른 주 순위도 올라와요. 구독하고, 가고 싶은 노선은 댓글로 남겨 주세요!",
     ];
   }
   // 유튜브 설명란의 순위 목록
@@ -1624,11 +1629,11 @@ window.UPLOADS = (() => {
     // 순위(TOP 5) 영상의 제목·설명 (한국어·일본어)
     function metaTop(r) {
       const I = SHORTS._info(r, null), ja = I.ja, n = r.top.length, yen = I.unit === "円", B = window.BOARD;
-      const title = ja ? `今週の${I.from.trim()}韓国行き 往復最安値 TOP${n} ✈ ${I.m(r.price)}～ #Shorts` : `이번 주 ${I.from}일본 왕복 최저가 TOP ${n} ✈ ${I.m(r.price)}부터 #Shorts`;
+      const title = ja ? `${I.period} ${I.from.trim()}韓国行き 往復最安値 TOP${n} ✈ ${I.m(r.price)}～ #Shorts` : `${I.period} ${I.from}일본 왕복 최저가 TOP ${n} ✈ ${I.m(r.price)}부터 #Shorts`;
       const description = [
         ...(r.descExtra || []), "",
-        ja ? `${I.when} に検索した価格です。直行便・大人1名・エコノミー・往復総額。価格は韓国ウォンで集計した時点のもので、変わることがあります。`
-          : `${I.when}에 검색한 가격이에요. 직항 · 성인 1명 · 일반석 · 왕복 총액 기준이며 바뀔 수 있어요.`,
+        ja ? `出発日 ${I.span.replaceAll(" ", "")} の便を ${I.when} に検索して比べた価格です（他の日程は含みません）。直行便・大人1名・エコノミー・往復総額。価格は韓国ウォンで集計した時点のもので、変わることがあります。`
+          : `${I.span} 출발을 ${I.when}에 검색해서 비교한 가격이에요. 다른 날짜는 더 쌀 수 있어요. 직항 · 성인 1명 · 일반석 · 왕복 총액 기준이며 바뀔 수 있어요.`,
         ...(ja && yen ? [`円の金額は ${r.jpy.date || "?"} の為替レート（${r.jpy.src}、Frankfurter API）で換算した目安です。`] : []),
         (ja ? "1位をスカイスキャナーで確認: " + B.skyscannerLink(r.dep, r.arr, r.dep_date, r.ret_date) : "1위 네이버 항공권에서 확인: " + B.naverLink(r.dep, r.arr, r.dep_date, r.ret_date)),
         ...(r.credits ? ["", r.credits] : []), "", ja ? "#Shorts #韓国旅行 #格安航空券" : "#Shorts #일본여행 #항공권특가",
