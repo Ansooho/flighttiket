@@ -32,7 +32,7 @@ FILE = HERE / "data" / "shorts_uploads.json"
 CONFIG = HERE / "supabase_config.json"
 TABLE = "shorts_uploads"
 HOWS = ("auto", "pc", "phone")
-KEEP_DAYS = 60  # 돌아오는 날이 이보다 오래 지난 기록은 지워요
+KEEP_DAYS = 1100  # 돌아오는 날이 이보다 오래 지난 기록은 지워요 (도시마다 몇 번째 영상인지 세어 주제를 바꾸므로 넉넉히)
 FIELDS = ("video_id", "dep", "arr", "dep_date", "ret_date", "nights", "price", "how", "privacy", "channel", "uploaded_at")
 
 _lock = threading.Lock()

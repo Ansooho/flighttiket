@@ -136,6 +136,42 @@ assert.strictEqual(S._jaVoice("edge:ko-KR-InJoonNeural"), "edge:ja-JP-KeitaNeura
 // 사진 출처도 일본어
 assert(S._credits([{ src: "pexels", by: "A" }], true).long.startsWith("写真: A / Pexels"));
 
+// 1-4) 같은 도시라도 영상마다 다르게: 주제 다섯 가지를 돌고, 색·배치·문장도 바뀌어요
+{
+  const keys = Object.keys(S._topics), seenHook = new Set(), seenEnd = new Set(), seenList = new Set(), full = new Set();
+  for (let turn = 0; turn < 10; turn++) for (const base of [row, jrow]) for (const nights of [1, 2, 3, 4]) {
+    const r = { ...base, nights, turn }, i = S._info(r, null), say = S._script(r, i), ko = base === row;
+    assert.strictEqual(i.topic, keys[turn % 5]);
+    assert.strictEqual(i.scenes[0], "hook"); assert.strictEqual(i.scenes[i.scenes.length - 1], "end");
+    assert(say.length === i.scenes.length && say.every((x) => x.length > 5 && !/undefined|null|NaN|\|/.test(x)), say.join(" / "));
+    assert(say[0].includes(ko ? "19만 8천 원" : "約10,360円"), say[0]); // 어떤 주제든 첫 문장에 가격
+    if (!ko) assert(!/[가-힣]/.test(say.join("")), say.join(" / "));
+    if (ko && nights === 3) { seenHook.add(say[0]); seenEnd.add(say[say.length - 1]); seenList.add(i.spots.join()); full.add(say.join()); }
+    // 말하는 세 가지의 시각을 자막에서 찾아요 (배경 사진이 말에 맞춰 바뀌게)
+    const k = i.scenes.indexOf("spots"), st = S._spokenStarts(S._caps(say[k], null, 6), i.spots);
+    assert(st && st.length === i.spots.length && st.every((x, j) => !j || x > st[j - 1]), say[k]);
+    i.starts = st; i.scenes.forEach((_, j) => { // 모든 장면이 그려지고, 첫 화면에는 늘 노선과 가격
+      calls.length = 0; S._draw(ctx, r, i, j ? S.COVER + 3.8 * j + 3 : 0, i.scenes.map(() => 3.8), { photos: [{ img }], items: [{ img }, null, { img }], caps: [] });
+      if (!j) assert(calls.includes(ko ? "198,000" : "10,360"), "표지에 가격 없음");
+      if (!ko) assert(!calls.some((x) => /[가-힣]/.test(x)), "일본어 화면에 한글: " + calls.filter((x) => /[가-힣]/.test(x)));
+    });
+  }
+  assert.strictEqual(seenHook.size, 10); assert.strictEqual(seenEnd.size, 4); assert(seenList.size >= 7, seenList.size); assert.strictEqual(full.size, 10);
+  // 도시마다 이야깃거리가 다 채워져 있어요
+  for (const [c, st] of Object.entries(S._story)) for (const k of ["spots", "food", "course", "near", "tips"]) {
+    assert([3, 6].includes(st[k].length), c + " " + k); st[k].forEach((x) => assert(/^[^|]+\|[A-Za-z0-9 :'-]+$/.test(x), c + " " + x));
+    if (S.toKorea({ arr: c })) assert(!/[가-힣]/.test(st[k].join("")), c + " " + k);
+  }
+  // 주제를 직접 고르면 그 주제로, 모르는 도시는 특가 영상
+  assert.strictEqual(S._info({ ...row, turn: 0, topic: "food" }, null).topic, "food");
+  assert.deepStrictEqual(S._info({ ...row, arr: "XXX", turn: 1, peers: [] }, null).scenes, ["hook", "dates", "end"]);
+  // 영상 번호: 서버가 알려 준 올린 수(made)만큼, 같은 브라우저에서 또 만들면 하나씩 늘어요
+  const m = {}, keep = global.localStorage; global.localStorage = { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } };
+  assert.deepStrictEqual([S._nextTurn({ arr: "KIX", made: 7 }), S._nextTurn({ arr: "KIX", made: 7 }), S._nextTurn({ arr: "KIX", made: 12 })], [7, 8, 12]);
+  assert.strictEqual(S._nextTurn({ arr: "HND" }) + 1, S._nextTurn({ arr: "NRT" })); // 하네다·나리타는 같은 도시
+  global.localStorage = keep;
+}
+
 // 2) 위키미디어 응답에서 자유 라이선스·큰 JPEG·2005년 이후 사진만 골라요
 const ii = (o) => ({ imageinfo: [{ mime: "image/jpeg", width: 3000, height: 4000, ...o }] });
 const md = (lic, extra = {}) => ({ LicenseShortName: { value: lic }, ...extra });
@@ -166,6 +202,14 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   // 6) 둘 다 안 되면 사진 없이, 두 이유를 다 돌려줘요
   r = await S._getPhotos(row, undefined, 4, async () => { throw new Error("검색 오류 503"); });
   assert.strictEqual(r.photos.length, 0); assert(r.err && r.cerr === "검색 오류 503");
+  // 6-1) 주제별 사진: 이름에 맞는 사진을 자리마다 하나씩, 위키미디어가 안 되면 Pexels, 둘 다 안 되면 빈자리
+  let it = await S._itemPhotos(["Takoyaki", "Kushikatsu", "none"], async (q) => (q === "Kushikatsu" ? [{ url: "https://px/k", by: "K" }] : []), async (q) => { if (q !== "Takoyaki") throw new Error("없음"); return picked; });
+  assert.deepStrictEqual(it.map((p) => p && p.src), ["commons", "pexels", null]);
+  // 6-2) 위키미디어 검색은 한 번에 하나씩, 거절되면 쉬었다 다시
+  S._wiki.gap = 0; let now = 0, most = 0, tries = 0;
+  const slow = async (q) => { now++; most = Math.max(most, now); await new Promise((ok) => setTimeout(ok, 1)); now--; if (q === "a" && ++tries < 3) throw new Error("429"); if (q === "bad") throw new Error("503"); return [q]; };
+  const got = await Promise.allSettled(["a", "bad", "c"].map((q) => S._commonsSearch(q, slow)));
+  assert.deepStrictEqual(got.map((x) => x.value ? x.value[0] : x.reason.message), ["a", "503", "c"]); assert.strictEqual(most, 1); assert.strictEqual(tries, 3);
   // 7) 썸네일은 유튜브 처리가 끝난 뒤에 올려요 (쇼츠는 처리 전에 올리면 적용이 안 될 수 있어요)
   const T = window.YT; Object.assign(T._thumbWait, { every: 0, blind: 0, tries: 5 });
   let states = [], xs = [], fetched = 0;

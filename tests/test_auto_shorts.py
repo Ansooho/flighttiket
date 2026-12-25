@@ -71,6 +71,10 @@ class PickTests(unittest.TestCase):
         self.assertIsNone(picks["jp"])
         self.assertEqual(list(au.pick_fares(rows, DAY, TODAY, direction_of, ["kr"])), ["kr"])
 
+    def test_made_before_counts_same_city(self):
+        ups = [{"arr": "KIX"}, {"arr": "NRT"}, {"arr": "HND"}, {"arr": "KIX"}, {"arr": "GMP"}]
+        self.assertEqual([au.made_before(ups, a) for a in ("KIX", "HND", "ICN", "FUK")], [2, 2, 1, 0])
+
     def test_video_row_like_pc_screen(self):
         rows = au.fare_rows(PROGRESS)
         r = next(x for x in rows if x["dep"] == "ICN" and x["arr"] == "KIX" and x["dep_date"] == DAY)

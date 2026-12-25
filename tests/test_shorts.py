@@ -217,7 +217,7 @@ class ShortsFileTest(unittest.TestCase):
 
     def test_bgm_ducks_under_narration(self):
         shared = self.read("ui/shorts.js")
-        self.assertIn("function bgm(a, dest, t0, durs, speech = [], dings = [])", shared)
+        self.assertIn("function bgm(a, dest, t0, durs, speech = [], dings = [], mood = 0)", shared)
         self.assertIn("bgm(actx, dest, base, [COVER, ...durs], speech,", shared)
 
     def test_upload_resumes(self):
