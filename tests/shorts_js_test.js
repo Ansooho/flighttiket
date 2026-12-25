@@ -408,7 +408,7 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
     const top = [mk("PUS", "부산", "KMJ", "구마모토", 256900), mk("GMP", "김포", "KIX", "오사카", 291131), mk("PUS", "부산", "FUK", "후쿠오카", 301000), mk("ICN", "인천", "NRT", "도쿄", 314500)];
     const TH = { kind: "week", month: 1, n: 3, dep: "" }, tr = { ...top[0], top, top_theme: TH, turn: 0 }, ti = S._info(tr, null), tt = S._script(tr, ti);
     assert.deepStrictEqual(ti.scenes, ["hook", "toplist", "topone", "end"]); assert.strictEqual(tt.length, 4);
-    assert(tt[1].startsWith("4위 인천에서 도쿄, 31만 원대. 3위") && tt[1].endsWith("2위 김포에서 오사카, 29만 원대."), tt[1]);
+    assert(tt[1].startsWith("4위는 인천에서 도쿄, 31만 원대예요. 3위는") && tt[1].endsWith("2위는 김포에서 오사카, 29만 원대까지 떨어져요."), tt[1]);
     assert(!(tt[0] + tt[1]).includes("구마모토") && tt[2].includes("구마모토") && tt[2].includes("25만 6천9백 원"), tt.join("/"));
     const td = ti.scenes.map(() => 8);
     calls.length = 0; for (const t of [0, 1, 9, 12, 16]) S._draw(ctx, tr, ti, t, td, { photos: [{ img }], caps: [], items: [{ img }, null, { img }] });
@@ -426,7 +426,7 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
     // 일본어
     const jt = [["FUK", "GMP", 98000], ["KIX", "PUS", 120000], ["NRT", "ICN", 150000]].map(([dep, arr, price]) => ({ ...jrow, dep, arr, price, scanned_at: "2026-12-16T09:00:00" }));
     const jr = { ...jt[0], jpy: jrow.jpy, top: jt, top_theme: TH, turn: 0 }, ji = S._info(jr, null), js = S._script(jr, ji), jm2 = T._meta({ ...jr, descExtra: S._desc(jr, ji) }).snippet;
-    assert(js[1].startsWith("3位 東京から ソウル、 約15,860円。") && js[2].includes("福岡から ソウル"), js.join("/"));
+    assert(js[1].startsWith("3位は 東京から ソウル、 約15,860円です。") && js[2].includes("福岡から ソウル"), js.join("/"));
     calls.length = 0; for (const t of [0, 1, 9, 16, 20, 28]) S._draw(ctx, jr, ji, t, td, { photos: [], caps: [] });
     assert(!/[가-힣]/.test(calls.join("") + js.join("") + jm2.title + jm2.description), "일본어 순위에 한글");
     assert(jm2.title.startsWith("1月第3週 韓国行き 往復最安値 TOP3 ✈ 10,360円～"), jm2.title);
@@ -457,7 +457,7 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
     assert(talks.size > 100, "문장이 다양하지 않음: " + talks.size); assert([...titles].every((x) => x.length <= 100 && /TOP/.test(x)) && titles.size === 12, [...titles].join("\n"));
     { // 같은 가격이면 싸다고 하지 않아요
       const tie = [top[0], { ...top[1], price: top[0].price }, ...top.slice(2)], r = { ...tr, top: tie, mix: { fmt: "first", pal: 0, cut: 0, bgm: 0, oy: 0, say: 1, title: 0, quiz: 0 } }, i = S._info(r, null);
-      assert.strictEqual(i.claim, ""); assert(S._script(r, i)[1].startsWith("2위 김포에서 오사카, 1위와 같은 가격."), S._script(r, i)[1]);
+      assert.strictEqual(i.claim, ""); assert(S._script(r, i)[1].startsWith("2위는 김포 출발 오사카, 1위와 같은 가격이에요."), S._script(r, i)[1]);
     }
     { // 무작위로 뽑되 최근 세 번과 구성·색이 겹치지 않아요. 직접 고르면 그 구성으로
       const m = {}, keep = global.localStorage; global.localStorage = { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } };

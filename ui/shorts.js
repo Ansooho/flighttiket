@@ -1002,8 +1002,8 @@ window.SHORTS = (() => {
       };
       const talk = {
         hook: pick(hook[I.fmt]),
-        toplist: list.map(([k, x], j) => (I.open ? `${k}位 ${say(x)}、 ${gap(x) ? (j ? `${gap(x)}差。` : `1位より ${gap(x)} 高いです。`) : "同じ 価格です。"}`
-          : I.say % 2 && !one ? `${k}位 ${JA_CITY[x.arr]}行き、 ${JA_CITY[x.dep]}発 ${jaSay(r, x.price)}。` : `${k}位 ${say(x)}、 ${jaSay(r, x.price)}。`)).join(" "),
+        toplist: list.map(([k, x], j) => (I.open ? `${k}位は ${say(x)}、 ${gap(x) ? (j ? `${gap(x)}の 差です。` : `1位より ${gap(x)} 高いです。`) : "同じ 価格です。"}`
+          : `${k}位は ${I.say % 2 && !one ? `${JA_CITY[x.dep]}発の ${JA_CITY[x.arr]}行き` : say(x)}、 ${jaSay(r, x.price)}です。`)).join(" "),
         topquiz: `${opts.map((x) => (one ? JA_CITY[x.arr] : `${JA_CITY[x.dep]}発`)).join("、 ")}。 一番 安いのは どれでしょう？`,
         topone: I.fmt === "quiz" ? `正解は ${say(r)}！ ${go}、 往復 ${pr}！`
           : I.say % 2 && g2 > 0 ? `1位は ${say(r)}！ 2位より ${gap(second)} 安い、 往復 ${pr}！ ${go}です。` : `1位は ${say(r)}！ ${go}、 往復 ${pr}！`,
@@ -1025,11 +1025,14 @@ window.SHORTS = (() => {
     };
     const talk = {
       hook: pick(hook[I.fmt]),
-      toplist: list.map(([k, x], j) => (I.open ? `${k}위 ${say(x)}, ${gap(x) ? (j ? `${gap(x)} 차이.` : I.diff(x) < 1000 ? `1위와 ${gap(x)} 차이.` : `1위보다 ${gap(x)} 비싸요.`) : "1위와 같은 가격."}`
-        : I.say % 2 && !one ? `${k}위 ${x.an}, ${x.dn} 출발 ${man(x.price)}.` : `${k}위 ${say(x)}, ${man(x.price)}.`)).join(" "),
+      toplist: list.map(([k, x], j) => { // 표를 읽듯 끊지 않고, 앞 순위와 이어서 말하듯이
+        const at = `${k}위는 ${I.say % 2 && !one ? `${x.dn} 출발 ${x.an}` : say(x)}, `, prev = j && man(list[j - 1][1].price) === man(x.price);
+        if (I.open) return at + (!gap(x) ? "1위와 같은 가격이에요." : I.diff(x) < 1000 ? `1위와 ${gap(x)} 차이예요.` : !j ? `1위보다 ${gap(x)} 비싸요.` : j === list.length - 1 ? `${gap(x)} 차이예요.` : j % 2 ? `${gap(x)} 차이가 나고요.` : `${gap(x)} 더 비싸요.`);
+        return at + (!j ? `${man(x.price)}예요.` : prev ? `${j % 2 ? "똑같이" : "여기도"} ${man(x.price)}고요.` : j === list.length - 1 ? `${man(x.price)}까지 떨어져요.` : `${man(x.price)}로 내려가요.`);
+      }).join(" "),
       topquiz: `${opts.map((x) => x.an).join(", ")}. 셋 중에 제일 싼 곳은 어디일까요?`,
-      topone: I.fmt === "quiz" ? `정답은 ${say(r)}! ${go}, 왕복 ${pr}!`
-        : I.say % 2 && g2 >= 1000 ? `1위는 ${say(r)}! 2위보다 ${gap(second)} 더 싼, 왕복 ${pr}! ${go}이에요.` : `1위는 ${say(r)}! ${go}, 왕복 ${pr}!`,
+      topone: I.fmt === "quiz" ? `정답은 ${say(r)}! ${+mm}월 ${+dd}일에 떠나면 왕복 ${pr}이에요!`
+        : I.say % 2 && g2 >= 1000 ? `1위는 ${say(r)}! 2위보다 ${gap(second)} 더 싸게, 왕복 ${pr}에 다녀올 수 있어요! ${go}이에요.` : `1위는 ${say(r)}! ${+mm}월 ${+dd}일에 떠나면 왕복 ${pr}이에요!`,
       end: pick(["다른 주 순위도 올라와요. 구독하고, 가고 싶은 노선은 댓글로 남겨 주세요!", "가격은 바뀔 수 있으니 네이버 항공권에서 확인하세요. 구독하면 다음 순위도 알려 드려요!",
         "여러분이라면 어디로 갈래요? 댓글로 알려 주시고, 구독하고 다음 순위도 받아 보세요!"]),
       recap: pick(["순위표는 저장해 두고 여행 계획할 때 보세요. 구독하면 다음 순위도 알려 드려요!", `톱 ${n}, 한눈에 정리했어요. 가고 싶은 곳은 댓글로 남겨 주세요!`]),
@@ -1337,6 +1340,12 @@ window.SHORTS = (() => {
     ["", "기본 (설정대로)"],
     ["edge:ko-KR-SunHiNeural", "선희 · 여성 (무료)"],
     ["edge:ko-KR-InJoonNeural", "인준 · 남성 (무료)"],
+    // 여러 나라 말을 하는 새 목소리들 (한국어·일본어 모두 읽어요)
+    ["edge:ko-KR-HyunsuMultilingualNeural", "현수 · 남성 (무료)"],
+    ["edge:en-US-AvaMultilingualNeural", "Ava · 여성 (무료)"],
+    ["edge:en-US-EmmaMultilingualNeural", "Emma · 여성 (무료)"],
+    ["edge:en-US-AndrewMultilingualNeural", "Andrew · 남성 (무료)"],
+    ["edge:en-US-BrianMultilingualNeural", "Brian · 남성 (무료)"],
     ["xi:cgSgspJ2msm6clMCkdW9", "Jessica · 여성 (ElevenLabs)"],
     ["xi:EXAVITQu4vr4xnzDN7ka", "Sarah · 여성 (ElevenLabs)"],
     ["xi:nPczCjzI2devNBz1zQrb", "Brian · 남성 (ElevenLabs)"],
@@ -1351,7 +1360,7 @@ window.SHORTS = (() => {
   // 기본·선희 -> 나나미(여성), 인준 -> 케이타(남성). ElevenLabs 목소리는 그대로 (eleven_multilingual_v2 가 일본어를 읽어요).
   function jaVoice(v) {
     if (!v || v === "edge:ko-KR-SunHiNeural") return "edge:ja-JP-NanamiNeural";
-    if (v === "edge:ko-KR-InJoonNeural") return "edge:ja-JP-KeitaNeural";
+    if (v === "edge:ko-KR-InJoonNeural" || v === "edge:ko-KR-HyunsuMultilingualNeural") return "edge:ja-JP-KeitaNeural";
     return v;
   }
   const voiceName = (v) => {
