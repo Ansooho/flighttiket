@@ -288,7 +288,7 @@ _TTS_ERR = ""
 
 # 쇼츠용 API 키 (ElevenLabs 나레이션, Pexels 여행지 사진). shorts_config.example.json 을 복사해 만드세요.
 SHORTS_CONFIG = BASE / "shorts_config.json"
-ELEVEN_VOICE = "cgSgspJ2msm6clMCkdW9"   # 기본 목소리 (ElevenLabs 기본 제공 'Jessica'). shorts_config.json 에서 바꿀 수 있어요.
+ELEVEN_VOICE = "hWXqitL3DEOLD49pgNWR"   # 기본 목소리 (Voice Library 의 한국어 목소리 'Ruach', 유료 요금제 필요). shorts_config.json 에서 바꿀 수 있어요.
 ELEVEN_MODEL = "eleven_multilingual_v2"
 TTS_CACHE_DIR = BASE / "data" / "tts_cache"  # 같은 문장은 다시 만들지 않아요 (ElevenLabs 글자 수 절약)
 EDGE_VOICE = "ko-KR-SunHiNeural"  # 기본 무료 음성 (Microsoft Edge 소리내어 읽기)
@@ -316,6 +316,28 @@ def shorts_config() -> dict:
     except Exception as e:
         print(f"[쇼츠 설정] shorts_config.json 을 읽지 못했어요: {e}")
         return {}
+
+
+def has_eleven_key() -> bool:
+    return bool(str(shorts_config().get("elevenlabs_api_key") or "").strip())
+
+
+def save_eleven_key(key) -> None:
+    """영상 창에서 넣은 ElevenLabs 키를 shorts_config.json 에 저장 (이 PC 에만 있고 git 에 안 올라감). 다른 설정은 그대로 둬요.
+    잘못된 값이면 ValueError. 키 값은 오류 문구나 기록에 넣지 않아요."""
+    key = key.strip() if isinstance(key, str) else ""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,200}", key):
+        raise ValueError("키 모양이 맞지 않아요. ElevenLabs의 API Keys 화면에서 키 전체를 복사해 붙여 넣어 주세요.")
+    try:
+        cfg = json.loads(SHORTS_CONFIG.read_text(encoding="utf-8-sig"))
+        if not isinstance(cfg, dict):
+            raise ValueError
+    except FileNotFoundError:
+        cfg = {}
+    except ValueError:
+        raise ValueError("shorts_config.json 파일의 형식이 깨져 있어요. 메모장으로 고치거나 파일을 지운 뒤 다시 저장해 주세요.") from None
+    cfg["elevenlabs_api_key"] = key
+    SHORTS_CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def _http_error(e, name: str) -> RuntimeError:
@@ -494,7 +516,7 @@ def tts_reply(text: str, voice: str = ""):
     kind, val = parse_voice(voice)
     note = ""
     if kind != "edge" and text:
-        has_key = bool(str(shorts_config().get("elevenlabs_api_key") or "").strip())
+        has_key = has_eleven_key()
         if kind == "xi" and not has_key:
             note = "ElevenLabs 키가 없어서 기본 무료 음성(선희)으로 만들었어요"
         else:
@@ -603,6 +625,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 print("[사진] Pexels 실패:", e)
                 return self._json(502, {"error": str(e)[:200]}, cors)
+        if path == "/api/eleven_key":  # 키가 있는지만 알려 줘요 (키 값은 절대 내보내지 않음)
+            return self._json(200, {"has": has_eleven_key()})
         if path == "/api/history":
             return self._json(200, {"rows": history(urllib.parse.parse_qs(query))})
         if path == "/api/shorts_uploads":  # 유튜브에 올린 쇼츠 기록 (자동 + PC + 폰), shorts_log.py
@@ -642,6 +666,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, top_shorts.record_upload(body))
             except ValueError as e:
                 return self._json(400, {"error": str(e)})
+        if self.path == "/api/eleven_key":  # 영상 창에서 ElevenLabs 키 저장
+            try:
+                save_eleven_key(body.get("key") if isinstance(body, dict) else "")
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            except OSError as e:
+                return self._json(500, {"error": f"shorts_config.json 에 저장하지 못했어요 ({type(e).__name__})"})
+            return self._json(200, {"has": True})
         if self.path == "/api/start":
             if top_shorts.CHECKER.running():
                 return self._json(409, {"error": "TOP 5 가격을 확인하고 있어요. 끝난 뒤 다시 눌러 주세요."})

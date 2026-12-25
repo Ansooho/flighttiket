@@ -1333,11 +1333,11 @@ window.SHORTS = (() => {
 
   // ---------- 나레이션 목소리 ----------
   // 영상 창 위쪽에 "목소리" 칸을 붙여요. 고른 값은 이 브라우저에 저장돼요(localStorage "tts_voice").
-  //   ""          기본: ElevenLabs 키가 있으면 설정한 목소리, 없으면 선희
+  //   ""          기본: ElevenLabs 키가 있으면 Ruach(서버 설정에서 바꿀 수 있어요), 없으면 선희
   //   "edge:이름" Microsoft 무료 음성 (ElevenLabs 키가 있어도 이 목소리로)
   //   "xi:ID"     ElevenLabs 목소리 (키가 없거나 실패하면 선희로 대신 만들고 알려 줘요)
   const VOICES = [
-    ["", "기본 (설정대로)"],
+    ["", "기본 (Ruach, 키가 없으면 선희)"],
     ["edge:ko-KR-SunHiNeural", "선희 · 여성 (무료)"],
     ["edge:ko-KR-InJoonNeural", "인준 · 남성 (무료)"],
     // 여러 나라 말을 하는 새 목소리들 (한국어·일본어 모두 읽어요)
@@ -1408,7 +1408,7 @@ window.SHORTS = (() => {
     return /^[A-Za-z0-9]{10,40}$/.test(id) ? "xi:" + id : "";
   }
   async function tryVoice() {
-    const m = vEl("v-voice-msg"), b = vEl("v-try");
+    const b = vEl("v-try"), el = vEl("v-voice-msg"), m = { set textContent(t) { el.textContent = t; el.style.color = t.startsWith("⚠") ? "#d33" : ""; } };
     if (!last || !last.tts) { m.textContent = "영상을 한 번 만들면 들어 볼 수 있어요"; return; }
     if (vEl("v-voice").value === "xi:" && !chosenVoice()) { m.textContent = "⚠ 목소리 ID를 확인해 주세요 (영문·숫자 10자 이상)"; return; }
     const want = last.ja ? jaVoice(chosenVoice()) : chosenVoice(); b.disabled = true; m.textContent = "목소리 받는 중...";
@@ -1417,7 +1417,9 @@ window.SHORTS = (() => {
       if (!v || !v.audio) throw new Error("음성 데이터가 없어요");
       const u = URL.createObjectURL(new Blob([v.audio])), a = new Audio(u);
       a.onended = () => URL.revokeObjectURL(u); await a.play();
-      m.textContent = (v.voice && want && v.voice !== want ? `⚠ ${voiceName(want)} 대신 ${voiceName(v.voice)}(으)로 들려 드려요` : "▶ " + (v.voice ? voiceName(v.voice) : voiceName(want) || "기본 목소리")) + (v.note ? " · " + v.note : "");
+      // 기본인데 선희가 나왔고 다른 이유가 없으면 키가 비어 있는 거예요
+      if (!want && !v.note && v.voice === "edge:ko-KR-SunHiNeural") v.note = "ElevenLabs 키가 없어서 Ruach 대신 선희로 들려 드려요";
+      m.textContent = (!want && v.note ? "⚠ " : "") + (v.voice && want && v.voice !== want ? `⚠ ${voiceName(want)} 대신 ${voiceName(v.voice)}(으)로 들려 드려요` : "▶ " + (v.voice ? voiceName(v.voice) : voiceName(want) || "기본 목소리")) + (v.note ? " · " + v.note : "") + (busy ? " · 지금 만드는 영상에는 적용되지 않아요. 끝나면 '이 목소리로 다시 만들기'를 눌러 주세요" : "");
     } catch (e) { m.textContent = "⚠ 미리 듣기 실패: " + e.message; }
     finally { b.disabled = false; }
   }
@@ -1470,9 +1472,9 @@ window.SHORTS = (() => {
     if (row.top) { const f = vEl("v-fmt").value || ""; if (!row.mix || f) row.mix = newMix(f); vEl("v-fmt").value = ""; }
     vEl("v-topic").hidden = !!row.top; vEl("v-fmt").hidden = !row.top; vEl("v-next").textContent = row.top ? "다른 구성으로 다시 만들기" : "다른 주제로 다시 만들기";
     last = { tts: hooks.tts, again: hooks.again || (() => make(row, hooks)), ja, row }; busy = true;
-    vEl("v-next").hidden = true; vEl("v-redo").hidden = true; vEl("v-try").disabled = true; vEl("v-voice-msg").textContent = ""; st.style.whiteSpace = "pre-line";
+    vEl("v-next").hidden = true; vEl("v-redo").hidden = true; vEl("v-voice-msg").textContent = ""; st.style.whiteSpace = "pre-line";
     const want = ja ? jaVoice(chosenVoice()) : chosenVoice();
-    if (typeof MediaRecorder === "undefined" || !cv.captureStream) { st.textContent = "이 브라우저는 영상 녹화를 지원하지 않아요. Chrome/Edge를 사용하세요."; busy = false; vEl("v-try").disabled = false; return; }
+    if (typeof MediaRecorder === "undefined" || !cv.captureStream) { st.textContent = "이 브라우저는 영상 녹화를 지원하지 않아요. Chrome/Edge를 사용하세요."; busy = false; return; }
     let actx;
     try {
       if (hooks.before) { st.textContent = "유튜브 로그인 확인 중..."; await hooks.before; }
@@ -1552,7 +1554,7 @@ window.SHORTS = (() => {
       st.textContent = (warn.length ? warn.join("\n") + "\n" : "") + `완성! (${ext.toUpperCase()}, ${TOT.toFixed(0)}초) · 주제: ${I.top ? `최저가 순위 (${TOP_FMT[I.fmt].name})` : ANGLES[I.topic] || TOPICS[I.topic].name} · ` + extra.join(" · ");
       if (hooks.done) hooks.done(blob, { silent: !narr, missing, cover: coverBlob });
     } catch (e) { st.textContent = "영상 생성 실패: " + e.message; }
-    finally { try { actx && actx.close(); } catch {} busy = false; vEl("v-try").disabled = false; vEl("v-redo").hidden = false; vEl("v-next").hidden = false; }
+    finally { try { actx && actx.close(); } catch {} busy = false; vEl("v-redo").hidden = false; vEl("v-next").hidden = false; }
   }
   // ---------- 배경음 (파일 없이 Web Audio 로 그때그때 만들어요) ----------
   // 네 가지 분위기(MOODS)를 영상마다 돌려 써요. 기본은 112 BPM, C-G-Am-F 진행: 부드러운 패드 + 8분음표 아르페지오 + 베이스 + 약한 킥·하이햇.

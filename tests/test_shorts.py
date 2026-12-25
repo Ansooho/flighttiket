@@ -55,6 +55,28 @@ class ShortsServerTest(unittest.TestCase):
     def test_no_key_means_no_elevenlabs(self):
         self.assertIsNone(flight_ui.tts_eleven("안녕하세요"))
 
+    def test_save_key_keeps_other_settings(self):
+        k = "sk_" + "a1" * 20
+        self.write_cfg(elevenlabs_speed=1.1, pexels_api_key="p")
+        flight_ui.save_eleven_key("  " + k + "\n")
+        cfg = json.loads(flight_ui.SHORTS_CONFIG.read_text(encoding="utf-8"))
+        self.assertEqual(cfg, {"elevenlabs_speed": 1.1, "pexels_api_key": "p", "elevenlabs_api_key": k})
+        self.assertTrue(flight_ui.has_eleven_key())
+        flight_ui.SHORTS_CONFIG.unlink()
+        flight_ui.save_eleven_key(k)  # 파일이 없어도 새로 만들어요
+        self.assertTrue(flight_ui.has_eleven_key())
+
+    def test_save_key_rejects_bad_input_without_echo(self):
+        for bad in ("", None, 5, "짧음", "sk_bad key with spaces 123456"):
+            with self.assertRaises(ValueError) as c:
+                flight_ui.save_eleven_key(bad)
+            if bad:
+                self.assertNotIn(str(bad), str(c.exception))
+        flight_ui.SHORTS_CONFIG.write_text("{깨짐", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            flight_ui.save_eleven_key("sk_" + "a1" * 20)
+        self.assertEqual(flight_ui.SHORTS_CONFIG.read_text(encoding="utf-8"), "{깨짐")
+
     def test_elevenlabs_request_and_cache(self):
         self.write_cfg(elevenlabs_api_key="k-123", elevenlabs_voice_id="voice1")
         body = {"audio_base64": "QUJD", "alignment": {"characters": ["가"], "character_start_times_seconds": [0.0], "character_end_times_seconds": [0.2]}}

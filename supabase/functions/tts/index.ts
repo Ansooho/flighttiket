@@ -30,7 +30,7 @@ const CORS = {
 
 // ---- ElevenLabs (선택) ----
 const XI_KEY = (Deno.env.get("ELEVENLABS_API_KEY") || "").trim();
-const XI_VOICE = (Deno.env.get("ELEVENLABS_VOICE_ID") || "cgSgspJ2msm6clMCkdW9").trim(); // 기본: 'Jessica'
+const XI_VOICE = (Deno.env.get("ELEVENLABS_VOICE_ID") || "hWXqitL3DEOLD49pgNWR").trim(); // 기본: 'Ruach' (유료 요금제 필요)
 const XI_MODEL = (Deno.env.get("ELEVENLABS_MODEL") || "eleven_multilingual_v2").trim();
 const XI_SPEED = Number(Deno.env.get("ELEVENLABS_SPEED") || "1.05");
 async function eleven(text: string, voice = XI_VOICE) {
