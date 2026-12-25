@@ -409,11 +409,47 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
     assert(S._script(tr, S._info({ ...tr, top_theme: { kind: "month", month: 1, n: 0, dep: "PUS" } }, null))[0].includes("1월 부산 출발"));
     // 일본어
     const jt = [["FUK", "GMP", 98000], ["KIX", "PUS", 120000], ["NRT", "ICN", 150000]].map(([dep, arr, price]) => ({ ...jrow, dep, arr, price, scanned_at: "2026-12-16T09:00:00" }));
-    const jr = { ...jt[0], jpy: jrow.jpy, top: jt, top_theme: TH, turn: 1 }, ji = S._info(jr, null), js = S._script(jr, ji), jm2 = T._meta({ ...jr, descExtra: S._desc(jr, ji) }).snippet;
+    const jr = { ...jt[0], jpy: jrow.jpy, top: jt, top_theme: TH, turn: 0 }, ji = S._info(jr, null), js = S._script(jr, ji), jm2 = T._meta({ ...jr, descExtra: S._desc(jr, ji) }).snippet;
     assert(js[1].startsWith("3位 東京から ソウル、 約15,860円。") && js[2].includes("福岡から ソウル"), js.join("/"));
     calls.length = 0; for (const t of [0, 1, 9, 16, 20, 28]) S._draw(ctx, jr, ji, t, td, { photos: [], caps: [] });
     assert(!/[가-힣]/.test(calls.join("") + js.join("") + jm2.title + jm2.description), "일본어 순위에 한글");
     assert(jm2.title.startsWith("1月第3週 韓国行き 往復最安値 TOP3 ✈ 10,360円～"), jm2.title);
+    // 구성 여섯 가지: 어떤 색·문장이 뽑혀도 가격은 받은 값 그대로, 첫 화면에 1위 가격, 답은 먼저 말하지 않아요
+    const fmts = Object.keys(S._topFmt), talks = new Set(), titles = new Set(); assert.strictEqual(fmts.length, 6);
+    for (const base of [tr, jr]) for (const dep of ["", base.dep]) for (const fmt of fmts) for (let say = 0; say < 6; say++) {
+      const ko = base === tr, n = base.top.length, r = { ...base, top_theme: { ...TH, dep }, mix: { fmt, pal: say, cut: say % 3, bgm: say % 4, oy: 0, say, title: say % 3, quiz: say % 3 } }, i = S._info(r, null), t = S._script(r, i), at = `${fmt} ${say} `;
+      assert(t.length === i.scenes.length && t.every((x) => x && !/undefined|NaN|null/.test(x)), at + t.join(" / "));
+      assert(!/\d{1,2}:\d{2}|\d시/.test(t.join(" ")), at + "시각을 읽음");
+      const first = i.topName(r), city = ko ? "구마모토" : "福岡から ソウル", k = i.scenes.indexOf("toplist");
+      const st = S._spokenStarts(S._caps(t[k], null, 12), i.spoken); assert(st && st.length === n - 1 && st.every((x, j) => !j || x > st[j - 1]), at + t[k]);
+      assert.deepStrictEqual([...i.order].sort(), [...Array(n - 1).keys()].map((x) => x + 1));
+      if (fmt !== "first" && (ko || !dep)) assert(!t.slice(0, i.scenes.indexOf(fmt === "quiz" ? "topquiz" : "topone")).join("").includes(city), at + "1위를 미리 말함: " + t.join(" / "));
+      if (fmt === "quiz") assert(new Set(i.quiz).size === 3 && i.quiz[say % 3] === 0, at + i.quiz);
+      const d = i.scenes.map(() => 14); i.starts = st;
+      const all = []; for (let x = 0; x < S.COVER + 14 * d.length; x += 0.5) {
+        calls.length = 0; S._draw(ctx, r, i, x, d, { photos: [], caps: [] }); all.push(...calls);
+        if (x < S.COVER) assert(calls.join("").includes(i.price), at + "표지에 가격 없음");
+        if ((ko || !dep) && !["first", "quiz"].includes(fmt) && x < S.COVER + 14 * i.scenes.indexOf("topone")) assert(!calls.includes(first) && !calls.join("").includes(first), at + "1위가 미리 보임");
+      }
+      const shown = all.join("\n") + "\n" + all.join(""); // 안내판은 한 글자씩 그려요
+      for (const x of r.top) assert(shown.includes(i.num(x.price)), at + "가격이 안 보임: " + x.price);
+      const known = new Set(r.top.flatMap((x) => [i.num(x.price), i.gap(x).slice(1, -i.unit.length), i.m(x.price - r.price).slice(0, -i.unit.length)]).concat(i.gap(r.top[1]).slice(1, -i.unit.length)));
+      for (const x of all) for (const p of x.match(/\d{1,3}(,\d{3})+/g) || []) assert(known.has(p) || x.startsWith("₩"), at + "없는 가격이 보임: " + x);
+      if (!ko) assert(!/[가-힣]/.test(shown + t.join("")), at + "일본어 순위에 한글");
+      talks.add(t.join()); titles.add(T._meta({ ...r, descExtra: [] }).snippet.title);
+    }
+    assert(talks.size > 100, "문장이 다양하지 않음: " + talks.size); assert([...titles].every((x) => x.length <= 100 && /TOP/.test(x)) && titles.size === 12, [...titles].join("\n"));
+    { // 같은 가격이면 싸다고 하지 않아요
+      const tie = [top[0], { ...top[1], price: top[0].price }, ...top.slice(2)], r = { ...tr, top: tie, mix: { fmt: "first", pal: 0, cut: 0, bgm: 0, oy: 0, say: 1, title: 0, quiz: 0 } }, i = S._info(r, null);
+      assert.strictEqual(i.claim, ""); assert(S._script(r, i)[1].startsWith("2위 김포에서 오사카, 1위와 같은 가격."), S._script(r, i)[1]);
+    }
+    { // 무작위로 뽑되 최근 세 번과 구성·색이 겹치지 않아요. 직접 고르면 그 구성으로
+      const m = {}, keep = global.localStorage; global.localStorage = { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } };
+      const got = Array.from({ length: 60 }, () => S._newMix());
+      got.forEach((g, i) => { for (const k of ["fmt", "pal"]) assert(!got.slice(Math.max(0, i - 3), i).some((o) => o[k] === g[k]), k + " 가 최근 것과 겹침"); assert(!i || (got[i - 1].bgm !== g.bgm && got[i - 1].title !== g.title)); });
+      assert.strictEqual(new Set(got.map((g) => g.fmt)).size, 6); assert.strictEqual(S._newMix("quiz").fmt, "quiz");
+      m.shorts_top_mix = "{깨짐"; assert(fmts.includes(S._newMix().fmt)); global.localStorage = keep;
+    }
   }
   urls = []; global.fetch = undefined;
 

@@ -281,7 +281,7 @@ window.SHORTS = (() => {
     hook: (c, r, I, A, s) => { // 훅: 표지와 같은 자리에 노선·가격·날짜가 처음부터 그대로 (첫 1초에 가격이 사라지지 않게)
       // 나레이션이 가격을 말할 때 가격이 한 번 툭, 스티커가 뜨는 소리(딩)에 맞춰 스티커가 한 번 툭
       hero(c, r, I, 1 + 0.08 * Math.max(0, 1 - Math.abs((s - 1.6) / 0.18)), 1 + 0.18 * Math.max(0, 1 - Math.abs((s - 1.7) / 0.18)));
-      notePill(c, I.ja ? "直行便・大人1名 エコノミー・往復総額" : "직항 · 성인 1명 일반석 · 왕복 총액", 1180 + LOOK.oy, A(1.1).a);
+      notePill(c, I.ja ? "直行便・大人1名 エコノミー・往復総額" : "직항 · 성인 1명 일반석 · 왕복 총액", (I.noteY || 1180) + LOOK.oy, A(1.1).a);
     },
     compare: (c, r, I, A, s) => cmpScene(c, r, I, A, s, I.cmp[0]), // 가격 비교: 이번 영상의 이야기
     compare2: (c, r, I, A, s) => cmpScene(c, r, I, A, s, I.cmp[1]), // 가격 비교: 다른 방법으로 한 번 더
@@ -320,24 +320,40 @@ window.SHORTS = (() => {
         T(c, name, 300, y + (labels ? 20 : 0), fitT(name, 56, 600), "#fff", { al: "left", w: 900 }); c.restore();
       });
     },
-    toplist: (c, r, I, A, s, dur) => { // 순위: 낮은 순위부터 말하는 순서대로 한 줄씩 채워져요 (1위 자리는 물음표)
-      const n = r.top.length, lh = 158, y0 = 640, st = itemStarts(I, dur), at = itemAt(st, s);
-      T(c, I.topTitle, W / 2, 460, fitT(c, I.topTitle, 72, 960), "#fff", { ...A(0), w: 900, sh: "#000c" });
-      r.top.forEach((x, i) => { // i: 순위 - 1
-        const k = n - 1 - i, y = y0 + i * lh, on = i && k === at, p = i ? ease((s - (k ? st[k] : 0.15)) / 0.35) : 1;
-        rr(c, 70, y - 68, 940, 136, 34, `rgba(${TINT},0.70)`, on ? G1 : G1 + "50", true);
-        c.fillStyle = gold(c, y, 84); c.beginPath(); c.arc(145, y, 42, 0, 7); c.fill(); T(c, String(i + 1), 145, y + 3, 52, NAVY, { w: 900 });
-        if (!i) return T(c, I.ja ? "1位は このあと" : "1위는 잠시 뒤에", 220, y + 2, 48, G1, { al: "left", w: 800 });
-        if (p <= 0) return;
-        const name = I.topName(x), pr = I.m(x.price);
-        T(c, name, 220, y - 20, fitT(c, name, 50, 390), "#fff", { al: "left", w: 900, a: p });
-        T(c, `${I.day(x.dep_date)} ~ ${I.day(x.ret_date)}`, 220, y + 36, 30, SOFT, { al: "left", w: 600, a: p });
-        T(c, pr, 980, y + 2, fitT(c, pr, 58, 350), on ? G1 : "#fff", { al: "right", w: 900, a: p });
-      });
+    toplist: (c, r, I, A, s, dur) => { // 순위: 말하는 순서대로 나와요. 모양은 이번 영상의 구성(TOP_FMT)에 따라
+      const st = itemStarts(I, dur), at = itemAt(st, s);
+      const since = (i) => { const k = I.order.indexOf(i); return s - (k > 0 ? st[k] : 0.15); }; // i(순위 - 1)번째 표가 나온 뒤 지난 시간
+      TOP_LIST[TOP_FMT[I.fmt].list](c, r, I, A, s, { now: I.order[at], since });
     },
-    topone: (c, r, I) => { // 1위: 특가 영상 첫 화면과 같은 배치
-      heroAt(c, r, I, 1, 1);
+    topquiz: (c, r, I, A, s, dur) => { // 1위 맞히기: 보기 세 개, 마지막 3초는 카운트다운
+      T(c, I.ja ? "一番 安いのは どれ？" : "제일 싼 곳은 어디?", W / 2, 460, 84, "#fff", { ...A(0), w: 900, sh: "#000c" });
+      I.quiz.forEach((i, k) => {
+        const y = 660 + k * 190, p = (s - 0.3 - k * 0.35) / 0.4, e = ease(p); if (e <= 0) return;
+        c.save(); c.globalAlpha *= clamp(p * 3); c.translate((k % 2 ? 1 : -1) * (1 - e) * 600, 0);
+        rr(c, 100, y - 78, 880, 156, 40, `rgba(${TINT},0.72)`, G1 + "90", true);
+        c.fillStyle = gold(c, y, 100); c.beginPath(); c.arc(195, y, 50, 0, 7); c.fill(); T(c, "ABC"[k], 195, y + 3, 60, NAVY, { w: 900 });
+        const name = I.topName(r.top[i]); T(c, name, 285, y + 2, fitT(c, name, 68, 650), "#fff", { al: "left", w: 900 }); c.restore();
+      });
+      const left = dur - 0.25 - s; if (left > QUIZ_WAIT) return;
+      const n = Math.max(1, Math.min(3, Math.ceil((left / QUIZ_WAIT) * 3)));
+      c.save(); c.fillStyle = `rgba(${TINT},0.8)`; c.beginPath(); c.arc(W / 2, 1270, 92, 0, 7); c.fill();
+      c.strokeStyle = G1; c.lineWidth = 14; c.lineCap = "round"; c.beginPath(); c.arc(W / 2, 1270, 92, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(left / QUIZ_WAIT)); c.stroke(); c.restore();
+      T(c, String(n), W / 2, 1275, 110, G1, { w: 900 });
+    },
+    topone: (c, r, I, A, s) => { // 1위: 특가 영상 첫 화면과 같은 배치 + 꽃가루
+      heroAt(c, r, I, 0.7 + 0.3 * back(s / 0.35), 1); firstTag(c, I, (s - 0.35) / 0.3);
       notePill(c, I.ja ? "直行便・大人1名 エコノミー・往復総額" : "직항 · 성인 1명 일반석 · 왕복 총액", 1180, 1);
+      confetti(c, s);
+    },
+    recap: (c, r, I, A, s) => { // 마무리: 1위까지 다 적힌 순위표 (저장해 두고 볼 수 있게)
+      T(c, I.topTitle, W / 2, 330, fitT(c, I.topTitle, 72, 960), "#fff", { ...A(0), w: 900, sh: "#000c" });
+      T(c, I.topWhen, W / 2, 415, fitT(c, I.topWhen, 36, 960), G1, { ...A(0.1), w: 700, sh: "#000" });
+      r.top.forEach((x, i) => topRow(c, r, I, i, 535 + i * 148, { p: ease((s - 0.1 - i * 0.08) / 0.35), on: !i }));
+      const b = A(0.6), pulse = 1 + 0.03 * Math.sin(s * 6);
+      c.save(); c.globalAlpha *= b.a; c.translate(W / 2, 1285 + b.dy); c.scale(pulse, pulse); rr(c, -400, -50, 800, 100, 50, "#ff0033", null, true); c.restore();
+      const sv = I.ja ? "保存して、チャンネル登録も お願いします" : "저장해 두고 구독하기"; T(c, sv, W / 2, 1287, fitT(c, sv, 42, 720), "#fff", { ...b, w: 900 });
+      notePill(c, I.ja ? `直行便・大人1名 往復総額・${I.scan} 時点` : `직항 · 성인 1명 왕복 총액 · ${I.scan} 수집`, 1600, A(0.8).a);
+      if (I.fx) T(c, I.fx, W / 2, 1680, 28, "#ffffffcc", { a: A(0.8).a, w: 600, sh: "#000" });
     },
     end: (c, r, I, A, s, dur) => { // 마무리: 경로를 나는 비행기 + 네이버 버튼 + 구독 버튼
       T(c, `${I.dn} ↔ ${I.an}`, W / 2, 430, 76, "#fff", { ...A(0), w: 900, sh: "#000c" });
@@ -350,12 +366,125 @@ window.SHORTS = (() => {
       T(c, I.ja ? "スカイスキャナーで チェック ›" : "네이버 항공권에서 확인 ›", W / 2, 1180, 46, NAVY, { ...b, w: 900 });
       const sb = A(1.0);
       c.save(); c.globalAlpha *= sb.a; c.translate(W / 2, 1320 + sb.dy); rr(c, -300, -50, 600, 100, 50, "#ff0033", null, true); c.restore();
-      T(c, I.ja ? "チャンネル登録で 毎日 韓国行きセール" : `구독하고 매일 ${dealWord(r)} 특가 받기`, W / 2, 1320, 40, "#fff", { ...sb, w: 900 });
+      const sub = I.ja ? "チャンネル登録で 毎日 韓国行きセール" : `구독하고 매일 ${dealWord(r)} 특가 받기`; T(c, sub, W / 2, 1320, fitT(c, sub, 40, 530), "#fff", { ...sb, w: 900 });
       notePill(c, I.ja ? `直行便・大人1名 往復総額・${I.scan} 時点` : `직항 · 성인 1명 왕복 총액 · ${I.scan} 수집`, 1600, A(1.2).a);
       if (I.fx) T(c, I.fx, W / 2, 1680, 28, "#ffffffcc", { a: A(1.2).a, w: 600, sh: "#000" });
     },
   };
   const fitT = (c, t, max, w) => { c.save(); c.font = `900 ${max}px ${FONT}`; const k = Math.min(max, (max * w) / Math.max(1, c.measureText(t).width)); c.restore(); return k; };
+  // ---------- 순위(TOP 5) 영상의 구성 ----------
+  // 만들 때마다 하나를 무작위로 골라요 (newMix). 순위·가격은 어느 구성이든 받은 값 그대로예요.
+  // cover: 첫 화면 모양, list: 순위 장면 모양, open: 1위를 먼저 보여 주고 2위부터 (아니면 꼴찌부터 2위까지, 1위는 topone 에서)
+  const TOP_FMT = {
+    list: { name: "순위표 채우기", cover: "price", list: "table", scenes: ["hook", "toplist", "topone", "end"] },
+    cards: { name: "도시 카드 한 장씩", cover: "cards", list: "cards", scenes: ["hook", "toplist", "topone", "recap"] },
+    bars: { name: "가격 막대 비교", cover: "bars", list: "bars", scenes: ["hook", "toplist", "topone", "end"], low: 1310 },
+    quiz: { name: "1위 맞히기 퀴즈", cover: "quiz", list: "table", scenes: ["hook", "topquiz", "topone", "toplist", "end"], open: true, low: 1310 },
+    first: { name: "1위 먼저 공개", cover: "first", list: "table", scenes: ["hook", "toplist", "end"], open: true },
+    board: { name: "공항 출발 안내판", cover: "board", list: "board", scenes: ["hook", "toplist", "topone", "recap"] },
+  };
+  const QUIZ_WAIT = 2.6; // 문제를 다 읽은 뒤 생각할 시간(초)
+  // 이번 영상의 구성·색·전환·배경음·문장. 무작위로 뽑되 최근에 쓴 것은 피해요 (연달아 만들어도 비슷해 보이지 않게).
+  const MIX_KEY = "shorts_top_mix";
+  function newMix(fmt = "", rnd = Math.random) {
+    let old = []; try { const v = JSON.parse(localStorage.getItem(MIX_KEY) || "[]"); if (Array.isArray(v)) old = v.filter((x) => x && typeof x === "object"); } catch {}
+    const pick = (k, all, skip) => { const used = old.slice(-skip).map((m) => m[k]), a = all.filter((x) => !used.includes(x)), b = a.length ? a : all; return b[Math.floor(rnd() * b.length)]; };
+    const upto = (n) => [...Array(n).keys()];
+    const m = { fmt: TOP_FMT[fmt] ? fmt : pick("fmt", Object.keys(TOP_FMT), 3), pal: pick("pal", upto(PALS.length), 3), cut: pick("cut", upto(3), 1), bgm: pick("bgm", upto(4), 1),
+      oy: pick("oy", [0, 150], 1), say: pick("say", upto(6), 2), title: pick("title", upto(3), 1), quiz: Math.floor(rnd() * 3) };
+    try { localStorage.setItem(MIX_KEY, JSON.stringify([...old, m].slice(-6))); } catch {}
+    return m;
+  }
+  function topRow(c, r, I, i, y, { p = 1, on = false, hide = "", gap = false }) { // 순위표 한 줄 (i: 순위 - 1)
+    const x = r.top[i];
+    rr(c, 70, y - 68, 940, 136, 34, `rgba(${TINT},0.70)`, on ? G1 : G1 + "50", true);
+    c.fillStyle = gold(c, y, 84); c.beginPath(); c.arc(145, y, 42, 0, 7); c.fill(); T(c, String(i + 1), 145, y + 3, 52, NAVY, { w: 900 });
+    if (hide) return T(c, hide, 220, y + 2, 48, G1, { al: "left", w: 800 });
+    if (p <= 0) return;
+    const name = I.topName(x), pr = I.m(x.price), g = gap && i ? I.gap(x) : "";
+    T(c, name, 220, y - 20, fitT(c, name, 50, 390), "#fff", { al: "left", w: 900, a: p });
+    T(c, `${I.day(x.dep_date)} ~ ${I.day(x.ret_date)}`, 220, y + 36, 30, SOFT, { al: "left", w: 600, a: p });
+    T(c, pr, 980, y + (g ? -16 : 2), fitT(c, pr, 58, 350), on ? G1 : "#fff", { al: "right", w: 900, a: p });
+    if (g) T(c, g, 980, y + 38, 30, "#ff9aa8", { al: "right", w: 800, a: p });
+  }
+  // 순위 장면의 모양들. o: {now: 지금 말하는 표(순위 - 1), since(i): 그 표가 나온 뒤 지난 시간}
+  const later = (I) => (I.ja ? "1位は このあと" : "1위는 잠시 뒤에");
+  const TOP_LIST = {
+    table: (c, r, I, A, s, o) => { // 표가 한 줄씩 채워져요
+      T(c, I.topTitle, W / 2, 460, fitT(c, I.topTitle, 72, 960), "#fff", { ...A(0), w: 900, sh: "#000c" });
+      r.top.forEach((x, i) => topRow(c, r, I, i, 640 + i * 158, i ? { p: ease(o.since(i) / 0.35), on: i === o.now, gap: I.open } : I.open ? { on: false } : { hide: later(I) }));
+    },
+    cards: (c, r, I, A, s, o) => { // 한 도시씩 화면 가득
+      const i = o.now, x = r.top[i], t = o.since(i), k = ease(t / 0.45), odd = i % 2 ? 1 : -1, ct = I.topCity(x);
+      c.save(); c.globalAlpha *= clamp(t / 0.15); c.translate(odd * (1 - k) * 700, 0); c.translate(W / 2, 850); c.rotate(odd * (1 - k) * 0.12); c.translate(-W / 2, -850);
+      rr(c, 80, 480, 920, 770, 60, `rgba(${TINT},0.72)`, G1 + "90", true);
+      rr(c, W / 2 - 170, 390, 340, 180, 90, gold(c, 480, 180), null, true); T(c, I.rank(i + 1), W / 2, 485, 124, NAVY, { w: 900 });
+      T(c, ct.d, W / 2, 660, fitT(c, ct.d, 54, 800), SOFT, { w: 700 });
+      T(c, ct.t, W / 2, 780, fitT(c, ct.t, 150, 820), "#fff", { w: 900, sh: "#000" });
+      const num = I.num(x.price); priceLine(c, num, 975, priceFit(c, num, I.unit, 180, 800), { a: 1, dy: 0 }, I.unit);
+      T(c, `${I.day(x.dep_date)} ~ ${I.day(x.ret_date)}`, W / 2, 1140, 46, "#fff", { w: 700 }); c.restore();
+      r.top.forEach((_, j) => { const m = r.top.length - 1 - j; c.save(); c.fillStyle = m === i ? G1 : "#ffffff66"; c.beginPath(); c.arc(W / 2 + (j - (r.top.length - 1) / 2) * 50, 1315, m === i ? 14 : 9, 0, 7); c.fill(); c.restore(); });
+    },
+    bars: (c, r, I, A, s, o) => { // 꼴찌부터 계단처럼 내려가는 막대 (높이는 0부터 잰 진짜 가격 비율)
+      T(c, I.topTitle, W / 2, 440, fitT(c, I.topTitle, 72, 960), "#fff", { ...A(0), w: 900, sh: "#000c" });
+      const pa = A(0.1); glass(c, 40, 530, 1000, 760, pa.a);
+      topBars(c, r, I, 1130, 440, (i) => o.since(i), (x, i, cx, w, a) => {
+        const ct = I.topCity(x); T(c, ct.t, cx, 1180, fitT(c, ct.t, 46, w - 14), i === o.now ? G1 : "#fff", { a, w: 900 }); T(c, ct.d, cx, 1236, fitT(c, ct.d, 30, w - 14), SOFT, { a, w: 600 });
+      }, o.now);
+    },
+    board: (c, r, I, A, s, o) => { // 공항 안내판처럼 글자가 차르르 넘어가요
+      const n = r.top.length, y0 = 660, lh = 134;
+      boardPanel(c, I, 400, y0 + lh * n - 40);
+      T(c, I.topTitle, W / 2, 545, fitT(c, I.topTitle, 50, 880), "#fff", { w: 800 });
+      r.top.forEach((x, i) => {
+        const y = y0 + i * lh; T(c, String(i + 1), 95, y + 2, 60, G1, { w: 900 });
+        if (!i) return T(c, later(I), 140, y + 2, 46, G1, { al: "left", w: 800, a: 0.6 + 0.4 * Math.sin(s * 5) });
+        const t = o.since(i), name = I.topName(x), pr = I.m(x.price);
+        flap(c, name, 140, y - 20, Math.min(56, 470 / [...name].length), 66, t, "#fff"); flap(c, pr, 640, y, Math.min(48, 370 / [...pr].length), 76, t - 0.15, HL);
+        if (t > 0.5) T(c, `${I.day(x.dep_date)} ~ ${I.day(x.ret_date)}`, 142, y + 40, 28, SOFT, { al: "left", w: 600 });
+      });
+    },
+  };
+  // 막대: 왼쪽이 꼴찌, 오른쪽이 1위. 1위는 아직 물음표. label 은 막대 아래 글자
+  function topBars(c, r, I, base, HB, since, label, now) {
+    const n = r.top.length, w = 960 / n, mx = Math.max(...r.top.map((x) => x.price));
+    r.top.forEach((x, i) => {
+      const cx = 60 + w * (n - 1 - i + 0.5), bw = w * 0.66;
+      if (!i) { // 높이를 미리 알려 주지 않게 모두 같은 크기의 점선 칸
+        c.save(); c.setLineDash([12, 10]); c.strokeStyle = G1; c.lineWidth = 4; c.beginPath(); c.roundRect(cx - bw / 2, base - 170, bw, 170, 16); c.stroke(); c.restore();
+        return T(c, "?", cx, base - 82, 100, G1, { w: 900 });
+      }
+      const g = ease(since(i) / 0.6), h = ((HB * x.price) / mx) * g, on = i === now; if (g <= 0) return;
+      if (h > 2) rr(c, cx - bw / 2, base - h, bw, h, 16, on ? gold(c, base - h / 2, h) : "#8f98c2cc", null, on);
+      if (h > 70) T(c, String(i + 1), cx, base - 40, 46, on ? NAVY : "#fff", { w: 900 });
+      const p = I.m(x.price); T(c, p, cx, base - h - 32, fitT(c, p, 46, w - 8), on ? G1 : "#fff", { a: clamp(g * 2), w: 900, sh: "#000" });
+      if (label) label(x, i, cx, w, clamp(g * 2));
+    });
+  }
+  function boardPanel(c, I, y0, y1) { // 안내판 바탕과 머리글
+    rr(c, 40, y0, 1000, y1 - y0, 28, "#0b0d12f2", "#ffffff30", true); rr(c, 40, y0, 1000, 92, 28, gold(c, y0 + 46, 92));
+    T(c, "DEPARTURES", 80, y0 + 49, 50, NAVY, { al: "left", w: 900 }); T(c, I.ja ? "出発 ✈" : "출발 ✈", 1000, y0 + 49, 46, NAVY, { al: "right", w: 900 });
+  }
+  const FLAPS = "ABCDEFGHKLMNPRSTUVXYZ0123456789";
+  function flap(c, text, x, y, cw, h, t, color) { // 한 글자씩 칸에 넣고, 왼쪽부터 차례로 멈춰요 (t: 돌기 시작한 뒤 지난 시간)
+    [...text].forEach((ch, j) => {
+      rr(c, x + j * cw + 1.5, y - h / 2, cw - 3, h, 6, "#23262e");
+      if (t > 0 && ch !== " ") T(c, t > 0.2 + j * 0.06 ? ch : FLAPS[(Math.floor(t * 24) + j * 7) % FLAPS.length], x + (j + 0.5) * cw, y + 2, Math.min(cw * 0.98, h * 0.8), color, { w: 800 });
+      c.fillStyle = "#0b0d12aa"; c.fillRect(x + j * cw + 1.5, y - 1, cw - 3, 2);
+    });
+  }
+  const firstTag = (c, I, p) => sticker(c, I.ja ? "最安値 1位" : "최저가 1위", 270, 835, -0.07, HL, "#1a1408", p);
+  function confetti(c, s) { // 1위 공개: 2.6초 동안 떨어지는 꽃가루
+    if (s > 2.6) return;
+    const cols = [G1, G2, HL, "#ffffff", "#ff4d6d"];
+    c.save(); c.globalAlpha *= clamp((2.6 - s) / 0.6);
+    for (let i = 0; i < 70; i++) {
+      const x = ((i * 157) % W) + Math.sin(s * 3 + i) * 40, y = -((i * 83) % 700) + s * (700 + ((i * 41) % 400));
+      if (y < -20) continue;
+      c.save(); c.translate(x, y); c.rotate(i + s * (2 + (i % 4))); c.fillStyle = cols[i % 5]; c.fillRect(-9, -5, 18, 10); c.restore();
+    }
+    c.restore();
+  }
   // 가격 비교 장면 한 개. v: storiesOf() 의 이야기 하나 (v.kind 에 따라 막대 두 개 / 날짜별 막대 / 가까운 날짜 목록)
   function cmpScene(c, r, I, A, s, v) {
     T(c, v.title, W / 2, 450, fitT(c, v.title, 80, 960), "#fff", { ...A(0), w: 900, sh: "#000c" });
@@ -405,7 +534,7 @@ window.SHORTS = (() => {
       });
     },
   };
-  const MIN = { hook: 3.4, compare: 4.2, compare2: 4.2, dates: 3.6, spots: 4.2, toplist: 8, topone: 3.8, end: 3.8 }; // 장면 최소 길이(초)
+  const MIN = { hook: 3.4, compare: 4.2, compare2: 4.2, dates: 3.6, spots: 4.2, toplist: 8, topquiz: 6, topone: 3.8, recap: 5, end: 3.8 }; // 장면 최소 길이(초)
 
   // ---------- 표지 (영상 첫 화면 = 유튜브가 고르는 대표 장면, 썸네일 사진) ----------
   // 처음부터 모든 글자가 다 보이는 한 장. 첫 장면처럼 글자가 떠오르기 전의 빈 화면이 대표 사진이 되지 않게 해요.
@@ -426,16 +555,48 @@ window.SHORTS = (() => {
   function hero(c, r, I, pop = 1, stk = 1) { // LOOK.oy: 영상에 따라 전체를 조금 내려서 위쪽 사진이 더 보이게
     c.save(); c.translate(0, LOOK.oy); (I.top ? topHero : heroAt)(c, r, I, pop, stk); c.restore();
   }
-  function topHero(c, r, I, pop) { // 순위 영상의 첫 화면: 제목, TOP 5, 1위 가격 (어느 도시인지는 마지막에)
-    T(c, I.topHead, W / 2, HERO.route, fitT(c, I.topHead, 80, 960), "#fff", { w: 900, sh: "#000c", blur: 30 });
-    const [bx, by, bw, bh] = HERO.box; glass(c, bx, by, bw, bh);
-    T(c, I.ja ? `最安値 TOP ${r.top.length}` : `최저가 TOP ${r.top.length}`, W / 2, HERO.label + 5, 72, G1, { w: 900 });
-    const unit = I.ja ? I.unit + "〜" : "원부터"; priceLine(c, I.price, HERO.price + 25, priceFit(c, I.price, unit, 270, 940) * pop, { a: 1, dy: 0 }, unit);
-    if (I.fx) T(c, I.fx, W / 2, HERO.fx + 20, 28, SOFT, { w: 600 });
-    const q = I.ja ? "1位は どの路線？" : "1위는 어디일까요?"; rr(c, W / 2 - 330, HERO.dates - 60, 660, 120, 60, gold(c, HERO.dates, 120), null, true);
-    T(c, q, W / 2, HERO.dates + 2, fitT(c, q, 60, 580), NAVY, { w: 900 });
-    T(c, I.topWhen, W / 2, HERO.vs, fitT(c, I.topWhen, 42, 960), "#fff", { w: 700, sh: "#000", blur: 20 });
+  // 순위 영상의 첫 화면. 어느 모양이든 1위 가격이 처음부터 크게 보여요 (도시는 '1위 먼저 공개'에서만)
+  const topHero = (c, r, I, pop, stk) => TOP_COVER[TOP_FMT[I.fmt].cover](c, r, I, pop, stk);
+  const topHead = (c, I) => T(c, I.topHead, W / 2, HERO.route, fitT(c, I.topHead, 80, 960), "#fff", { w: 900, sh: "#000c", blur: 30 });
+  const topWhen = (c, I, y) => T(c, I.topWhen, W / 2, y, fitT(c, I.topWhen, 42, 960), "#fff", { w: 700, sh: "#000", blur: 20 });
+  const topPrice = (c, I, y, max, w, pop, u = I.ja ? I.unit + "〜" : "원부터") => { priceLine(c, I.price, y, priceFit(c, I.price, u, max, w) * pop, { a: 1, dy: 0 }, u); };
+  const topLabel = (r, I) => (I.ja ? `最安値 TOP ${r.top.length}` : `최저가 TOP ${r.top.length}`);
+  function topBox(c, I, label, pop, unit) { // 유리판 위에 작은 제목과 가격
+    const [bx, by, bw, bh] = HERO.box; glass(c, bx, by, bw, bh); T(c, label, W / 2, HERO.label + 5, fitT(c, label, 72, 900), G1, { w: 900 });
+    topPrice(c, I, HERO.price + 25, 270, 940, pop, unit); if (I.fx) T(c, I.fx, W / 2, HERO.fx + 20, 28, SOFT, { w: 600 });
   }
+  function askPill(c, I, y) {
+    const q = I.ja ? "1位は どの路線？" : "1위는 어디일까요?"; rr(c, W / 2 - 330, y - 60, 660, 120, 60, gold(c, y, 120), null, true);
+    T(c, q, W / 2, y + 2, fitT(c, q, 60, 580), NAVY, { w: 900 });
+  }
+  const TOP_COVER = {
+    price: (c, r, I, pop) => { topHead(c, I); topBox(c, I, topLabel(r, I), pop); askPill(c, I, HERO.dates); topWhen(c, I, HERO.vs); },
+    cards: (c, r, I, pop) => { // 겹쳐 놓은 카드 더미
+      topHead(c, I);
+      [[-0.11, 0.35], [0.09, 0.5], [-0.04, 0.7]].forEach(([a, o]) => { c.save(); c.translate(W / 2, 655); c.rotate(a); c.globalAlpha *= o; rr(c, -430, -265, 860, 530, 50, gold(c, 0, 530)); c.restore(); });
+      rr(c, 95, 390, 890, 530, 50, `rgba(${TINT},0.94)`, G1, true);
+      T(c, `TOP ${r.top.length}`, W / 2, 520, 200, gold(c, 520, 200), { w: 900 }); topPrice(c, I, 745, 230, 820, pop);
+      if (I.fx) T(c, I.fx, W / 2, 880, 28, SOFT, { w: 600 });
+      askPill(c, I, 1000); topWhen(c, I, 1105);
+    },
+    bars: (c, r, I, pop) => { // 가격만 먼저 보여 주는 막대
+      topHead(c, I); topBox(c, I, topLabel(r, I), pop); topBars(c, r, I, 1180, 270, () => 9); topWhen(c, I, 1232);
+    },
+    quiz: (c, r, I, pop) => {
+      topHead(c, I); topBox(c, I, I.ja ? "この価格、どこ行き？" : "이 가격, 어디일까요?", pop, I.unit);
+      I.quiz.forEach((i, k) => { const y = 885 + k * 112, t = `${"ABC"[k]}  ${I.topName(r.top[i])}`; rr(c, 160, y - 48, 760, 96, 48, gold(c, y, 96), null, true); T(c, t, W / 2, y + 2, fitT(c, t, 54, 680), NAVY, { w: 900 }); });
+      topWhen(c, I, 1220);
+    },
+    first: (c, r, I, pop, stk) => { heroAt(c, r, I, pop, stk); firstTag(c, I, 1); },
+    board: (c, r, I, pop) => { // 안내판: 가격을 칸마다 한 글자씩
+      topHead(c, I); boardPanel(c, I, 385, 880);
+      T(c, topLabel(r, I), W / 2, 555, 76, "#fff", { w: 900 });
+      const p = I.m(r.price), cw = Math.min(125, 940 / [...p].length);
+      c.save(); c.translate(W / 2, 710); c.scale(pop, pop); flap(c, p, (-cw * [...p].length) / 2, 0, cw, 190, 9, HL); c.restore();
+      if (I.fx) T(c, I.fx, W / 2, 845, 28, SOFT, { w: 600 });
+      askPill(c, I, HERO.dates); topWhen(c, I, HERO.vs);
+    },
+  };
   function heroAt(c, r, I, pop, stk) {
     c.save(); c.font = `900 84px ${FONT}`; const rt = I.ja ? `${I.dn} → ${I.an} 往復 ✈` : `${r.dn} → ${r.an} 왕복 ✈`, kr = Math.min(1, 940 / c.measureText(rt).width); c.restore();
     T(c, rt, W / 2, HERO.route, 84 * kr, "#fff", { w: 900, sh: "#000c", blur: 30 });
@@ -800,34 +961,73 @@ window.SHORTS = (() => {
     // 비교한 출발일: "01.18~01.24" (빈 날이 있으면 개수도)
     const d0 = ds[0], d1 = ds[ds.length - 1], gap = dayGap(d0, d1) + 1 > ds.length;
     const span = d0 === d1 ? md(d0) : `${md(d0)}~${md(d1)}${gap ? (ja ? `の うち${ds.length}日` : ` 중 ${ds.length}일`) : ""}`;
-    const rest = r.top.slice(1).reverse(); // 말하는 순서: 꼴찌부터 2위까지
-    return { ...I, top: true, topic: "top", from, tagline: "", claim: "", labels: null, spots: null,
+    const M = mixOf(r), F = TOP_FMT[M.fmt], order = r.top.map((_, i) => i).slice(1); if (!F.open) order.reverse(); // 말하는 순서 (순위 - 1)
+    // 1위 표와의 가격 차이. 엔화는 화면에 보이는(10엔 단위로 맞춘) 두 값의 차이
+    const diff = (x) => (ja && I.unit === "円" ? jaYen(r, x.price) - jaYen(r, r.price) : x.price - r.price), dm = (x) => `${won(diff(x))}${I.unit}`, second = r.top[1];
+    const quiz = [1, 2].slice(0, n - 1); quiz.splice(M.quiz % (quiz.length + 1), 0, 0); // 보기 세 개 중 1위의 자리
+    return { ...I, top: true, fmt: M.fmt, open: !!F.open, order, quiz, say: M.say, titleNo: M.title, noteY: F.low || 0, look: { pal: M.pal, oy: F.low ? 0 : M.oy, big: false, cut: M.cut, bgm: M.bgm },
+      rank: (k) => `${k}${ja ? "位" : "위"}`, diff, gap: (x) => (diff(x) > 0 ? `+${dm(x)}` : ja ? "同じ価格" : "같은 가격"),
+      topCity: (x) => ({ d: ja ? `${city(x.dep) || x.dn}発` : `${x.dn} 출발`, t: city(x.arr) || x.an }), topic: "top", from, tagline: "", labels: null, spots: null,
+      claim: second && diff(second) > 0 ? (ja ? `2位より ${dm(second)} 安い` : `2위보다 ${dm(second)} 더 싸요`) : "",
       badge: ja ? `${P} 出発・最安値ランキング` : `${P} 출발 최저가 순위`,
       period: P, topHead: ja ? `${P} ${from}韓国行き 往復` : `${P} ${from}일본 왕복`, topTitle: ja ? `${P} ${from}韓国行き TOP ${n}` : `${P} ${from}일본행 TOP ${n}`,
       topWhen: ja ? `${span}発を 比較・${when} 検索` : `${span} 출발 비교 · ${when} 검색`, when, span,
       topName: (x) => { const d = city(x.dep) || x.dn, t = city(x.arr) || x.an; return r.top_theme.dep ? t : `${d}→${t}`; },
-      spoken: rest.map((_, i) => `${n - i}${ja ? "位" : "위"}`), listScene: "toplist",
-      queries: rest.map((x, i) => (WIKI_Q[x.arr] || [ja ? "Seoul" : "Japan"])[i % (WIKI_Q[x.arr] || [0]).length]),
-      scenes: ["hook", "toplist", "topone", "end"] };
+      spoken: order.map((i) => `${i + 1}${ja ? "位" : "위"}`), listScene: "toplist",
+      queries: order.map((i) => { const q = WIKI_Q[r.top[i].arr] || [ja ? "Seoul" : "Japan"]; return q[(i + M.say) % q.length]; }),
+      scenes: F.scenes };
   }
+  // 이번 영상의 모습. 영상 창에서 만들 때는 newMix 가 뽑아 row.mix 에 적어 두고, 없으면(점검용) turn 으로 정해요
+  const mixOf = (r) => { if (r.mix) return r.mix; const t = r.turn || 0, k = Object.keys(TOP_FMT); return { fmt: k[t % k.length], pal: t % PALS.length, cut: t % 3, bgm: t % 4, oy: t % 2 ? 150 : 0, say: t % 6, title: t % 3, quiz: t % 3 }; };
   function topScript(r, I) {
-    const n = r.top.length, rest = r.top.slice(1).reverse(), alt = I.turn % 2, [, mm, dd] = r.dep_date.split("-");
+    const n = r.top.length, [, mm, dd] = r.dep_date.split("-"), P = `${I.period} ${I.from}`, one = r.top_theme.dep, pick = (a, k = I.say) => a[k % a.length], list = I.order.map((i) => [i + 1, r.top[i]]);
+    const opts = I.quiz.map((i) => r.top[i]), second = r.top[1], g2 = I.diff(second);
     if (I.ja) {
-      const say = (x) => (r.top_theme.dep ? JA_CITY[x.arr] : `${JA_CITY[x.dep]}から ${JA_CITY[x.arr]}`);
-      return [
-        alt ? `${I.period} ${I.from}一番 安い 韓国行きは どこ？` : `${I.period} ${I.from}韓国行き 往復、 安い順 トップ${n}！`,
-        rest.map((x, i) => `${n - i}位 ${say(x)}、 ${jaSay(r, x.price)}。`).join(" "),
-        `1位は ${say(r)}！ ${+mm}月${+dd}日 出発、 往復 ${jaSay(r, r.price)}！`,
-        "他の 週の ランキングも お届けします。 チャンネル登録と、 行きたい 路線の コメントを お願いします！",
-      ];
+      const say = (x) => (one ? JA_CITY[x.arr] : `${JA_CITY[x.dep]}から ${JA_CITY[x.arr]}`), pr = jaSay(r, r.price), go = `${+mm}月${+dd}日 出発`;
+      const gap = (x) => (I.diff(x) > 0 ? `${I.unit === "円" ? "約" : ""}${won(I.diff(x))}${I.unit}` : "");
+      const hook = {
+        list: [`${P}韓国行き 往復、 安い順 トップ${n}！`, `${P}一番 安い 韓国行きは どこ？`, `${P}韓国行き、 ${n}位から 見ていきます！`],
+        cards: [`${P}韓国行き、 ${n}位から 一枚ずつ めくります！`, `${P}韓国行き トップ${n}！ 1位は 往復 ${pr}です！`],
+        bars: [`${P}韓国行き、 値段の 差は どれくらい？`, `往復 ${pr}から！ ${P}韓国行きを グラフで 比べます！`],
+        quiz: [`クイズです！ ${P}往復 ${pr}の 路線は どこ？`, `往復 ${pr}！ ${P}一番 安い 韓国行きを 当ててください！`],
+        first: [`${P}韓国行きの 1位は ${say(r)}！ ${go}、 往復 ${pr}！`, `1位から 発表！ ${P}一番 安いのは ${say(r)}、 ${go}で 往復 ${pr}！`],
+        board: [`ご案内します！ ${P}韓国行き、 安い順 トップ${n}！`, `${P}韓国行きの 最安値を ご案内します！`],
+      };
+      const talk = {
+        hook: pick(hook[I.fmt]),
+        toplist: list.map(([k, x], j) => (I.open ? `${k}位 ${say(x)}、 ${gap(x) ? (j ? `${gap(x)}差。` : `1位より ${gap(x)} 高いです。`) : "同じ 価格です。"}`
+          : I.say % 2 && !one ? `${k}位 ${JA_CITY[x.arr]}行き、 ${JA_CITY[x.dep]}発 ${jaSay(r, x.price)}。` : `${k}位 ${say(x)}、 ${jaSay(r, x.price)}。`)).join(" "),
+        topquiz: `${opts.map((x) => (one ? JA_CITY[x.arr] : `${JA_CITY[x.dep]}発`)).join("、 ")}。 一番 安いのは どれでしょう？`,
+        topone: I.fmt === "quiz" ? `正解は ${say(r)}！ ${go}、 往復 ${pr}！`
+          : I.say % 2 && g2 > 0 ? `1位は ${say(r)}！ 2位より ${gap(second)} 安い、 往復 ${pr}！ ${go}です。` : `1位は ${say(r)}！ ${go}、 往復 ${pr}！`,
+        end: pick(["他の 週の ランキングも お届けします。 チャンネル登録と、 行きたい 路線の コメントを お願いします！", "価格は 変わることが あります。 スカイスキャナーで 確認して、 チャンネル登録も お願いします！",
+          "あなたなら どこへ 行きますか？ コメントで 教えてください。 次の ランキングは チャンネル登録で！"]),
+        recap: pick(["ランキングは 保存して、 旅行の 計画に 使ってください。 チャンネル登録も お願いします！", `トップ${n}を まとめました。 行きたい 路線を コメントで 教えてください！`]),
+      };
+      return I.scenes.map((k) => talk[k]);
     }
-    const say = (x) => (r.top_theme.dep ? x.an : `${x.dn}에서 ${x.an}`), man = (v) => (v >= 10000 ? `${Math.floor(v / 10000)}만 원대` : pSpeech(v));
-    return [
-      alt ? `${I.period} ${I.from}제일 싼 일본은 어디?` : `${I.period} ${I.from}일본 왕복, 싼 순서대로 톱 ${n}!`,
-      rest.map((x, i) => `${n - i}위 ${say(x)}, ${man(x.price)}.`).join(" "),
-      `1위는 ${say(r)}! ${+mm}월 ${+dd}일 출발, 왕복 ${pSpeech(r.price)}!`,
-      "다른 주 순위도 올라와요. 구독하고, 가고 싶은 노선은 댓글로 남겨 주세요!",
-    ];
+    const say = (x) => (one ? x.an : `${x.dn}에서 ${x.an}`), man = (v) => (v >= 10000 ? `${Math.floor(v / 10000)}만 원대` : pSpeech(v)), pr = pSpeech(r.price), go = `${+mm}월 ${+dd}일 출발`;
+    const gap = (x) => { const d = I.diff(x); return d <= 0 ? "" : d < 1000 ? "천 원도 안 되는" : `약 ${pSpeech(Math.round(d / 1000) * 1000)}`; }; // 말로는 천 원 단위로, 화면에는 정확한 차이
+    const hook = {
+      list: [`${P}일본 왕복, 싼 순서대로 톱 ${n}!`, `${P}제일 싼 일본은 어디?`, `${P}일본 왕복, ${n}위부터 볼게요!`],
+      cards: [`${P}일본 왕복, ${n}위부터 한 장씩 열어 볼게요!`, `${P}일본 왕복 톱 ${n}! 1위 가격은 ${pr}이에요!`],
+      bars: [`${P}일본 왕복, 가격 차이가 얼마나 날까요?`, `왕복 ${pr}부터! ${P}일본 가격을 막대로 비교해 볼게요!`],
+      quiz: [`퀴즈! ${P}왕복 ${pr}, 어디일까요?`, `왕복 ${pr}! ${P}제일 싼 일본을 맞혀 보세요!`],
+      first: [`${P}일본행 1위는 ${say(r)}! ${go}, 왕복 ${pr}!`, `1위부터 공개할게요! ${P}제일 싼 곳은 ${say(r)}, ${go} 왕복 ${pr}!`],
+      board: [`안내 말씀 드립니다! ${P}일본행, 싼 순서대로 톱 ${n}!`, `${P}일본행 최저가를 안내합니다!`],
+    };
+    const talk = {
+      hook: pick(hook[I.fmt]),
+      toplist: list.map(([k, x], j) => (I.open ? `${k}위 ${say(x)}, ${gap(x) ? (j ? `${gap(x)} 차이.` : I.diff(x) < 1000 ? `1위와 ${gap(x)} 차이.` : `1위보다 ${gap(x)} 비싸요.`) : "1위와 같은 가격."}`
+        : I.say % 2 && !one ? `${k}위 ${x.an}, ${x.dn} 출발 ${man(x.price)}.` : `${k}위 ${say(x)}, ${man(x.price)}.`)).join(" "),
+      topquiz: `${opts.map((x) => x.an).join(", ")}. 셋 중에 제일 싼 곳은 어디일까요?`,
+      topone: I.fmt === "quiz" ? `정답은 ${say(r)}! ${go}, 왕복 ${pr}!`
+        : I.say % 2 && g2 >= 1000 ? `1위는 ${say(r)}! 2위보다 ${gap(second)} 더 싼, 왕복 ${pr}! ${go}이에요.` : `1위는 ${say(r)}! ${go}, 왕복 ${pr}!`,
+      end: pick(["다른 주 순위도 올라와요. 구독하고, 가고 싶은 노선은 댓글로 남겨 주세요!", "가격은 바뀔 수 있으니 네이버 항공권에서 확인하세요. 구독하면 다음 순위도 알려 드려요!",
+        "여러분이라면 어디로 갈래요? 댓글로 알려 주시고, 구독하고 다음 순위도 받아 보세요!"]),
+      recap: pick(["순위표는 저장해 두고 여행 계획할 때 보세요. 구독하면 다음 순위도 알려 드려요!", `톱 ${n}, 한눈에 정리했어요. 가고 싶은 곳은 댓글로 남겨 주세요!`]),
+    };
+    return I.scenes.map((k) => talk[k]);
   }
   // 유튜브 설명란의 순위 목록
   const topDesc = (r, I) => r.top.map((x, i) => {
@@ -1187,13 +1387,17 @@ window.SHORTS = (() => {
   (function topicUi() {
     const box = document.createElement("div"); box.id = "v-topic-row";
     box.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;margin:8px 0 0";
-    box.innerHTML = '<label>주제 <select id="v-topic"></select></label><button type="button" id="v-next" hidden>다른 주제로 다시 만들기</button>';
+    box.innerHTML = '<label>주제 <select id="v-topic"></select><select id="v-fmt" hidden></select></label><button type="button" id="v-next" hidden>다른 주제로 다시 만들기</button>';
     const at = vEl("yt") || vEl("vs"); at.parentNode.insertBefore(box, at);
     [["", "자동 (가격 비교, 매번 다르게)"], ...Object.entries(ANGLES).map(([k, t]) => [k, "가격: " + t]), ...Object.entries(TOPICS).map(([k, t]) => [k, "여행지: " + t.name])].forEach(([k, t]) => {
       const o = document.createElement("option"); o.value = k; o.textContent = t; vEl("v-topic").appendChild(o);
     });
+    [["", "자동 (만들 때마다 무작위로)"], ...Object.entries(TOP_FMT).map(([k, f]) => [k, "순위: " + f.name])].forEach(([k, t]) => { // 순위(TOP 5) 영상일 때만 보여요
+      const o = document.createElement("option"); o.value = k; o.textContent = t; vEl("v-fmt").appendChild(o);
+    });
     vEl("v-next").addEventListener("click", () => {
       if (!last || busy) return;
+      if (last.row.top) { last.row.mix = null; last.row.turn = (last.row.turn || 0) + 1; return last.again(); } // turn 은 여행지 사진을 바꿔요
       vEl("v-topic").value = ""; last.row.turn = keepTurn(last.row, last.row.turn + 1); last.again();
     });
   })();
@@ -1222,7 +1426,9 @@ window.SHORTS = (() => {
     const ja = toKorea(row); // 일본 출발(한국행) = 일본어 영상
     if (row.turn === undefined) row.turn = nextTurn(row); // 다시 만들기는 같은 row 라서 같은 모습 그대로
     row.topic = vEl("v-topic").value || "";
-    if (vEl("v-topic-row")) vEl("v-topic-row").style.display = row.top ? "none" : "flex"; // 순위 영상은 주제가 하나예요
+    // 순위 영상은 주제 대신 구성. 목소리만 바꿔 다시 만들면 그대로, 새로 만들거나 "다른 구성으로"면 다시 뽑아요
+    if (row.top) { const f = vEl("v-fmt").value || ""; if (!row.mix || f) row.mix = newMix(f); vEl("v-fmt").value = ""; }
+    vEl("v-topic").hidden = !!row.top; vEl("v-fmt").hidden = !row.top; vEl("v-next").textContent = row.top ? "다른 구성으로 다시 만들기" : "다른 주제로 다시 만들기";
     last = { tts: hooks.tts, again: hooks.again || (() => make(row, hooks)), ja, row }; busy = true;
     vEl("v-next").hidden = true; vEl("v-redo").hidden = true; vEl("v-try").disabled = true; vEl("v-voice-msg").textContent = ""; st.style.whiteSpace = "pre-line";
     const want = ja ? jaVoice(chosenVoice()) : chosenVoice();
@@ -1249,7 +1455,7 @@ window.SHORTS = (() => {
         } catch (e) { clips.push(null); aligns.push(null); ttsErr = ttsErr || `${i + 1}번 장면: ${e.message}`; }
       }
       const narr = clips.some(Boolean), mins = I.scenes.map((k) => MIN[k]);
-      const durs = texts.map((_, i) => Math.max(mins[i], clips[i] ? LEAD + clips[i].duration + TAIL : mins[i]));
+      const durs = texts.map((_, i) => Math.max(mins[i], clips[i] ? LEAD + clips[i].duration + TAIL + (I.scenes[i] === "topquiz" ? QUIZ_WAIT : 0) : mins[i]));
       const TOT = COVER + durs.reduce((a, b) => a + b, 0);
       const caps = texts.map((t, i) => chunksOf(wordsOf(t, aligns[i], clips[i] ? clips[i].duration : durs[i] - LEAD - TAIL)));
       st.textContent = "여행지 사진 받는 중...";
@@ -1266,7 +1472,7 @@ window.SHORTS = (() => {
         if (b) { const s = actx.createBufferSource(); s.buffer = b; s.connect(dest); s.start(base + acc + LEAD); speech.push([acc + LEAD, acc + LEAD + b.duration]); }
         acc += durs[i];
       });
-      bgm(actx, dest, base, [COVER, ...durs], speech, I.tag ? [COVER + 1.65] : [], I.look.bgm);
+      bgm(actx, dest, base, [COVER, ...durs], speech, I.tag ? [COVER + 1.65] : I.scenes.includes("topone") ? [COVER + durs.slice(0, I.scenes.indexOf("topone")).reduce((a, b) => a + b, 0) + 0.1] : [], I.look.bgm);
       const stream = new MediaStream([...cv.captureStream(FPS).getVideoTracks(), ...dest.stream.getAudioTracks()]);
       const mt = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
       const rec = new MediaRecorder(stream, { mimeType: mt, videoBitsPerSecond: 8e6, audioBitsPerSecond: 128000 });
@@ -1301,7 +1507,7 @@ window.SHORTS = (() => {
       else if (!I.cmp[0].good) extra.push("이 표는 다른 날짜보다 싼 편이 아니라서 순위를 그대로 보여 줘요");
       const coverBlob = await coverJpeg(row, I, media);
       const ca = vEl("vcover"); if (ca) { if (cvUrl) URL.revokeObjectURL(cvUrl); cvUrl = coverBlob ? URL.createObjectURL(coverBlob) : null; ca.hidden = !cvUrl; if (cvUrl) { ca.href = cvUrl; ca.download = dl.download.replace(/\.(mp4|webm)$/, "_cover.jpg"); } }
-      st.textContent = (warn.length ? warn.join("\n") + "\n" : "") + `완성! (${ext.toUpperCase()}, ${TOT.toFixed(0)}초) · 주제: ${I.top ? "최저가 순위" : ANGLES[I.topic] || TOPICS[I.topic].name} · ` + extra.join(" · ");
+      st.textContent = (warn.length ? warn.join("\n") + "\n" : "") + `완성! (${ext.toUpperCase()}, ${TOT.toFixed(0)}초) · 주제: ${I.top ? `최저가 순위 (${TOP_FMT[I.fmt].name})` : ANGLES[I.topic] || TOPICS[I.topic].name} · ` + extra.join(" · ");
       if (hooks.done) hooks.done(blob, { silent: !narr, missing, cover: coverBlob });
     } catch (e) { st.textContent = "영상 생성 실패: " + e.message; }
     finally { try { actx && actx.close(); } catch {} busy = false; vEl("v-try").disabled = false; vEl("v-redo").hidden = false; vEl("v-next").hidden = false; }
@@ -1372,7 +1578,7 @@ window.SHORTS = (() => {
   document.getElementById("vclose").addEventListener("click", () => document.getElementById("vd").close());
   document.getElementById("vd").addEventListener("close", () => document.getElementById("vv").pause());
   // _draw/_info/_script/_caps 는 미리보기·점검용
-  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, _story: STORY, _topics: TOPICS, _angles: ANGLES, _nextTurn: nextTurn, _bgm: bgm, _itemPhotos: getItemPhotos, _commonsSearch: commonsSearch, _wiki: WIKI, _spokenStarts: spokenStarts, COVER };
+  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, _story: STORY, _topics: TOPICS, _angles: ANGLES, _topFmt: TOP_FMT, _newMix: newMix, _nextTurn: nextTurn, _bgm: bgm, _itemPhotos: getItemPhotos, _commonsSearch: commonsSearch, _wiki: WIKI, _spokenStarts: spokenStarts, COVER };
 })();
 
 // ===== 유튜브에 올린 쇼츠 기록 (같은 항공권으로 영상을 두 번 만들지 않게) =====
@@ -1630,7 +1836,9 @@ window.UPLOADS = (() => {
     // 순위(TOP 5) 영상의 제목·설명 (한국어·일본어)
     function metaTop(r) {
       const I = SHORTS._info(r, null), ja = I.ja, n = r.top.length, yen = I.unit === "円", B = window.BOARD;
-      const title = ja ? `${I.period} ${I.from.trim()}韓国行き 往復最安値 TOP${n} ✈ ${I.m(r.price)}～ #Shorts` : `${I.period} ${I.from}일본 왕복 최저가 TOP ${n} ✈ ${I.m(r.price)}부터 #Shorts`;
+      const at = `${I.period} ${I.from.trim()}`.trim(), p = I.m(r.price); // 제목도 세 가지를 돌려 써요
+      const title = (ja ? [`${at}${I.from ? "" : " "}韓国行き 往復最安値 TOP${n} ✈ ${p}～`, `韓国行き 往復 ${p}～ ✈ ${at} 最安値 TOP${n}`, `${at} 一番安い韓国行きは？ 往復 ${p}～ TOP${n} ✈`]
+        : [`${at} 일본 왕복 최저가 TOP ${n} ✈ ${p}부터`, `일본 왕복 ${p}부터! ${at} 최저가 TOP ${n} ✈`, `${at} 제일 싼 일본은 어디? 왕복 ${p}부터 TOP ${n} ✈`])[I.titleNo] + " #Shorts";
       const description = [
         ...(r.descExtra || []), "",
         ja ? `出発日 ${I.span.replaceAll(" ", "")} の便を ${I.when} に検索して比べた価格です（他の日程は含みません）。直行便・大人1名・エコノミー・往復総額。価格は韓国ウォンで集計した時点のもので、変わることがあります。`
