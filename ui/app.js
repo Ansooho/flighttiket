@@ -391,6 +391,7 @@
 
   async function init() {
     cfg = await api("/api/config");
+    if (cfg.update_note) { const n = $("update-note"); n.textContent = "⚠ 최신 버전을 받지 못해서 예전 버전으로 켜졌어요. " + cfg.update_note; n.hidden = false; }
     dir = store.get("flightui.dir") === "jp" ? "jp" : "kr";
     applyDir();
     document.querySelectorAll(".dir-tabs [role=tab]").forEach((t) => t.addEventListener("click", () => switchDir(t.dataset.dir)));
