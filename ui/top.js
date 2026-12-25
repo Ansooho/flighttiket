@@ -72,7 +72,7 @@ window.TOP = (() => {
 
     if (c.running) {
       $("top-bar").firstElementChild.style.width = (c.total ? Math.round((c.done / c.total) * 100) : 0) + "%";
-      note((mine ? "네이버에서 지금 가격을 확인하는 중이에요" : "다른 순위의 가격을 확인하는 중이에요") + ` (${c.done}/${c.total}). 표 하나에 1~3분 걸려요.`);
+      note((mine ? "네이버에서 지금 가격을 확인하는 중이에요" : "다른 순위의 가격을 확인하는 중이에요") + ` (${c.done}/${c.total}). 표 하나에 1~3분 걸리고, 순위가 바뀌면 새로 든 표도 이어서 확인해요.`);
     } else if (n < d.min) note(`도시가 ${n}곳뿐이라 영상을 만들 수 없어요. ${d.min}곳은 있어야 하니, 이 주에 출발하는 표를 더 검색해 주세요.`, true);
     else if (mine && c.error) note("가격을 확인하다 멈췄어요: " + c.error, true);
     else if (mine && c.failed && stale) note(`${stale}개는 네이버에서 확인하지 못했어요. 잠시 뒤 다시 눌러 주세요.`, true);

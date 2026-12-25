@@ -90,10 +90,26 @@ class TopTest(unittest.TestCase):
         self.assertEqual([(r["arr"], r["dep_date"][-2:], r["price"], r["fresh"]) for r in self.view()["items"]],
                          [("KIX", "18", 200000, False), ("KMJ", "19", 250019, True), ("FUK", "18", 260018, True), ("NRT", "18", 400018, True)])
         st = ts.CHECKER.status()
-        self.assertEqual((st["running"], st["done"], st["total"], st["failed"], st["error"]), (False, 5, 5, 1, ""))
+        self.assertEqual((st["running"], st["done"], st["total"], st["failed"], st["error"]), (False, 7, 7, 1, ""))  # 4장, 그다음 새로 든 구마모토와 같은 도시의 다음 표 2장
         self.assertEqual(len(asked), len(set(asked)))
         self.assertEqual(len(search.load_progress()), len(d))  # 다른 가격은 그대로
         search.auto_db_sync.assert_called_once()
+
+    def test_keeps_checking_until_all_confirmed(self):
+        # 구마모토는 날짜 7개가 모두 옛날 가격보다 비싸져서, 확인할 때마다 다음 날짜가 순위에 들어와요
+        old = "2026-12-15T05:40:00"
+        d = {f"PUS|KMJ|2|2027-01-{n}": entry(200000 + n, old) for n in range(18, 25)}
+        d.update({f"PUS|{a}|2|2027-01-18": entry(300000, old) for a in ("FUK", "KIX")})
+        self.save(d)
+
+        def fake(session, dep, arr, nights, dep_date, progress):
+            k = search.task_key(dep, arr, nights, dep_date)
+            progress[k] = entry(d[k]["price"] + 50000)
+        with mock.patch.object(search, "search_one_date", fake):
+            ts.CHECKER.start(search, "kr", "2027-01-18", today=TODAY)
+            ts.CHECKER.thread.join(20)
+        self.assertTrue(all(r["fresh"] for r in self.view()["items"]))
+        self.assertEqual(ts.CHECKER.status()["done"], 9)
 
     def test_todays_price_is_replaced_but_just_checked_is_skipped(self):
         now = ts.datetime.now()
