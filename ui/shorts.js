@@ -974,14 +974,18 @@ window.SHORTS = (() => {
       topWhen: ja ? `${span}発を 比較・${when} 検索` : `${span} 출발 비교 · ${when} 검색`, when, span,
       topName: (x) => { const d = city(x.dep) || x.dn, t = city(x.arr) || x.an; return r.top_theme.dep ? t : `${d}→${t}`; },
       spoken: order.map((i) => `${i + 1}${ja ? "位" : "위"}`), listScene: "toplist",
-      // 첫 화면 사진: 누구나 아는 풍경. 1위 도시를 미리 보여 주는 구성이 아니면 답이 사진으로 새지 않게 이걸 써요
-      coverQuery: M.fmt === "first" ? "" : ((a) => a[(r.turn || 0) % a.length])(ja ? COVER_KR : COVER_JP),
       queries: order.map((i) => { const q = WIKI_Q[r.top[i].arr] || [ja ? "Seoul" : "Japan"]; return q[(i + M.say) % q.length]; }),
       scenes: F.scenes };
   }
   // 이번 영상의 모습. 영상 창에서 만들 때는 newMix 가 뽑아 row.mix 에 적어 두고, 없으면(점검용) turn 으로 정해요
   const mixOf = (r) => { if (r.mix) return r.mix; const t = r.turn || 0, k = Object.keys(TOP_FMT); return { fmt: k[t % k.length], pal: t % PALS.length, cut: t % 3, bgm: t % 4, oy: t % 2 ? 150 : 0, say: t % 6, title: t % 3, quiz: t % 3 }; };
-  const COVER_JP = ["Mount Fuji", "Fushimi Inari torii", "Chureito Pagoda", "Cherry blossoms Japan"], COVER_KR = ["Gyeongbokgung", "N Seoul Tower", "Bukchon Hanok Village", "Gwangan Bridge night"];
+  // 순위 영상의 첫 화면 사진: 이름으로 찾으면 벽이나 건물 사진이 섞여서, 위키미디어 파일을 정해 두고 그중에서만 골라요.
+  // 1위 도시를 먼저 보여 주는 구성("first")만 도시 사진을 써요 (다른 구성은 답이 사진으로 새지 않게)
+  const COVER_JP = ["080103 hakkai fuji.jpg", "Chureito Pagoda and Mount Fuji.jpg", "Chureito Pagoda and Mount Fuji 2023-03-07.jpg", "Chureito Pagoda and Mount Fuji (44951842365).jpg",
+    "Torii, Fushimi Inari-Taisha.jpg", "Fushimi Inari-taisha senbon-torii, August 2019.jpg", "20181110 Fushimi Inari Torii 12.jpg", "Kinkaku-ji 2015.JPG", "Tokyo Tower, Minato City.jpg", "Osaka Castle 02bs3200.jpg"];
+  const COVER_KR = ["Gwanghwamun.JPG", "Royal Guard at Gwanghwamun Gate, Gyeongbokgung, Seoul.jpg", "Gwanghwamun is the main gate to the south of Gyeongbokgung Palace.jpg",
+    "Seoul Night Skyline 2022.jpg", "Seoul at night from 63 building.jpg", "View from N Seoul Tower at night.jpg"];
+  const coverFiles = (r) => (!r.top || mixOf(r).fmt === "first" ? [] : toKorea(r) ? COVER_KR : COVER_JP);
   function topScript(r, I) {
     const n = r.top.length, [, mm, dd] = r.dep_date.split("-"), P = `${I.period} ${I.from}`, one = r.top_theme.dep, pick = (a, k = I.say) => a[k % a.length], list = I.order.map((i) => [i + 1, r.top[i]]);
     const opts = I.quiz.map((i) => r.top[i]), second = r.top[1], g2 = I.diff(second);
@@ -1208,7 +1212,7 @@ window.SHORTS = (() => {
     NRT: ["Shibuya crossing", "Tokyo Tower night", "Sensoji Asakusa"], HND: ["Shibuya crossing", "Tokyo Tower night", "Sensoji Asakusa"],
     CTS: ["Odori Park Sapporo", "Otaru canal", "Susukino night"], OKA: ["Okinawa beach", "Kokusai-dori Naha", "Kouri bridge Okinawa"],
     NGO: ["Nagoya Castle", "Nagoya TV Tower", "Osu Kannon Nagoya"], OIT: ["Beppu onsen", "Yufuin", "Beppu hells"],
-    KMJ: ["Kumamoto Castle", "Suizenji Jojuen garden", "Mount Aso"],
+    KMJ: ["Kumamoto Castle", "Suizenji Jojuen garden", "Kusasenri"],
     ICN: ["Gyeongbokgung", "Myeongdong night", "N Seoul Tower"], GMP: ["Gyeongbokgung", "Myeongdong night", "N Seoul Tower"],
     PUS: ["Haeundae Beach", "Gamcheon Culture Village", "Gwangan Bridge night"], TAE: ["Daegu Korea", "Seomun Market Daegu", "Daegu E-World"],
     CJJ: ["Cheongju", "Sangdangsanseong", "Cheongnamdae"],
@@ -1232,7 +1236,7 @@ window.SHORTS = (() => {
   }
   // 위키미디어는 뒤쪽 결과로 갈수록 이름만 같은 역·건물 사진이 섞여요. 검색어에 가까운 n장만, 여행지 같지 않은 제목은 빼고 써요
   // (검색어에 그 말이 들어 있으면 일부러 찾는 것이라 그대로 둬요). 다 빠지면 가까운 것이라도 써요.
-  const DULL = /station|\bstops?\b|building|office|school|universit|hospital|hotel|apartment|parking|\bmaps?\b|\bsigns?\b|plaque|manhole|\bbus(es)?\b|\btrains?\b|\btrams?\b|railway|\bline\b|series|construction|駅|ビル|庁舎|学校|病院/gi;
+  const DULL = /station|\bstops?\b|building|office|school|universit|hospital|hotel|apartment|parking|\bmaps?\b|\bsigns?\b|plaque|manhole|\bbus(es)?\b|\btrains?\b|\btrams?\b|railway|\bline\b|series|construction|\bwalls?\b|\bstones?\b|\brocks?\b|\blava\b|\bash\b|\bsoil\b|\bfloor\b|detail|texture|close.?up|駅|ビル|庁舎|学校|病院/gi;
   function nearest(list, q, n) {
     const by = [...list].sort((a, b) => a.rank - b.rank), has = q.toLowerCase();
     const good = by.filter((p) => !(String(p.name || "").match(DULL) || []).some((w) => !has.includes(w.toLowerCase())));
@@ -1254,10 +1258,11 @@ window.SHORTS = (() => {
     wikiLine = job.catch(() => {});
     return job;
   }
+  // q: 검색어, 또는 파일 이름 목록(그 파일들만)
   async function commonsOnce(q) {
     const u = "https://commons.wikimedia.org/w/api.php?" + new URLSearchParams({
-      action: "query", format: "json", origin: "*", generator: "search", gsrnamespace: "6", gsrlimit: "40",
-      gsrsearch: q + " filetype:bitmap", prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1920",
+      action: "query", format: "json", origin: "*", ...(Array.isArray(q) ? { titles: q.map((x) => "File:" + x).join("|") }
+        : { generator: "search", gsrnamespace: "6", gsrlimit: "40", gsrsearch: q + " filetype:bitmap" }), prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1920",
       iiextmetadatafilter: "LicenseShortName|Artist|DateTimeOriginal",
     });
     const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 12000);
@@ -1293,6 +1298,12 @@ window.SHORTS = (() => {
     }
     const kinds = new Set(photos.map((p) => p.src));
     return { photos, err, cerr, src: kinds.size > 1 ? "both" : [...kinds][0] || "" };
+  }
+  // 순위 영상의 첫 화면 사진 한 장 (최근에 쓴 것은 뒤로). 못 받으면 null (도시 사진을 써요)
+  async function getCover(files, fetchCommons = commonsSearch, load = loadImg) {
+    if (!files.length) return null;
+    try { for (const p of interleave([await fetchCommons(files)], 4)) { try { return { ...p, img: await load(p.url) }; } catch {} } } catch {}
+    return null;
   }
   // 주제 세 가지 각각의 사진. 이름이 정확히 맞는 사진이 많은 위키미디어를 먼저, 없으면 Pexels. 못 구한 자리는 null (여행지 사진을 써요)
   function getItemPhotos(queries, hook, fetchCommons = commonsSearch) {
@@ -1448,11 +1459,12 @@ window.SHORTS = (() => {
     try {
       if (hooks.before) { st.textContent = "유튜브 로그인 확인 중..."; await hooks.before; }
       st.textContent = "가격 이력 조회 · 여행지 사진 받는 중...";
+      const coverP = getCover(coverFiles(row)); // 위키미디어는 한 번에 하나씩 찾으니 첫 화면 사진을 맨 먼저
       const photoP = getPhotos(row, hooks.photos, 5).catch((e) => ({ photos: [], err: e.message, cerr: "", src: "" }));
       let delta = null; try { delta = deltaFrom(hooks.history ? await hooks.history(row) : [], row); } catch {}
       if (ja) { st.textContent = "엔화 환율 받는 중..."; row.jpy = await (hooks.fx || jpyRate)().catch(() => null); } // 못 받으면 원화(ウォン)로 보여 줘요
       const I = info(row, delta), texts = script(row, I);
-      const itemP = getItemPhotos(I.queries, hooks.photos), coverP = I.coverQuery ? getItemPhotos([I.coverQuery], hooks.photos) : [];
+      const itemP = getItemPhotos(I.queries, hooks.photos);
       st.textContent = "나레이션 만드는 중..." + (want ? ` (${voiceName(want)})` : "");
       const AC = window.AudioContext || window.webkitAudioContext; actx = new AC(); await actx.resume();
       const clips = [], aligns = [], notes = new Set(), used = new Set(); let ttsErr = "", engine = "";
@@ -1470,7 +1482,7 @@ window.SHORTS = (() => {
       const TOT = COVER + durs.reduce((a, b) => a + b, 0);
       const caps = texts.map((t, i) => chunksOf(wordsOf(t, aligns[i], clips[i] ? clips[i].duration : durs[i] - LEAD - TAIL)));
       st.textContent = "여행지 사진 받는 중...";
-      const ph = await photoP, items = await itemP, [cov] = await coverP; if (cov) ph.photos.unshift(cov); // 표지와 첫 장면이 맨 앞 사진을 써요
+      const ph = await photoP, items = await itemP, cov = await coverP; if (cov) ph.photos.unshift(cov); // 표지와 첫 장면이 맨 앞 사진을 써요
       const all = [...ph.photos, ...items.filter(Boolean)];
       const cr = credits(all, ja); keepUsed(all);
       const media = { photos: ph.photos, items, caps, credit: cr.short };
@@ -1590,7 +1602,7 @@ window.SHORTS = (() => {
   document.getElementById("vclose").addEventListener("click", () => document.getElementById("vd").close());
   document.getElementById("vd").addEventListener("close", () => document.getElementById("vv").pause());
   // _draw/_info/_script/_caps 는 미리보기·점검용
-  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, _story: STORY, _topics: TOPICS, _angles: ANGLES, _topFmt: TOP_FMT, _newMix: newMix, _nextTurn: nextTurn, _bgm: bgm, _itemPhotos: getItemPhotos, _commonsSearch: commonsSearch, _wiki: WIKI, _spokenStarts: spokenStarts, COVER };
+  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, _story: STORY, _topics: TOPICS, _angles: ANGLES, _topFmt: TOP_FMT, _newMix: newMix, _nextTurn: nextTurn, _bgm: bgm, _itemPhotos: getItemPhotos, _cover1: getCover, _coverFiles: coverFiles, _commonsOnce: commonsOnce, _commonsSearch: commonsSearch, _wiki: WIKI, _spokenStarts: spokenStarts, COVER };
 })();
 
 // ===== 유튜브에 올린 쇼츠 기록 (같은 항공권으로 영상을 두 번 만들지 않게) =====

@@ -272,8 +272,15 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
     assert(n.length === 5 && n.every((x) => x <= 14 && x !== 2 && x !== 3), String(n));
   }
   it = await S._itemPhotos(["Hakata Station"], undefined, async () => [hits.find((p) => p.rank === 2)]); assert.strictEqual(it[0].rank, 2);
-  { const t3 = [row, { ...row, price: 200000 }, { ...row, price: 210000 }], q = (fmt, b = row) => S._info({ ...b, top: t3.map((x) => ({ ...x, ...b })), top_theme: { kind: "week", month: 1, n: 3, dep: "" }, turn: 0, mix: { fmt, pal: 0, cut: 0, bgm: 0, oy: 0, say: 0, title: 0, quiz: 0 } }, null).coverQuery;
-    assert.deepStrictEqual([q("board"), q("first"), q("quiz", jrow)], ["Mount Fuji", "", "Gyeongbokgung"]); }
+  { // 순위 영상의 첫 화면은 정해 둔 풍경 사진에서만. "1위 먼저 공개"와 노선 하나짜리는 도시 사진
+    const F = (fmt, b = row) => S._coverFiles({ ...b, top: [b, b, b], mix: { fmt } });
+    assert(F("board").includes("080103 hakkai fuji.jpg") && F("quiz", jrow).includes("Gwanghwamun.JPG")); assert.deepStrictEqual([F("first"), S._coverFiles(row)], [[], []]);
+    let asked = ""; const was = global.fetch, page = (n, k) => ii({ thumburl: "https://u/" + n, extmetadata: md("CC BY-SA 3.0", { Artist: { value: "A" + k } }) });
+    global.fetch = async (u) => { asked = decodeURIComponent(String(u).replace(/\+/g, " ")); return { ok: true, json: async () => ({ query: { pages: { "-1": { title: "File:없는 파일", missing: "" }, 5: page("bad.jpg", 1), 6: page("fuji.jpg", 2) } } }) }; };
+    for (let k = 0; k < 10; k++) { const c = await S._cover1(F("board"), S._commonsOnce); assert.strictEqual(c.url, "https://u/fuji.jpg"); assert(c.img); }
+    assert(asked.includes("titles=File:080103 hakkai fuji.jpg|File:Chureito") && !asked.includes("gsrsearch"), asked); global.fetch = was;
+    assert.strictEqual(await S._cover1(F("board"), async () => { throw new Error("429"); }), null); assert.strictEqual(await S._cover1([]), null);
+  }
   // 6-2) 위키미디어 검색은 한 번에 하나씩, 거절되면 쉬었다 다시
   S._wiki.gap = 0; let now = 0, most = 0, tries = 0;
   const slow = async (q) => { now++; most = Math.max(most, now); await new Promise((ok) => setTimeout(ok, 1)); now--; if (q === "a" && ++tries < 3) throw new Error("429"); if (q === "bad") throw new Error("503"); return [q]; };
