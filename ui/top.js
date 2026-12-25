@@ -75,7 +75,7 @@ window.TOP = (() => {
       note((mine ? "네이버에서 지금 가격을 확인하는 중이에요" : "다른 순위의 가격을 확인하는 중이에요") + ` (${c.done}/${c.total}). 표 하나에 1~3분 걸려요.`);
     } else if (n < d.min) note(`도시가 ${n}곳뿐이라 영상을 만들 수 없어요. ${d.min}곳은 있어야 하니, 이 주에 출발하는 표를 더 검색해 주세요.`, true);
     else if (mine && c.error) note("가격을 확인하다 멈췄어요: " + c.error, true);
-    else if (mine && c.failed && stale) note(`${stale}개는 네이버가 응답하지 않아 확인하지 못했어요. 잠시 뒤 다시 눌러 주세요.`, true);
+    else if (mine && c.failed && stale) note(`${stale}개는 네이버에서 확인하지 못했어요. 잠시 뒤 다시 눌러 주세요.`, true);
     else if (stale) note(`${stale}개는 예전에 검색한 가격이라 지금과 다를 수 있어요. 올리기 전에 다시 확인하는 걸 권해요.`);
     else note("모두 오늘 확인한 가격이에요. 목록이 괜찮으면 영상을 만드세요.");
   }
