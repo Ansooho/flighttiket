@@ -213,7 +213,7 @@ PC 자동 검색은 이 검색이 끝난 뒤(새벽 4시 이후)로 등록해 �
 - **처음 한 번:** 저장소 **Settings > Secrets and variables > Actions > New repository secret**에 이름 `SUPABASE_SERVICE_KEY`,
   값은 PC `supabase_config.json`의 `service_key`와 같은 값을 넣으세요. 없으면 검색하지 않고 실패로 표시합니다.
 - **지금 한 번 돌리기:** Actions > "매일 항공권 검색" > Run workflow.
-- **PC에서는:** 자동 검색(`daily_search.py`)을 시작할 때와 검색 화면·TOP 5 탭을 열 때(10분에 한 번) DB의 새 가격을 받아 `data/progress.json`에 합칩니다.
+- **PC에서는:** 자동 검색(`daily_search.py`)을 시작할 때와 검색 화면·TOP 5 탭을 열거나 다시 볼 때(10분에 한 번까지) DB의 새 가격을 받아 `data/progress.json`에 합칩니다.
   그래서 쇼츠와 TOP 5도 GitHub이 찾은 가격을 씁니다. PC 자동 검색은 이미 받은 노선은 건너뛰고, 빠진 노선과 가장 싼 표만 네이버에서 다시 확인합니다.
 - **쇼츠 만들기와 유튜브 업로드, 휴대폰 알림은 PC에서 합니다.** PC 자동 검색 등록은 끄지 말고 그대로 두세요.
 - DB에서 받은 가격은 끝까지 받은 값인지 알 수 없어서 화면에 "빠른 확인 값"으로 표시합니다.

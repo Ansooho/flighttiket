@@ -30,7 +30,7 @@ PROGRESS = HERE / "data" / "progress.json"
 STATE = HERE / "data" / "sync_state.json"
 CONFIG = HERE / "supabase_config.json"
 BATCH = 500
-PULL_DAYS = 14   # 최근 이 날수 안에 검색한 가격만 받아요 (TOP 5 가 쓰는 기간과 같음)
+PULL_DAYS = 31   # 최근 이 날수 안에 검색한 가격을 받아요 (매일 30일 뒤를 검색하니, 아직 떠나지 않은 것은 다 들어와요)
 PULL_PAGE = 1000  # Supabase 가 한 번에 주는 최대 줄 수
 
 

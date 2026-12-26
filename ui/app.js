@@ -425,7 +425,7 @@
       save: (e) => api("/api/shorts_uploads", e),
     });
     // 새벽 자동 업로드 뒤에 화면을 다시 볼 때 표시가 새로 붙게
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) window.UPLOADS.refresh(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { window.UPLOADS.refresh(); loadResults(); } });
   }
   function showUploadNote() {
     const n = window.UPLOADS.note(), el = $("up-note");
