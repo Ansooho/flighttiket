@@ -178,7 +178,7 @@ python naver_flights_japan.py --direction jp --airports FUK,KIX --destinations I
 
 - 노선마다 그 날짜의 2박·3박·4박을 봅니다. 방향 하나에 보통 120~180번, 두 방향이면 240~360번 호출합니다.
   호출 한도는 방향 하나당 400회(두 방향이면 800회)입니다.
-  쉬지 않고 보내면 네이버가 50건쯤에서 오류를 내서, 40건마다 5분씩 쉽니다. 그래서 다 도는 데 40분~1시간쯤 걸립니다.
+  쉬지 않고 보내면 네이버가 50건쯤에서 오류를 내서, 40건마다 5분씩 쉽니다. 그래서 다 도는 데 35분~1시간쯤 걸립니다.
   숙박일수(`nights`), 며칠 뒤를 볼지(`horizon_days`), 방향 하나당 호출 한도(`max_calls`), 검색할 방향(`directions`)은
   `settings.json`의 `daily_search`에서 바꿉니다. 일본 출발을 빼려면 `"directions": ["kr"]`을 넣으세요.
   (예전에 `settings.json`에 `"max_calls": 300`을 적어 두었다면 400으로 올리거나 그 줄을 지우세요.)
