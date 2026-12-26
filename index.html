@@ -139,11 +139,12 @@ td.mkc { text-align: right; }
 const SUPABASE_URL = "https://ozulxvkzgczfkibqvznr.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_k9hxTlWFm1EB844HtUG-fg_6dC0E4bj";
 
-const AP = { ICN:"인천", GMP:"김포", PUS:"부산", TAE:"대구", CJJ:"청주", FUK:"후쿠오카", KIX:"오사카", NRT:"도쿄", CTS:"삿포로", OKA:"오키나와", NGO:"나고야", OIT:"오이타", KMJ:"구마모토" };
+const AP = { ICN:"인천", GMP:"김포", PUS:"부산", TAE:"대구", CJJ:"청주", FUK:"후쿠오카", KIX:"오사카", NRT:"도쿄", CTS:"삿포로", OKA:"오키나와", NGO:"나고야", OIT:"오이타", KMJ:"구마모토", HND:"도쿄", UKB:"고베", HIJ:"히로시마", FSZ:"시즈오카", MYJ:"마쓰야마", TAK:"다카마쓰", KOJ:"가고시마", KKJ:"기타큐슈", SDJ:"센다이", HSG:"사가", YGJ:"요나고" };
+const place = (c) => (c === "HND" ? JAPAN.HND : AP[c] || c); // 결과 표: 같은 도쿄라도 하네다는 구분해서 적음 (영상에는 "도쿄")
 const WD = ["일","월","화","수","목","금","토"];
 // PC 검색 화면(settings.json 기본값)과 같은 공항 목록·이름·순서
 const DOMESTIC = { ICN:"인천", GMP:"김포", PUS:"부산(김해)", TAE:"대구", CJJ:"청주" };
-const JAPAN = { FUK:"후쿠오카", KIX:"오사카(간사이)", NRT:"도쿄(나리타)", CTS:"삿포로", OKA:"오키나와", NGO:"나고야", OIT:"오이타", KMJ:"구마모토" };
+const JAPAN = { FUK:"후쿠오카", KIX:"오사카(간사이)", NRT:"도쿄(나리타)", CTS:"삿포로", OKA:"오키나와", NGO:"나고야", OIT:"오이타", KMJ:"구마모토", HND:"도쿄(하네다)", UKB:"고베", HIJ:"히로시마", FSZ:"시즈오카", MYJ:"마쓰야마", TAK:"다카마쓰", KOJ:"가고시마", KKJ:"기타큐슈", SDJ:"센다이", HSG:"사가", YGJ:"요나고" };
 const BOARD = window.BOARD; // 결과 거르기는 ui/board.js (PC 검색 화면과 같이 씀)
 const UPLOADS = window.UPLOADS; // 유튜브에 올린 쇼츠 기록 (ui/shorts.js, 아래 UPLOADS.use 참고)
 const $ = (id) => document.getElementById(id);
@@ -257,7 +258,7 @@ function render() {
     tr.className = r._ok ? "ok" : "over";
     tr.insertCell().textContent = `${r.dep_date.slice(5).replace("-", "/")} (${WD[r.dwd]})`;
     const c2 = tr.insertCell();
-    c2.textContent = `${AP[r.dep] || r.dep} → ${AP[r.arr] || r.arr}`;
+    c2.textContent = `${place(r.dep)} → ${place(r.arr)}`;
     const sm = document.createElement("small");
     sm.textContent = ` ${r.out_flight || "-"} / ${r.in_flight || "-"}`;
     c2.append(sm);

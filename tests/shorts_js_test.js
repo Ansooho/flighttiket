@@ -49,6 +49,23 @@ assert(S._desc(row, I).some((l) => l.includes("62,000원(24%)")), S._desc(row, I
 // 비교할 날짜가 3개보다 적으면 여행지 이야기로, 볼거리가 없는 도시는 볼거리 장면을 빼요
 assert.deepStrictEqual(S._info({ ...row, peers: row.peers.slice(0, 2) }, null).scenes, ["hook", "dates", "spots", "end"]);
 assert.deepStrictEqual(S._info({ ...row, arr: "XXX", peers: [] }, null).scenes, ["hook", "dates", "end"]);
+// 검색하는 일본 공항(settings.example.json)은 모두 도시 이야기 다섯 가지와 일본어 이름이 있고, 폰 대시보드에도 있어요
+{
+  const root = require("path").join(__dirname, ".."), cities = JSON.parse(fs.readFileSync(root + "/settings.example.json", "utf8")).japan_airports;
+  const dash = fs.readFileSync(root + "/index.html", "utf8");
+  assert.strictEqual(Object.keys(cities).length, 19);
+  for (const [arr, name] of Object.entries(cities)) {
+    const an = name.split("(")[0];
+    for (const topic of ["deal", "food", "course", "near", "tips"]) {
+      const i = S._info({ ...row, arr, an, topic, peers: [] }, null);
+      assert(i.spots && i.spots.length === 3 && i.spots.every(Boolean), arr + topic);
+      assert(S._script({ ...row, arr, an, topic, peers: [] }, i).join(" ").includes(i.spots[0]), arr + topic);
+    }
+    const jp = S._info({ ...row, dep: arr, dn: an, arr: "ICN", an: "인천", peers: [] }, null);
+    assert(jp.ja && !/[가-힣]/.test(jp.dn), arr + " 일본어 이름 없음");
+    assert(dash.includes(`${arr}:"${name}"`), arr + " 가 폰 대시보드에 없음");
+  }
+}
 // 같은 숙박 수가 3개 미만이면 숙박 수와 상관없이, 날짜마다 가장 싼 것 하나씩
 assert.deepStrictEqual(S.peersOf([...mkRows([300000, 310000]), ...mkRows([320000, 290000, 280000], 2)], row).map((x) => x.p), [300000, 290000, 280000]);
 { // 이야기마다 숫자가 맞는지: 1/15(금) 출발 198,000원

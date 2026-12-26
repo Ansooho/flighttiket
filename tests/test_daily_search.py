@@ -98,12 +98,51 @@ class PlanTests(unittest.TestCase):
         cmd = ds.build_search_command(ds.pairs_for(ORIGINS, DESTS, ["kr"]), today + timedelta(days=30), today,
                                       settings["daily_search"], [2], python="py")
         self.assertEqual(len(cmd[cmd.index("--pairs") + 1].split(",")), 40)
-        self.assertEqual(cmd[cmd.index("--max-calls") + 1], "400")
+        self.assertEqual(cmd[cmd.index("--max-calls") + 1], "500")
+
+    def test_routes_without_direct_flights_once_a_week(self):
+        japan = list(flight_settings.DEFAULTS["japan_airports"])
+        pairs = ds.pairs_for(ORIGINS, japan, ["kr", "jp"])
+        direct = {(o, d) for d, os_ in ds.DIRECT.items() for o in os_.split()}
+        direct |= {(d, o) for o, d in direct}
+        monday, seen = date(2026, 12, 14), {}
+        for i in range(14):
+            got = ds.pairs_today(pairs, japan, monday + timedelta(days=i), set())
+            self.assertLessEqual(direct, set(got))  # 직항 노선은 매일
+            self.assertLess(len(got), 115)
+            for p in set(got) - direct:
+                seen.setdefault(p, []).append(i)
+        self.assertEqual(set(seen), set(pairs) - direct)
+        for p, days in seen.items():
+            self.assertEqual([d // 7 for d in days], [0, 1], p)  # 한 주에 한 번씩
+            self.assertNotEqual(days[0] % 7, days[1] % 7)        # 다음 주는 다른 요일
+            self.assertEqual(days, seen[p[::-1]])                # 두 방향은 같은 날
+        # 최근 가격이 나온 노선과 직접 더한 공항은 매일
+        for i in range(7):
+            day = monday + timedelta(days=i)
+            got = ds.pairs_today(pairs, japan, day, {("GMP", "FUK")})
+            self.assertTrue({("GMP", "FUK"), ("FUK", "GMP")} <= set(got))
+            self.assertEqual(ds.pairs_today([("TAE", "KMQ")], ["KMQ"], day, set()), [("TAE", "KMQ")])
+
+    def test_priced_routes(self):
+        tmp = Path(tempfile.mkdtemp())
+        with mock.patch.object(ds, "DATA_DIR", tmp), mock.patch.object(ds, "say") as say:
+            self.assertEqual(ds.priced_routes(["FUK"]), set())
+            say.assert_not_called()
+            (tmp / "progress.json").write_text(json.dumps({"FUK|GMP|2|2027-01-01": {"price": 1}, "TAE|FUK|2|2027-01-01": {"price": None}}), encoding="utf-8")
+            self.assertEqual(ds.priced_routes(["FUK"]), {("GMP", "FUK")})
+            import db_sync
+            with mock.patch.object(db_sync, "fetch_recent", return_value=[{"dep": "TAE", "arr": "FUK", "price": 5}, {"dep": "PUS", "arr": "FUK", "price": None}]):
+                self.assertEqual(ds.priced_routes(["FUK"], from_db=True), {("TAE", "FUK")})
+            with mock.patch.object(db_sync, "fetch_recent", side_effect=db_sync.SyncError("x")):
+                self.assertEqual(ds.priced_routes(["FUK"], from_db=True), set())
+            say.assert_called_once()
 
     def test_default_call_limit_covers_all_routes(self):
-        """방향마다 40개 노선 x 2박(전부) + 3·4박(스마트) = 120회, 재시도와 2단계 확인까지 다 해도 방향당 한도 안.
+        """방향마다 직항 48개 노선 x 2·3·4박, 재시도와 2단계 확인까지 다 해도 방향당 한도 안.
         일본 출발까지 두 방향이면 노선도 한도도 두 배라서 같은 계산이 맞아요."""
-        n = len(flight_settings.DEFAULTS["domestic_airports"]) * len(flight_settings.DEFAULTS["japan_airports"])
+        self.assertEqual(set(ds.DIRECT), set(flight_settings.DEFAULTS["japan_airports"]))
+        n = sum(len(v.split()) for v in ds.DIRECT.values())
         nights = len(flight_settings.DEFAULTS["daily_search"]["nights"])
         first = n * nights                      # 1단계
         worst = first * (1 + flight_settings.DEFAULTS["retry_passes"]) + first  # 재시도 + 2단계 전부
@@ -183,22 +222,22 @@ class RunTodayTests(unittest.TestCase):
         calls = self.calls()
         self.assertEqual(len(calls), 1)
         pairs = calls[0][calls[0].index("--pairs") + 1].split(",")
-        self.assertEqual(len(pairs), 80)  # 한국 출발 40 + 일본 출발 40
+        self.assertEqual(len(pairs), 110)  # 직항 48 x 2방향 + 이날 확인할 차례인 직항 없는 노선 7 x 2방향
         self.assertEqual(pairs[0], "ICN:FUK")
-        self.assertEqual(pairs[39], "CJJ:KMJ")
-        self.assertEqual(pairs[40], "FUK:ICN")  # 일본 출발 -> 한국 도착
-        self.assertEqual(pairs[-1], "KMJ:CJJ")
+        self.assertIn("GMP:HND", pairs)
+        self.assertEqual(pairs[55], "FUK:ICN")  # 일본 출발 -> 한국 도착
         self.assertEqual(calls[0][calls[0].index("--days-ahead") + 1], "30")  # 1/16 출발만
         self.assertEqual(calls[0][calls[0].index("--days") + 1], "1")
         self.assertEqual(calls[0][calls[0].index("--nights") + 1], "2,3,4")  # 4박5일도
-        self.assertEqual(calls[0][calls[0].index("--max-calls") + 1], "800")  # 방향마다 400회
+        self.assertEqual(calls[0][calls[0].index("--max-calls") + 1], "1000")  # 방향마다 500회
         state = ds.load_state()
         self.assertEqual(state["last_run"], "2026-12-17")
         self.assertEqual(state["last_date"], "2027-01-16")
         self.assertFalse(ds.RUNNING_FILE.exists())
         log = ds.LOG_FILE.read_text(encoding="utf-8")
         self.assertIn("2027-01-16(토) 출발", log)
-        self.assertIn("2방향(한국 출발→일본, 일본 출발→한국) = 80개 노선", log)
+        self.assertIn("2방향(한국 출발→일본, 일본 출발→한국) = 190개 노선", log)
+        self.assertIn("오늘은 110개 노선을 봅니다", log)
         self.assertIn("숙박 2·3·4박", log)
         self.assertIn("가짜 검색 끝", log)
         self.assertNotIn("[PROGRESS]", log)
@@ -211,11 +250,11 @@ class RunTodayTests(unittest.TestCase):
         ds.run_today(force=True, update=False, today=day)
         self.assertEqual(len(self.calls()), 2)
 
-        # 다음 날은 하루 뒤 날짜, 노선은 그대로 80개
+        # 다음 날은 하루 뒤 날짜, 직항 노선은 그대로
         ds.run_today(update=False, today=date(2026, 12, 18))
         last = self.calls()[-1]
         self.assertEqual(last[last.index("--days-ahead") + 1], "30")
-        self.assertEqual(len(last[last.index("--pairs") + 1].split(",")), 80)
+        self.assertLessEqual({f"{o}:{d}" for d, os_ in ds.DIRECT.items() for o in os_.split()}, set(last[last.index("--pairs") + 1].split(",")))
         self.assertEqual(ds.load_state()["last_date"], "2027-01-17")
 
     def test_failed_search_runs_again_same_day(self):
@@ -317,7 +356,7 @@ class DailySettingsTests(unittest.TestCase):
 
     def test_defaults(self):
         self.assertEqual(flight_settings.DEFAULTS["daily_search"],
-                         {"time": "09:00", "horizon_days": 30, "nights": [2, 3, 4], "max_calls": 400,
+                         {"time": "09:00", "horizon_days": 30, "nights": [2, 3, 4], "max_calls": 500,
                           "directions": ["kr", "jp"]})
 
     def test_override_and_normalize_time(self):

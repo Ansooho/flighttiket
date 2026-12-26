@@ -1,4 +1,4 @@
-# 매일 새벽 GitHub 서버에서 모든 노선(한국 출발 + 일본 출발)의 30일 뒤 하루를 검색해 Supabase 에 올립니다.
+# 매일 새벽 GitHub 서버에서 직항 노선(한국 출발 + 일본 출발)의 30일 뒤 하루를 검색해 Supabase 에 올립니다.
 # PC 가 꺼져 있어도 돕니다. 쇼츠와 휴대폰 알림은 하지 않습니다(PC 의 daily_search.py 가 이 가격을 받아서 함).
 # 저장소 Secrets 에 SUPABASE_SERVICE_KEY (PC supabase_config.json 의 service_key 와 같은 값) 가 필요합니다.
 name: 매일 항공권 검색
