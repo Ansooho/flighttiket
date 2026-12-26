@@ -1,6 +1,7 @@
 # "매일 항공권 검색" 이 끝나면 그 가격으로 쇼츠 두 개(일본행 한국어, 한국행 일본어)를 만들어 유튜브에 올립니다. PC 가 꺼져 있어도 돕니다.
 # 저장소 Secrets: SUPABASE_SERVICE_KEY, SHORTS_SECRETS (PC 에서 cloud_setup.bat 을 한 번 실행해 만듦)
-# 손으로 돌리면(Run workflow) 기본은 영상만 만들고 올리지 않습니다. 올리려면 "유튜브에 올리기"를 켜세요.
+# 매일 새벽 예약 검색 뒤에만 이어서 돌아요. 검색을 손으로 돌린 뒤에는 올리지 않아요.
+# 이 작업을 손으로 돌리면(Run workflow) 기본은 영상만 만들고 올리지 않습니다. 올리려면 "유튜브에 올리기"를 켜세요.
 name: 매일 쇼츠 만들고 올리기
 
 on:
@@ -23,7 +24,7 @@ concurrency:
 
 jobs:
   shorts:
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
