@@ -17,6 +17,8 @@
 - 같은 날 두 번 불려도 한 번만 검색합니다(--force 로 다시 돌릴 수 있음). 검색이 오류로 끝난 날은 다시 불리면 다시 합니다.
 - 검색 화면에서 검색이 돌고 있으면 끝날 때까지 기다렸다가 시작합니다(같은 파일을 동시에 쓰지 않도록).
 - 기록은 data/daily_search.log 에 남습니다.
+- 매일 새벽 GitHub 서버도 같은 검색을 해서 DB 에 올립니다(.github/workflows/daily-search.yml, --search-only).
+  PC 는 검색 전에 그 가격을 받아 와서 이미 찾은 것은 건너뛰고, 빠진 것과 싼 표만 네이버에서 확인합니다.
 - 검색이 끝까지 돌면 auto_shorts.py 로 방향별 최저가 쇼츠를 만들어 유튜브에 올립니다
   (settings.json 의 auto_shorts.enabled, 처음 한 번 youtube_setup.bat 필요).
 - 한 주(월~일)의 출발일이 다 모인 날에는 top_shorts.py 로 "TOP 5 영상 올릴 차례" 휴대폰 알림을 보냅니다.
@@ -55,10 +57,13 @@ RUNNING_FILE = DATA_DIR / "daily_search.running"
 RUNNING_STALE_SEC = 3 * 3600  # 이보다 오래된 표시는 꺼진 것으로 본다(작업 스케줄러 제한 3시간)
 SEARCH_FILE = HERE / "naver_flights_japan.py"
 UPDATE_FILE = HERE / "update_from_github.py"
+DB_SYNC_FILE = HERE / "db_sync.py"
 AUTO_SHORTS_FILE = HERE / "auto_shorts.py"
 TOP_SHORTS_FILE = HERE / "top_shorts.py"
 TASK_NAME = "flighttiket daily search"
 UI_PORT = int(os.environ.get("FLIGHT_UI_PORT", "8765"))
+# 쉬지 않고 보내면 50건쯤에서 네이버가 500 오류를 내고, 5분 쉬면 풀렸다 (2026-12-26 GitHub 시험, 세 번 모두).
+REST_EVERY, REST_MINUTES = 40, 5
 WAIT_FOR_UI_MIN = 90       # 검색 화면에서 검색이 돌고 있으면 최대 이만큼(분) 기다림
 NO_WINDOW = 0x08000000     # CREATE_NO_WINDOW: 윈도우에서 검은 창 안 띄우기
 IS_WINDOWS = os.name == "nt"
@@ -168,6 +173,7 @@ def build_search_command(pairs: list, day: date, today: date, cfg: dict, nights:
         "--days", "1",
         "--full-scan",
         "--max-calls", str(call_limit(cfg)),
+        "--rest-every", str(REST_EVERY), "--rest-minutes", str(REST_MINUTES),
     ]
     if not notify:
         cmd.append("--no-notify")
@@ -220,7 +226,16 @@ def run_logged(cmd: list) -> int:
         return proc.wait()
 
 
-def run_today(force=False, dry_run=False, update=True, today: date = None) -> int:
+def pull_db():
+    """GitHub 의 매일 검색이 DB 에 올린 가격을 받아 둔다. 실패해도 검색은 그대로 한다(그만큼 더 검색할 뿐)."""
+    try:
+        if run_logged([sys.executable, "-u", str(DB_SYNC_FILE), "--pull"]) != 0:
+            say("DB 가격을 받지 못해서 전부 직접 검색합니다.")
+    except Exception as e:
+        say(f"DB 가격 받기를 시작하지 못했습니다: {e!r}")
+
+
+def run_today(force=False, dry_run=False, update=True, today: date = None, search_only=False) -> int:
     today = today or date.today()
     settings = flight_settings.load_settings()
     cfg = settings["daily_search"]
@@ -260,7 +275,9 @@ def run_today(force=False, dry_run=False, update=True, today: date = None) -> in
     DATA_DIR.mkdir(exist_ok=True)
     RUNNING_FILE.write_text(datetime.now().isoformat(timespec="seconds"), encoding="utf-8")
     try:
-        code = run_logged(build_search_command(pairs, day, today, cfg, nights))
+        if not search_only:
+            pull_db()
+        code = run_logged(build_search_command(pairs, day, today, cfg, nights, notify=not search_only))
     finally:
         try:
             RUNNING_FILE.unlink()
@@ -269,8 +286,9 @@ def run_today(force=False, dry_run=False, update=True, today: date = None) -> in
     save_state(record(load_state(), pairs, day, today, "ok" if code == 0 else f"error_{code}"))
     if code == 0:
         say(f"끝났습니다. 내일은 {day + timedelta(days=1):%Y-%m-%d} 출발을 검색합니다.")
-        run_auto_shorts(settings, day)
-        run_top_reminder(day)
+        if not search_only:
+            run_auto_shorts(settings, day)
+            run_top_reminder(day)
     else:
         say(f"검색이 오류로 끝났습니다(코드 {code}). 오늘 다시 불리면 다시 합니다(해 둔 건 캐시로 건너뜀).")
     return code
@@ -417,6 +435,8 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true", help="오늘 검색할 날짜와 노선만 보여 주고 끝")
     p.add_argument("--force", action="store_true", help="오늘 이미 돌았어도 다시 검색")
     p.add_argument("--no-update", action="store_true", help="검색 전에 GitHub 최신 코드를 받지 않음")
+    p.add_argument("--search-only", action="store_true",
+                   help="검색과 DB 업로드만 (쇼츠, 휴대폰 알림, 코드 업데이트 없음). GitHub 서버에서 돌릴 때 씀")
     p.add_argument("--install", action="store_true", help="윈도우 작업 스케줄러에 매일 실행 등록")
     p.add_argument("--time", help="--install 과 함께: 매일 실행 시각 (예 09:00)")
     p.add_argument("--uninstall", action="store_true", help="작업 스케줄러 등록 지우기")
@@ -436,7 +456,8 @@ def main(argv=None) -> int:
     if args.status:
         return show_status()
     try:
-        return run_today(force=args.force, dry_run=args.dry_run, update=not args.no_update)
+        return run_today(force=args.force, dry_run=args.dry_run, update=not (args.no_update or args.search_only),
+                         search_only=args.search_only)
     except Exception as e:  # 창 없이 돌 때도 이유가 기록에 남게
         say(f"자동 검색 실패: {e!r}")
         return 1
