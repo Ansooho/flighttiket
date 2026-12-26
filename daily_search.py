@@ -3,9 +3,11 @@
 """
 하루 한 번 자동 검색: 모든 노선(출발 공항 x 도착 공항)을 매일, 오늘부터 30일 뒤인 날짜 하루만 검색합니다.
 
-예) 출발 5곳, 도착 8곳이면 매일 40개 노선을 봅니다. 12월 17일에 돌면 1월 16일 출발, 다음 날은 1월 17일 출발.
+예) 12월 17일에 돌면 1월 16일 출발, 다음 날은 1월 17일 출발.
     방향은 settings.json 의 daily_search.directions 로 정합니다. 기본은 한국 출발 -> 일본(kr)과
-    일본 출발 -> 한국(jp) 둘 다라서 노선이 80개(40 x 2방향)가 됩니다.
+    일본 출발 -> 한국(jp) 둘 다입니다.
+    직항이 없는 노선(DIRECT 표에 없고 최근 가격도 없는 것)은 일주일에 한 번만 확인합니다. 확인하다 가격이 나오면
+    그 뒤로는 매일 봅니다. 그래서 출발 5곳, 도착 19곳, 두 방향 190개 가운데 하루에 110개쯤을 봅니다.
     30일 안쪽은 이미 검색해 둔 것으로 보고 다시 보지 않으므로, 매일 돌면 날짜가 하루씩 이어집니다.
 
 - 공항 목록은 settings.json 의 domestic_airports / japan_airports 를 씁니다.
@@ -64,6 +66,14 @@ TASK_NAME = "flighttiket daily search"
 UI_PORT = int(os.environ.get("FLIGHT_UI_PORT", "8765"))
 # 쉬지 않고 보내면 50건쯤에서 네이버가 500 오류를 내고, 5분 쉬면 풀렸다 (2026-12-26 GitHub 시험, 세 번 모두).
 REST_EVERY, REST_MINUTES = 40, 5
+# 한국발 직항이 있는 노선: {일본 공항: 한국 공항들}. 2026-12-26 에 네이버에서 왕복 직항 가격이 나온 것.
+# 여기 없는 노선은 일주일에 한 번만 확인한다. 이 표에 아예 없는 일본 공항(settings.json 에 직접 더한 것)은 매일 본다.
+DIRECT = {
+    "FUK": "ICN PUS TAE CJJ", "KIX": "ICN GMP PUS TAE CJJ", "NRT": "ICN PUS TAE CJJ", "CTS": "ICN PUS TAE CJJ",
+    "OKA": "ICN PUS CJJ", "NGO": "ICN GMP PUS CJJ", "OIT": "ICN", "KMJ": "ICN PUS CJJ",
+    "HND": "ICN GMP PUS", "UKB": "ICN CJJ", "HIJ": "ICN CJJ", "FSZ": "ICN PUS", "MYJ": "ICN PUS", "TAK": "ICN PUS",
+    "KOJ": "ICN PUS", "KKJ": "ICN CJJ", "SDJ": "ICN", "HSG": "ICN", "YGJ": "ICN",
+}
 WAIT_FOR_UI_MIN = 90       # 검색 화면에서 검색이 돌고 있으면 최대 이만큼(분) 기다림
 NO_WINDOW = 0x08000000     # CREATE_NO_WINDOW: 윈도우에서 검은 창 안 띄우기
 IS_WINDOWS = os.name == "nt"
@@ -124,6 +134,41 @@ def pairs_for(domestic: list, japan: list, directions: list) -> list:
     if "jp" in directions:
         pairs += all_pairs(japan, domestic)
     return pairs
+
+
+def pairs_today(pairs: list, japan: list, today: date, priced: set) -> list:
+    """오늘 볼 노선. 직항이 있는 노선(DIRECT 이거나 priced 에 든 것)은 매일, 나머지는 일주일(월~일)에 하루만.
+
+    priced: 최근 가격이 나온 (한국 공항, 일본 공항). 새로 생긴 직항을 한 번 찾으면 그 뒤로 매일 보게 한다.
+    확인하는 요일은 노선마다 다르고 매주 하루씩 밀린다(일주일에 며칠만 뜨는 노선도 찾을 수 있게).
+    """
+    week, weekday = divmod(today.toordinal() - 1, 7)  # 월요일 = 0
+    rare, out = {}, []
+    for dep, arr in pairs:
+        route = (arr, dep) if dep in japan else (dep, arr)  # 두 방향을 같은 노선으로 봄
+        kr, jp = route
+        if jp not in DIRECT or kr in DIRECT[jp].split() or route in priced:
+            out.append((dep, arr))
+        elif (rare.setdefault(route, len(rare)) + week) % 7 == weekday:
+            out.append((dep, arr))
+    return out
+
+
+def priced_routes(japan: list, from_db: bool = False) -> set:
+    """최근 가격이 나온 (한국 공항, 일본 공항). from_db 면 DB 에서 직접 본다(GitHub 서버에는 저장된 결과가 없음)."""
+    try:
+        if from_db:
+            import db_sync
+            found = [(r["dep"], r["arr"]) for r in db_sync.fetch_recent() if r.get("price")]
+        else:
+            progress = json.loads((DATA_DIR / "progress.json").read_text(encoding="utf-8"))
+            found = [tuple(k.split("|")[:2]) for k, e in progress.items() if e.get("price")]
+    except FileNotFoundError:
+        return set()
+    except Exception as e:  # 못 봐도 DIRECT 표의 노선은 그대로 검색한다
+        say(f"최근 가격이 나온 노선을 확인하지 못해서 기본 직항 표만 씁니다: {e}")
+        return set()
+    return {(arr, dep) if dep in japan else (dep, arr) for dep, arr in found}
 
 
 def call_limit(cfg: dict) -> int:
@@ -257,6 +302,7 @@ def run_today(force=False, dry_run=False, update=True, today: date = None, searc
         f"= {len(pairs)}개 노선, 숙박 {'·'.join(str(n) for n in nights)}박")
     say(f"오늘부터 {cfg['horizon_days']}일 안쪽은 이미 검색한 것으로 보고 건너뜁니다. 호출 한도 {call_limit(cfg)}회")
     if dry_run:
+        say(f"이 가운데 오늘은 {len(pairs_today(pairs, dests, today, priced_routes(dests)))}개 노선을 봅니다 (직항이 없는 노선은 일주일에 한 번만 확인).")
         return 0
     if not pairs:
         say("출발 또는 도착 공항이 비어 있어서 검색할 노선이 없습니다.")
@@ -277,6 +323,8 @@ def run_today(force=False, dry_run=False, update=True, today: date = None, searc
     try:
         if not search_only:
             pull_db()
+        pairs = pairs_today(pairs, dests, today, priced_routes(dests, from_db=search_only))
+        say(f"이 가운데 오늘은 {len(pairs)}개 노선을 봅니다 (직항이 없는 노선은 일주일에 한 번만 확인).")
         code = run_logged(build_search_command(pairs, day, today, cfg, nights, notify=not search_only))
     finally:
         try:
@@ -425,7 +473,9 @@ def show_status() -> int:
     print(f"마지막 시도: {state.get('last_attempt', '없음')} ({state.get('last_result', '-')})")
     settings = flight_settings.load_settings()
     cfg = settings["daily_search"]
-    n = len(pairs_for(list(settings["domestic_airports"]), list(settings["japan_airports"]), cfg.get("directions") or ["kr"]))
+    dests = list(settings["japan_airports"])
+    pairs = pairs_for(list(settings["domestic_airports"]), dests, cfg.get("directions") or ["kr"])
+    n = len(pairs_today(pairs, dests, date.today(), priced_routes(dests)))
     print(f"오늘 돌면: {target_date(date.today(), cfg)} 출발, {n}개 노선")
     return 0
 

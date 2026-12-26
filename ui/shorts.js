@@ -38,12 +38,16 @@ window.SHORTS = (() => {
   const clamp = (x) => Math.min(1, Math.max(0, x)), ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
   const back = (x) => { x = clamp(x); return 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2); };
   const AIR = { MM: "피치항공", LJ: "진에어", ZE: "이스타항공", "7C": "제주항공", BX: "에어부산", TW: "티웨이항공", RS: "에어서울", OZ: "아시아나항공", KE: "대한항공", RF: "에어로케이", JL: "일본항공", NH: "ANA", GK: "젯스타재팬", BC: "스카이마크" };
-  const LM = { KIX: "castle+tower", NGO: "castle", OKA: "castle", FUK: "tower", NRT: "tower" };
+  const LM = { UKB: "tower", HIJ: "castle", MYJ: "castle", KKJ: "castle", HND: "tower", KIX: "castle+tower", NGO: "castle", OKA: "castle", FUK: "tower", NRT: "tower" };
   // Pexels 검색어 (도착 공항별로 두 가지를 섞어서 장면마다 다른 분위기)
   const PHOTO_Q = {
     KIX: ["Osaka Dotonbori", "Osaka castle"], FUK: ["Fukuoka", "Fukuoka city night"], NRT: ["Tokyo street", "Tokyo night"], HND: ["Tokyo street", "Tokyo night"],
     CTS: ["Sapporo", "Hokkaido"], OKA: ["Okinawa beach", "Okinawa"], NGO: ["Nagoya castle", "Nagoya"], OIT: ["Beppu onsen", "Oita Japan"],
     KMJ: ["Kumamoto castle", "Kumamoto"],
+    UKB: ["Kobe Port Tower", "Kobe Japan"], HIJ: ["Hiroshima", "Miyajima torii"], FSZ: ["Mount Fuji Shizuoka", "Shizuoka tea field"],
+    MYJ: ["Matsuyama Castle Japan", "Dogo Onsen"], TAK: ["Ritsurin Garden", "Takamatsu Japan"], KOJ: ["Sakurajima", "Kagoshima"],
+    KKJ: ["Kitakyushu", "Kokura Castle"], SDJ: ["Sendai Japan", "Matsushima Japan"], HSG: ["Saga Japan", "Japanese onsen town"],
+    YGJ: ["Tottori Sand Dunes", "Mount Daisen"],
     // 일본 출발 -> 한국 도착 노선 (대시보드 '일본' 탭)
     ICN: ["Seoul street", "Seoul night"], GMP: ["Seoul street", "Seoul night"], PUS: ["Busan Haeundae", "Busan night"],
     TAE: ["Daegu Korea", "Daegu night"], CJJ: ["Cheongju Korea", "Korea countryside"],
@@ -55,6 +59,7 @@ window.SHORTS = (() => {
   // ---------- 일본어 영상 (일본 출발 -> 한국 도착: 일본 시청자용) ----------
   // 나레이션·자막·화면 글자·유튜브 제목/설명을 일본어로, 가격은 엔화 환산(목안)과 원화를 같이 보여 줘요.
   const JA_CITY = { FUK: "福岡", KIX: "大阪", NRT: "東京", HND: "東京", CTS: "札幌", OKA: "沖縄", NGO: "名古屋", OIT: "大分", KMJ: "熊本",
+    UKB: "神戸", HIJ: "広島", FSZ: "静岡", MYJ: "松山", TAK: "高松", KOJ: "鹿児島", KKJ: "北九州", SDJ: "仙台", HSG: "佐賀", YGJ: "米子",
     ICN: "ソウル", GMP: "ソウル", PUS: "プサン", TAE: "テグ", CJJ: "チョンジュ" };
   const JA_WD = { 일: "日", 월: "月", 화: "火", 수: "水", 목: "木", 금: "金", 토: "土" };
   const jaWd = (w) => JA_WD[w] || w;
@@ -821,6 +826,79 @@ window.SHORTS = (() => {
       tips: ["バスで 市内まで|Cheongju bus", "Tマネーカード|T-money card", "韓国のり|Gim Korean seaweed"],
     },
   };
+  // 나중에 더한 도시. 위 도시들의 순서(영상 시작 주제를 정함)가 바뀌지 않게 뒤에 붙여요.
+  Object.assign(STORY, {
+    UKB: {
+      spots: ["고베 포트타워|Kobe Port Tower", "기타노 이진칸 거리|Kitano Ijinkan", "메리켄 파크|Meriken Park Kobe", "난킨마치 차이나타운|Nankinmachi Kobe", "누노비키 허브 정원|Nunobiki Herb Garden", "롯코산 야경|Mount Rokko night view"],
+      food: ["고베규 스테이크|Kobe beef", "소바메시|Sobameshi", "아카시야키|Akashiyaki", "난킨마치 고기만두|Nikuman", "고베 빵집 순례|Japanese bakery bread", "고베 치즈케이크|Japanese cheesecake"],
+      course: ["하버랜드 야경|Kobe Harborland night", "기타노와 난킨마치|Nankinmachi Kobe", "롯코산 전망대|Mount Rokko"],
+      near: ["아리마 온천|Arima Onsen", "히메지성|Himeji Castle", "아카시 해협 대교|Akashi Kaikyo Bridge"],
+      tips: ["포트라이너로 산노미야까지|Port Liner Kobe", "이코카 교통카드|ICOCA card", "고베 푸딩|Custard pudding"],
+    },
+    HIJ: {
+      spots: ["평화기념공원과 원폭 돔|Hiroshima Peace Memorial", "히로시마성|Hiroshima Castle", "슛케이엔 정원|Shukkeien", "혼도리 상점가|Hondori Hiroshima", "오리즈루 타워|Orizuru Tower", "미타키데라 산사|Mitaki-dera"],
+      food: ["히로시마식 오코노미야키|Hiroshima okonomiyaki", "굴 구이|Grilled oysters", "붕장어덮밥|Anagomeshi", "국물 없는 탄탄멘|Tantanmen", "히로시마 츠케멘|Tsukemen", "모미지 만주|Momiji manju"],
+      course: ["혼도리와 오코노미야키|Hondori Hiroshima", "미야지마 이쓰쿠시마 신사|Itsukushima Shrine", "평화기념공원 산책|Hiroshima Peace Memorial Park"],
+      near: ["미야지마 바다 도리이|Itsukushima torii", "이와쿠니 긴타이교|Kintai Bridge", "오노미치 언덕길|Onomichi"],
+      tips: ["공항버스로 히로시마역까지|Hiroshima Station", "노면전차 일일권|Hiroden", "모미지 만주|Momiji manju"],
+    },
+    FSZ: {
+      spots: ["미호노마쓰바라와 후지산|Miho no Matsubara", "슨푸성 공원|Sunpu Castle", "니혼다이라 전망대|Nihondaira", "구노잔 도쇼구|Kunozan Toshogu", "시미즈항|Shimizu Port Mount Fuji", "초록빛 녹차밭|Shizuoka tea plantation"],
+      food: ["시즈오카 오뎅|Shizuoka oden", "벚꽃새우 덮밥|Sakura ebi", "하마마쓰 교자|Hamamatsu gyoza", "장어덮밥|Unadon", "후지노미야 야키소바|Fujinomiya yakisoba", "시라스 덮밥|Shirasu don"],
+      course: ["오뎅 골목의 저녁|Shizuoka city night", "미호노마쓰바라와 후지산|Miho no Matsubara", "녹차밭 산책|Shizuoka tea plantation"],
+      near: ["시라이토 폭포|Shiraito Falls Fujinomiya", "아타미 온천|Atami", "유메노츠리바시 현수교|Yume no Tsuribashi Sumatakyo"],
+      tips: ["공항버스로 시즈오카역까지|Shizuoka Station", "후지산 볼 맑은 날 확인|Mount Fuji Shizuoka", "시즈오카 녹차|Japanese green tea"],
+    },
+    MYJ: {
+      spots: ["도고 온천 본관|Dogo Onsen Honkan", "마쓰야마성|Matsuyama Castle Ehime", "봇짱 열차|Botchan train Matsuyama", "오카이도 상점가|Okaido Matsuyama", "이시테지 절|Ishite-ji", "도고 공원|Dogo Park"],
+      food: ["도미밥|Taimeshi", "냄비우동|Nabeyaki udon", "자코텐 어묵|Jakoten", "에히메 귤 주스|Mikan orange juice", "이마바리 닭구이|Yakitori", "마쓰야마 타르트 롤케이크|Matsuyama tart"],
+      course: ["도고 온천 거리|Dogo Onsen night", "마쓰야마성|Matsuyama Castle Ehime", "오카이도 쇼핑|Okaido Matsuyama"],
+      near: ["시마나미 해도|Shimanami Kaido", "바다 옆 시모나다역|Shimonada Station", "우치코 옛 거리|Uchiko"],
+      tips: ["공항버스로 도고 온천까지|Dogo Onsen Station", "노면전차 일일권|Iyotetsu tram", "이마바리 수건|Imabari towel"],
+    },
+    TAK: {
+      spots: ["리쓰린 공원|Ritsurin Garden", "다카마쓰성 터|Takamatsu Castle", "야시마 전망대|Yashima Takamatsu", "마루가메마치 상점가|Marugamemachi Takamatsu", "기타하마 앨리|Kitahama Alley Takamatsu", "시코쿠무라 민가 마을|Shikoku Mura"],
+      food: ["사누키 우동|Sanuki udon", "닭다리 구이 호네츠키도리|Honetsukidori", "가마타마 우동|Kamatama udon", "자루우동|Zaru udon", "올리브 소고기|Wagyu beef", "와산본 과자|Wasanbon"],
+      course: ["마루가메마치와 우동 한 그릇|Marugamemachi Takamatsu", "나오시마 예술 섬|Naoshima", "리쓰린 공원|Ritsurin Garden"],
+      near: ["나오시마 예술 섬|Naoshima", "쇼도시마 올리브 섬|Shodoshima", "고토히라궁 돌계단|Kotohira-gu"],
+      tips: ["공항버스로 다카마쓰역까지|Takamatsu Station", "고토덴 전철|Kotoden", "사누키 우동 면|Sanuki udon"],
+    },
+    KOJ: {
+      spots: ["사쿠라지마 화산|Sakurajima", "센간엔 정원|Sengan-en", "시로야마 전망대|Shiroyama Kagoshima", "덴몬칸 번화가|Tenmonkan", "가고시마 수족관|Kagoshima Aquarium", "데루쿠니 신사|Terukuni Shrine"],
+      food: ["흑돼지 샤부샤부|Shabu-shabu", "흑돼지 돈카츠|Tonkatsu", "시로쿠마 빙수|Shirokuma kakigori", "가고시마 라멘|Kagoshima ramen", "사츠마아게 어묵|Satsumaage", "가루칸 떡|Karukan"],
+      course: ["덴몬칸의 저녁|Tenmonkan", "사쿠라지마 페리|Sakurajima ferry", "센간엔 정원|Sengan-en"],
+      near: ["이부스키 모래찜질|Ibusuki", "기리시마 신궁|Kirishima Shrine", "지란 무사 마을|Chiran samurai"],
+      tips: ["공항버스로 가고시마 시내까지|Kagoshima-Chuo Station", "시내버스 일일권|Kagoshima tram", "고구마 과자|Sweet potato Japan"],
+    },
+    KKJ: {
+      spots: ["고쿠라성|Kokura Castle", "탄가 시장|Tanga Market", "모지코 레트로 거리|Mojiko Retro", "사라쿠라산 야경|Mount Sarakura night view", "간몬 해협|Kanmon Bridge", "고쿠라 강변 산책|Murasaki River Kitakyushu"],
+      food: ["야키카레|Yaki curry", "고쿠라 야키우동|Yaki udon", "고등어 누카다키|Saba nitsuke", "야하타 한입 교자|Gyoza", "돈코츠 라멘|Tonkotsu ramen", "시모노세키 복어|Fugu sashimi"],
+      course: ["고쿠라성과 탄가 시장|Kokura Castle", "모지코와 간몬 해협|Mojiko Retro", "사라쿠라산 전망대|Mount Sarakura"],
+      near: ["시모노세키 가라토 시장|Karato Market", "아키요시다이 초원|Akiyoshidai", "쓰노시마 대교|Tsunoshima Bridge"],
+      tips: ["공항버스로 고쿠라역까지|Kokura Station", "스고카 교통카드|Kitakyushu Monorail", "명란 선물|Mentaiko"],
+    },
+    SDJ: {
+      spots: ["즈이호덴|Zuihoden", "아오바성 터 전망|Sendai Castle Masamune", "조젠지 가로수길|Jozenji-dori", "오사키 하치만구|Osaki Hachimangu", "센다이 아침 시장|Sendai Asaichi", "센다이 상점가|Ichibancho Sendai"],
+      food: ["규탄 소 혀 구이|Gyutan", "즌다 떡|Zunda mochi", "마쓰시마 굴|Oysters Matsushima", "미나리 전골|Nabe hot pot", "조릿대 잎 모양 어묵|Sasakamaboko", "센다이 히야시추카|Hiyashi chuka"],
+      course: ["규탄 골목의 저녁|Sendai night", "마쓰시마 유람선|Matsushima", "즈이호덴과 아오바성 터|Zuihoden"],
+      near: ["마쓰시마 바다|Matsushima", "야마데라 산사|Yamadera", "긴잔 온천|Ginzan Onsen"],
+      tips: ["공항 전철로 센다이역까지|Sendai Station", "스이카 교통카드|Suica card", "즌다 과자|Zunda"],
+    },
+    HSG: {
+      spots: ["사가성 혼마루|Saga Castle", "유토쿠 이나리 신사|Yutoku Inari", "요시노가리 유적|Yoshinogari", "우레시노 온천|Ureshino Onsen", "다케오 온천|Takeo Onsen", "다케오 녹나무|Takeo Shrine camphor tree"],
+      food: ["사가규 소고기|Wagyu beef", "요부코 오징어회|Squid sashimi", "시실리안 라이스|Sicilian rice Saga", "온천 두부|Yudofu", "사가 라멘|Tonkotsu ramen", "마루보로 과자|Marubolo"],
+      course: ["우레시노 온천|Ureshino Onsen", "유토쿠 이나리 신사|Yutoku Inari", "사가성과 시내 산책|Saga Castle"],
+      near: ["아리타 도자기 마을|Arita porcelain", "가라쓰성|Karatsu Castle", "오카와치야마 도자기 마을|Okawachiyama"],
+      tips: ["공항버스로 사가역까지|Saga Station", "렌터카 예약|Karatsu coast", "우레시노 녹차|Japanese green tea"],
+    },
+    YGJ: {
+      spots: ["미즈키 시게루 요괴 거리|Mizuki Shigeru Road", "가이케 온천|Kaike Onsen", "하나카이로 꽃 공원|Hanakairo", "다이센 산|Mount Daisen", "요나고성 터|Yonago Castle", "에시마 대교|Eshima Ohashi Bridge"],
+      food: ["대게|Matsuba crab", "사카이미나토 해산물 덮밥|Kaisendon", "소뼈 라멘|Ramen bowl", "이즈모 소바|Izumo soba", "다이센 우유 아이스크림|Soft serve ice cream Japan", "흰오징어회|Squid sashimi"],
+      course: ["가이케 온천|Kaike Onsen", "미즈키 시게루 거리|Mizuki Shigeru Road", "다이센 산 풍경|Mount Daisen"],
+      near: ["돗토리 사구|Tottori Sand Dunes", "마쓰에성|Matsue Castle", "아다치 미술관 정원|Adachi Museum of Art"],
+      tips: ["전철로 요나고역까지|Yonago Station", "렌터카 예약|Mount Daisen road", "요괴 캐릭터 기념품|Mizuki Shigeru Road"],
+    },
+  });
   STORY.HND = STORY.NRT;
   // 김포는 서울이라 인천과 같고, 시내 가는 길만 달라요
   STORY.GMP = { ...STORY.ICN, tips: ["地下鉄で ソウル市内まで|Gimpo Airport Station", ...STORY.ICN.tips.slice(1)] };
@@ -1217,6 +1295,11 @@ window.SHORTS = (() => {
     CTS: ["Odori Park Sapporo", "Otaru canal", "Susukino night"], OKA: ["Okinawa beach", "Kokusai-dori Naha", "Kouri bridge Okinawa"],
     NGO: ["Nagoya Castle", "Nagoya TV Tower", "Osu Kannon Nagoya"], OIT: ["Beppu onsen", "Yufuin", "Beppu hells"],
     KMJ: ["Kumamoto Castle", "Suizenji Jojuen garden", "Kusasenri"],
+    UKB: ["Kobe Port Tower", "Kitano Ijinkan", "Meriken Park Kobe"], HIJ: ["Itsukushima Shrine", "Hiroshima Castle", "Shukkeien"],
+    FSZ: ["Miho no Matsubara", "Nihondaira", "Kunozan Toshogu"], MYJ: ["Dogo Onsen Honkan", "Matsuyama Castle Ehime", "Shimonada"],
+    TAK: ["Ritsurin Garden", "Naoshima", "Shodoshima"], KOJ: ["Sakurajima", "Sengan-en", "Ibusuki"],
+    KKJ: ["Kokura Castle", "Mojiko Retro", "Kanmon Bridge"], SDJ: ["Zuihoden", "Matsushima", "Jozenji-dori"],
+    HSG: ["Yutoku Inari", "Karatsu Castle", "Yoshinogari"], YGJ: ["Mount Daisen", "Mizuki Shigeru Road", "Tottori Sand Dunes"],
     ICN: ["Gyeongbokgung", "Myeongdong night", "N Seoul Tower"], GMP: ["Gyeongbokgung", "Myeongdong night", "N Seoul Tower"],
     PUS: ["Haeundae Beach", "Gamcheon Culture Village", "Gwangan Bridge night"], TAE: ["Daegu Korea", "Seomun Market Daegu", "Daegu E-World"],
     CJJ: ["Cheongju", "Sangdangsanseong", "Cheongnamdae"],

@@ -15,7 +15,18 @@
     "OKA": "오키나와",
     "NGO": "나고야",
     "OIT": "오이타",
-    "KMJ": "구마모토"
+    "KMJ": "구마모토",
+    "HND": "도쿄(하네다)",
+    "UKB": "고베",
+    "HIJ": "히로시마",
+    "FSZ": "시즈오카",
+    "MYJ": "마쓰야마",
+    "TAK": "다카마쓰",
+    "KOJ": "가고시마",
+    "KKJ": "기타큐슈",
+    "SDJ": "센다이",
+    "HSG": "사가",
+    "YGJ": "요나고"
   },
   "trip_nights": [2, 3],
   "days_ahead": 30,
@@ -48,7 +59,7 @@
     "time": "09:00",
     "horizon_days": 30,
     "nights": [2, 3, 4],
-    "max_calls": 400,
+    "max_calls": 500,
     "directions": ["kr", "jp"]
   },
   "auto_shorts": {
