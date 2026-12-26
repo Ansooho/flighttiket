@@ -333,7 +333,11 @@ class ServerErrorGuard:
     성공하면 모두 다시 시작하고, 실패하면 다음 칸만큼 더 쉰다. 칸을 다 쓰면 gave_up 이 된다.
     쉬는 칸은 실행 전체에서 이어 쓰므로, 풀렸다 막혔다를 되풀이해도 끝없이 기다리지 않는다."""
 
-    def __init__(self, limit: int = SERVER_ERROR_LIMIT, pauses_min=SERVER_ERROR_PAUSES_MIN, clock=time.monotonic):
+    def __init__(self, limit: int = SERVER_ERROR_LIMIT, pauses_min=SERVER_ERROR_PAUSES_MIN, clock=time.monotonic,
+                 rest_every: int = 0, rest_min: float = 0):
+        self._rest_every, self._rest_min = rest_every, rest_min  # 오류가 없어도 이만큼 보낼 때마다 쉼 (0이면 안 쉼)
+        self._sent = 0
+        self._rest_until = None
         self.limit = limit
         self.stopped = False   # 더 보내지 않음 (gave_up 이거나 stop() 으로 멈춤)
         self.gave_up = False   # 서버 오류가 계속돼서 끝냄
@@ -351,6 +355,11 @@ class ServerErrorGuard:
                 if self._prober is not None:
                     self._cond.wait()
                 elif self._resume_at is None:
+                    left = self._rest_left()
+                    if left > 0:
+                        self._cond.wait(left)
+                        continue
+                    self._sent += 1
                     return True
                 else:
                     left = self._resume_at - self._clock()
@@ -361,6 +370,19 @@ class ServerErrorGuard:
                     self._cond.wait(left)
             return False
 
+    def _rest_left(self) -> float:
+        """계획된 휴식이 남은 시간(초). rest_every 건을 보냈으면 휴식을 시작한다."""
+        if self._rest_every and self._sent >= self._rest_every:
+            self._sent = 0
+            self._rest_until = self._clock() + self._rest_min * 60
+            log.info(f"[휴식] {self._rest_every}건을 보내서 {self._rest_min:g}분 쉽니다 (네이버에 요청이 몰리지 않게).")
+        if self._rest_until is None:
+            return 0
+        left = self._rest_until - self._clock()
+        if left <= 0:
+            self._rest_until = None
+        return max(0, left)
+
     def report(self, result: str):
         """요청 한 건의 결과: "ok", "server_error", "other"(서버 상태와 상관없는 실패)."""
         with self._cond:
@@ -370,7 +392,8 @@ class ServerErrorGuard:
                 self._prober = None
                 if result == "ok":
                     self._resume_at = None
-                    self._errors = 0
+                    self._errors = self._sent = 0
+                    self._rest_until = None
                     log.info("[재개] 네이버 서버가 다시 응답해서 검색을 이어 갑니다.")
                 else:
                     self._pause()
@@ -929,6 +952,9 @@ def parse_args():
         default=STALE_AFTER_DAYS_DEFAULT,
         help=f"이보다 오래된(일 단위) 스캔 결과는 다시 스캔합니다 (기본값 {STALE_AFTER_DAYS_DEFAULT}일)",
     )
+    parser.add_argument("--rest-every", type=int, default=0,
+                        help="이만큼 검색할 때마다 --rest-minutes 분 쉽니다 (기본 0 = 쉬지 않음). 자동 검색이 씁니다.")
+    parser.add_argument("--rest-minutes", type=float, default=5, help="--rest-every 로 쉴 때의 시간(분, 기본 5)")
     parser.add_argument(
         "--no-db-sync", action="store_true",
         help="검색이 끝난 뒤 Supabase DB에 자동으로 올리지 않습니다 (기본은 설정이 있으면 자동 업로드).",
@@ -1081,7 +1107,7 @@ def main():
     lock = threading.Lock()
     stop_flag = threading.Event()
     state = {"calls": 0, "debug_saved": False, "done": 0, "total": 0}
-    guard = ServerErrorGuard()
+    guard = ServerErrorGuard(rest_every=args.rest_every, rest_min=args.rest_minutes)
     failed_keys = set()  # 이번 실행에서 마지막 요청이 실패한 건
     workers = max(1, args.workers)
     log.info(f"동시 실행 수(workers): {workers}")

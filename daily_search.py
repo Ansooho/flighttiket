@@ -17,7 +17,7 @@
 - 같은 날 두 번 불려도 한 번만 검색합니다(--force 로 다시 돌릴 수 있음). 검색이 오류로 끝난 날은 다시 불리면 다시 합니다.
 - 검색 화면에서 검색이 돌고 있으면 끝날 때까지 기다렸다가 시작합니다(같은 파일을 동시에 쓰지 않도록).
 - 기록은 data/daily_search.log 에 남습니다.
-- 매일 아침 GitHub 서버도 같은 검색을 해서 DB 에 올립니다(.github/workflows/daily-search.yml, --search-only).
+- 매일 새벽 GitHub 서버도 같은 검색을 해서 DB 에 올립니다(.github/workflows/daily-search.yml, --search-only).
   PC 는 검색 전에 그 가격을 받아 와서 이미 찾은 것은 건너뛰고, 빠진 것과 싼 표만 네이버에서 확인합니다.
 - 검색이 끝까지 돌면 auto_shorts.py 로 방향별 최저가 쇼츠를 만들어 유튜브에 올립니다
   (settings.json 의 auto_shorts.enabled, 처음 한 번 youtube_setup.bat 필요).
@@ -62,6 +62,8 @@ AUTO_SHORTS_FILE = HERE / "auto_shorts.py"
 TOP_SHORTS_FILE = HERE / "top_shorts.py"
 TASK_NAME = "flighttiket daily search"
 UI_PORT = int(os.environ.get("FLIGHT_UI_PORT", "8765"))
+# 쉬지 않고 보내면 50건쯤에서 네이버가 500 오류를 내고, 5분 쉬면 풀렸다 (2026-12-26 GitHub 시험, 세 번 모두).
+REST_EVERY, REST_MINUTES = 40, 5
 WAIT_FOR_UI_MIN = 90       # 검색 화면에서 검색이 돌고 있으면 최대 이만큼(분) 기다림
 NO_WINDOW = 0x08000000     # CREATE_NO_WINDOW: 윈도우에서 검은 창 안 띄우기
 IS_WINDOWS = os.name == "nt"
@@ -171,6 +173,7 @@ def build_search_command(pairs: list, day: date, today: date, cfg: dict, nights:
         "--days", "1",
         "--full-scan",
         "--max-calls", str(call_limit(cfg)),
+        "--rest-every", str(REST_EVERY), "--rest-minutes", str(REST_MINUTES),
     ]
     if not notify:
         cmd.append("--no-notify")

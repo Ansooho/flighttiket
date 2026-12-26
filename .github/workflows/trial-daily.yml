@@ -47,5 +47,5 @@ jobs:
           d = json.load(open("data/progress.json"))
           t = open("data/daily_search.log", encoding="utf-8").read()
           print("RESULT: 조합", len(d), "가격", sum(1 for e in d.values() if e.get("price")), "검색", t.count("검색 중..."),
-                "실패", t.count("API 호출 실패") + t.count("재시도 초과"), "차단", t.count("차단/과부하"), "끊김", t.count("연결이 끊겼습니다"), "쉼", t.count("[일시정지]"))
+                "실패", t.count("API 호출 실패") + t.count("재시도 초과"), "차단", t.count("차단/과부하"), "끊김", t.count("연결이 끊겼습니다"), "쉼", t.count("[일시정지]"), "계획 휴식", t.count("[휴식]"))
           PY

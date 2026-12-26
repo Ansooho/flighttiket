@@ -59,7 +59,7 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 | `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). 위 `ui/index.html`(PC 검색 화면)과는 다른 파일입니다. |
 | `supabase/functions/tts` | 폰 대시보드용 나레이션 음성을 만드는 Supabase Edge Function. |
 | `supabase/functions/photos` | 폰 대시보드용 쇼츠 배경 사진(Pexels)을 찾는 Supabase Edge Function. |
-| `.github/workflows/daily-search.yml` | 매일 아침 GitHub 서버에서 모든 노선을 검색해 Supabase에 올립니다(아래 "PC 없이 매일 검색"). |
+| `.github/workflows/daily-search.yml` | 매일 새벽 GitHub 서버에서 모든 노선을 검색해 Supabase에 올립니다(아래 "PC 없이 매일 검색"). |
 | `.github/workflows/deploy-tts.yml` | `supabase/functions/` 가 바뀌어 main에 올라가면 위 두 함수를 자동 배포합니다. |
 
 ## 준비물
@@ -178,6 +178,7 @@ python naver_flights_japan.py --direction jp --airports FUK,KIX --destinations I
 
 - 노선마다 그 날짜의 2박·3박·4박을 봅니다. 방향 하나에 보통 120~180번, 두 방향이면 240~360번 호출합니다.
   호출 한도는 방향 하나당 400회(두 방향이면 800회)입니다.
+  쉬지 않고 보내면 네이버가 50건쯤에서 오류를 내서, 40건마다 5분씩 쉽니다. 그래서 다 도는 데 40분~1시간쯤 걸립니다.
   숙박일수(`nights`), 며칠 뒤를 볼지(`horizon_days`), 방향 하나당 호출 한도(`max_calls`), 검색할 방향(`directions`)은
   `settings.json`의 `daily_search`에서 바꿉니다. 일본 출발을 빼려면 `"directions": ["kr"]`을 넣으세요.
   (예전에 `settings.json`에 `"max_calls": 300`을 적어 두었다면 400으로 올리거나 그 줄을 지우세요.)
@@ -205,8 +206,9 @@ python daily_search.py --install --time 07:30
 
 #### PC 없이 매일 검색 (GitHub)
 
-매일 한국 시간 **오전 6시 17분**에 GitHub 서버가 위와 같은 검색(30일 뒤 하루, 두 방향 80개 노선, 2·3·4박)을 해서 Supabase에 올립니다.
+매일 한국 시간 **새벽 1시 17분**에 GitHub 서버가 위와 같은 검색(30일 뒤 하루, 두 방향 80개 노선, 2·3·4박)을 해서 Supabase에 올립니다.
 PC가 꺼져 있어도 돌고, 폰 대시보드에서 바로 보입니다. GitHub 사정으로 몇십 분 늦게 시작하거나 드물게 건너뛸 수 있습니다.
+PC 자동 검색은 이 검색이 끝난 뒤(새벽 4시 이후)로 등록해 두세요. 먼저 돌면 PC가 전부 직접 검색합니다.
 
 - **처음 한 번:** 저장소 **Settings > Secrets and variables > Actions > New repository secret**에 이름 `SUPABASE_SERVICE_KEY`,
   값은 PC `supabase_config.json`의 `service_key`와 같은 값을 넣으세요. 없으면 검색하지 않고 실패로 표시합니다.
