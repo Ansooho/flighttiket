@@ -59,6 +59,7 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 | `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). 위 `ui/index.html`(PC 검색 화면)과는 다른 파일입니다. |
 | `supabase/functions/tts` | 폰 대시보드용 나레이션 음성을 만드는 Supabase Edge Function. |
 | `supabase/functions/photos` | 폰 대시보드용 쇼츠 배경 사진(Pexels)을 찾는 Supabase Edge Function. |
+| `.github/workflows/daily-search.yml` | 매일 새벽 GitHub 서버에서 모든 노선을 검색해 Supabase에 올립니다(아래 "PC 없이 매일 검색"). |
 | `.github/workflows/deploy-tts.yml` | `supabase/functions/` 가 바뀌어 main에 올라가면 위 두 함수를 자동 배포합니다. |
 
 ## 준비물
@@ -177,6 +178,7 @@ python naver_flights_japan.py --direction jp --airports FUK,KIX --destinations I
 
 - 노선마다 그 날짜의 2박·3박·4박을 봅니다. 방향 하나에 보통 120~180번, 두 방향이면 240~360번 호출합니다.
   호출 한도는 방향 하나당 400회(두 방향이면 800회)입니다.
+  쉬지 않고 보내면 네이버가 50건쯤에서 오류를 내서, 40건마다 5분씩 쉽니다. 그래서 다 도는 데 35분~1시간쯤 걸립니다.
   숙박일수(`nights`), 며칠 뒤를 볼지(`horizon_days`), 방향 하나당 호출 한도(`max_calls`), 검색할 방향(`directions`)은
   `settings.json`의 `daily_search`에서 바꿉니다. 일본 출발을 빼려면 `"directions": ["kr"]`을 넣으세요.
   (예전에 `settings.json`에 `"max_calls": 300`을 적어 두었다면 400으로 올리거나 그 줄을 지우세요.)
@@ -201,6 +203,22 @@ python daily_search.py --status
 :: 시각을 정해서 등록
 python daily_search.py --install --time 07:30
 ```
+
+#### PC 없이 매일 검색 (GitHub)
+
+매일 한국 시간 **새벽 1시 17분**에 GitHub 서버가 위와 같은 검색(30일 뒤 하루, 두 방향 80개 노선, 2·3·4박)을 해서 Supabase에 올립니다.
+PC가 꺼져 있어도 돌고, 폰 대시보드에서 바로 보입니다. GitHub 사정으로 몇십 분 늦게 시작하거나 드물게 건너뛸 수 있습니다.
+PC 자동 검색은 이 검색이 끝난 뒤(새벽 4시 이후)로 등록해 두세요. 먼저 돌면 PC가 전부 직접 검색합니다.
+
+- **처음 한 번:** 저장소 **Settings > Secrets and variables > Actions > New repository secret**에 이름 `SUPABASE_SERVICE_KEY`,
+  값은 PC `supabase_config.json`의 `service_key`와 같은 값을 넣으세요. 없으면 검색하지 않고 실패로 표시합니다.
+- **지금 한 번 돌리기:** Actions > "매일 항공권 검색" > Run workflow.
+- **PC에서는:** 자동 검색(`daily_search.py`)을 시작할 때와 검색 화면·TOP 5 탭을 열거나 다시 볼 때(10분에 한 번까지) DB의 새 가격을 받아 `data/progress.json`에 합칩니다.
+  그래서 쇼츠와 TOP 5도 GitHub이 찾은 가격을 씁니다. PC 자동 검색은 이미 받은 노선은 건너뛰고, 빠진 노선과 가장 싼 표만 네이버에서 다시 확인합니다.
+- **쇼츠 만들기와 유튜브 업로드, 휴대폰 알림은 PC에서 합니다.** PC 자동 검색 등록은 끄지 말고 그대로 두세요.
+- DB에서 받은 가격은 끝까지 받은 값인지 알 수 없어서 화면에 "빠른 확인 값"으로 표시합니다.
+- PC의 `settings.json`은 GitHub 검색에 적용되지 않습니다. GitHub은 `flight_settings.py`의 기본값을 씁니다.
+- 공개 저장소는 60일 동안 커밋이 없으면 GitHub이 예약 실행을 끕니다. Actions 화면에서 다시 켤 수 있습니다.
 
 명령줄 검색에서도 `--pairs ICN:FUK,GMP:KIX` 처럼 출발:도착 짝만 골라 검색할 수 있습니다.
 

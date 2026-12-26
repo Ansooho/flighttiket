@@ -1,4 +1,4 @@
-# 시험용: GitHub 서버에서 네이버 항공권 API 가 응답하는지만 확인합니다. (수동 실행 전용, 자동 실행 안 함)
+# 시험용: GitHub 서버에서 네이버 항공권을 20~30건 연달아 검색해도 되는지 확인합니다. (수동 실행 전용, 자동 실행 안 함)
 # 실행: GitHub 저장소 > Actions > "Naver probe" > Run workflow
 name: Naver probe
 
@@ -8,7 +8,9 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    env:
+      TZ: Asia/Seoul  # 날짜를 한국 기준으로
     steps:
       - uses: actions/checkout@v4
 
@@ -27,28 +29,52 @@ jobs:
           code=$(curl -s -o /dev/null --max-time 20 -w "%{http_code}" -A "Mozilla/5.0" https://flight.naver.com/ || true)
           echo "flight.naver.com 응답 코드: $code"
 
-      - name: "[probe] 실제 검색 1건 (인천→후쿠오카, 2박, 14일 뒤 하루)"
+      # 매일 자동 검색(daily_search.py)과 같은 조건(30일 뒤 하루, 2·3·4박, 양방향)으로 노선 8개만 연달아 검색합니다.
+      # 네이버 오류가 이어지면 검색기가 스스로 쉬었다 다시 하므로 20분에서 끊습니다.
+      - name: "[probe] 연속 검색 (노선 8개 × 2·3·4박 = 최대 24건 + 정밀 확인, 합쳐서 최대 30건)"
         run: |
-          python naver_flights_japan.py \
-            --airports ICN --destinations FUK --nights 2 \
-            --days-ahead 14 --days 1 --max-calls 2 --workers 1 --full-scan
+          mkdir -p data
+          set -o pipefail
+          timeout 20m python -u naver_flights_japan.py \
+            --pairs ICN:FUK,GMP:KIX,PUS:NRT,CJJ:KIX,KIX:ICN,FUK:PUS,NRT:TAE,OKA:ICN \
+            --nights 2,3,4 --days-ahead 30 --days 1 --full-scan \
+            --max-calls 30 --no-db-sync --no-notify 2>&1 | tee data/probe.log
 
       - name: "[probe] 결과 요약"
         if: always()
         run: |
           python - <<'PY'
-          import json, pathlib
+          import json, pathlib, sys
+
+          log = pathlib.Path("data/probe.log")
+          text = log.read_text(encoding="utf-8") if log.exists() else ""
           p = pathlib.Path("data/progress.json")
-          if not p.exists():
-              print("RESULT: progress.json 이 만들어지지 않았어요 -> 검색이 막혔을 가능성이 큽니다")
-          else:
-              d = json.loads(p.read_text(encoding="utf-8"))
-              priced = {k: v for k, v in d.items() if v.get("price")}
-              print(f"RESULT: 저장된 건 {len(d)}개, 가격이 있는 건 {len(priced)}개")
-              for k, v in list(priced.items())[:3]:
-                  print("  ", k, v.get("price"), v.get("out_flight"), v.get("in_flight"))
-              if priced:
-                  print("RESULT: 성공 - GitHub 서버에서도 네이버 검색이 됩니다")
-              else:
-                  print("RESULT: 가격을 하나도 못 받았어요 -> 네이버가 이 서버를 막았을 가능성이 큽니다")
+          d = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+          priced = {k: v for k, v in d.items() if v.get("price")}
+          for k, v in d.items():
+              print("  ", k, v.get("price") or "직항 없음/가격 없음", v.get("out_flight"), v.get("in_flight"))
+
+          # 검색기가 남기는 문구로 셉니다
+          counts = {
+              "보낸 검색": text.count("검색 중..."),
+              "실패한 검색": text.count("API 호출 실패") + text.count("재시도 초과"),
+              "차단/과부하 응답": text.count("차단/과부하 응답"),
+              "응답 시간 초과": text.count("타임아웃, 재시도"),
+              "연결 끊김": text.count("연결이 끊겼습니다"),
+              "서버 오류로 쉰 횟수": text.count("[일시정지]"),
+          }
+          print("RESULT:", ", ".join(f"{k} {v}건" for k, v in counts.items()))
+          print(f"RESULT: 응답을 받은 조합 {len(d)}개, 가격이 있는 조합 {len(priced)}개")
+
+          if "이번 실행 API 호출 수" not in text:
+              print("RESULT: 검색이 끝까지 돌지 못했어요. 위 로그에서 이유를 확인하세요 (설치 오류나 시간 초과일 수도 있어요)")
+              sys.exit(1)
+          if not priced:
+              print("RESULT: 가격을 하나도 못 받았어요")
+              sys.exit(1)
+          bad = {k: v for k, v in counts.items() if k != "보낸 검색" and v}
+          if bad:
+              print("RESULT: 가격은 받았지만 중간에 문제가 있었어요:", bad)
+              sys.exit(1)
+          print("RESULT: 성공 - 연달아 검색해도 오류 없이 가격을 받았어요")
           PY

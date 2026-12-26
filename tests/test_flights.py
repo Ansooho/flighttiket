@@ -235,6 +235,26 @@ class StreamTests(unittest.TestCase):
             self.call(FakeResponse([], status_code=429))
 
 
+class PlannedRestTests(unittest.TestCase):
+    def test_rests_after_every_n_requests(self):
+        now, waits = [0.0], []
+        guard = nf.ServerErrorGuard(clock=lambda: now[0], rest_every=2, rest_min=5)
+
+        def wait(sec):
+            waits.append(sec)
+            now[0] += sec
+        guard._cond.wait = wait
+        for _ in range(5):
+            self.assertTrue(guard.wait_turn())
+            guard.report("ok")
+        self.assertEqual(waits, [300, 300])  # 3번째와 5번째 앞에서
+
+    def test_no_rest_by_default(self):
+        guard = nf.ServerErrorGuard()
+        guard._cond.wait = mock.Mock(side_effect=AssertionError("쉬면 안 됨"))
+        self.assertTrue(all(guard.wait_turn() for _ in range(200)))
+
+
 class ServerErrorGuardTests(unittest.TestCase):
     def setUp(self):
         self.now = 0
@@ -306,7 +326,7 @@ class ServerErrorRunTests(unittest.TestCase):
         argv = ["x", "--pairs", "ICN:FUK", "--nights", "2", "--days", str(days), "--full-scan",
                 "--no-db-sync", "--exact-top", "0"] + (["--refresh-days", "0"] if seed else [])
         with mock.patch.object(sys, "argv", argv), \
-                mock.patch.object(nf, "ServerErrorGuard", lambda: guard(pauses_min=pauses)), \
+                mock.patch.object(nf, "ServerErrorGuard", lambda **kw: guard(pauses_min=pauses, **kw)), \
                 mock.patch.object(nf, "create_session", Session), \
                 mock.patch.object(nf, "_tls", threading.local()), \
                 mock.patch.object(nf, "load_progress", lambda: saved), \
