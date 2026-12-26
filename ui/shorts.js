@@ -2201,7 +2201,7 @@ window.UPLOADS = (() => {
     // 쇼츠 맞춤 썸네일은 전화번호 인증을 마친 채널만 넣을 수 있고(YouTube 고급 기능), 채널마다 하루에 넣을 수 있는 개수도 정해져 있어요.
     // 썸네일은 쇼츠 피드(넘겨 보는 화면)에는 안 보이고, 채널 Shorts 탭 같은 목록에 보여요. 바뀐 게 보이기까지 시간이 걸릴 수 있어요.
     const THUMB_FAIL = "⚠ 표지 사진은 썸네일로 못 올렸어요";
-    const THUMB_HINT = ". 쇼츠 맞춤 썸네일은 전화번호 인증을 마친 채널만 넣을 수 있고(youtube.com/verify), 하루에 넣을 수 있는 개수도 정해져 있어요. '표지 사진 받기'로 받아 PC의 YouTube 스튜디오(콘텐츠 → Shorts)에서 직접 넣을 수도 있어요";
+    const THUMB_HINT = ". 이 채널이 맞춤 썸네일 자격을 아직 못 받았을 수 있어요: 올리는 채널로 전화번호 인증(youtube.com/verify)을 했는지 확인하고, 인증 뒤 반영까지 시간이 걸릴 수 있어요. YouTube 스튜디오에서도 썸네일이 안 올라가면 채널 자격 문제예요. '표지 사진 받기'로 받아 PC의 YouTube 스튜디오(콘텐츠 → Shorts)에서 직접 넣을 수도 있어요";
     async function thumbPost(tok, id, jpg) { // 한 번 올리기. 연결이 끊기거나 유튜브 서버 오류면 두 번 더 해 봐요
       let x = null;
       for (let n = 0; n < 3; n++) {
@@ -2210,12 +2210,12 @@ window.UPLOADS = (() => {
         if (x.status === 200 || (x.status && x.status < 500 && x.status !== 429)) break;
         await sleep(THUMB_WAIT.every);
       }
-      let why = ""; try { const e = JSON.parse(x.responseText).error; why = (e.errors && e.errors[0] && e.errors[0].reason) || e.message || ""; } catch {}
-      return { ok: x.status === 200, status: x.status, why: why || x.err || String(x.status) };
+      let why = "", msg = ""; try { const e = JSON.parse(x.responseText).error; why = (e.errors && e.errors[0] && e.errors[0].reason) || e.message || ""; msg = e.message || ""; } catch {}
+      return { ok: x.status === 200, status: x.status, why: why || x.err || String(x.status), msg }; // msg: 유튜브가 돌려준 자세한 설명 (원인 구분용)
     }
     const thumbText = (t, w) => t.ok
       ? "표지 사진도 썸네일로 올렸어요 (쇼츠 피드에는 안 보이고 채널 Shorts 탭 등에 보여요. 바뀐 게 보이기까지 시간이 걸릴 수 있어요)" + (w && w.r === "slow" ? ". 유튜브 처리가 오래 걸려서 적용이 안 될 수도 있어요" : "")
-      : THUMB_FAIL + ` · ${t.why}` + (t.status === 403 ? THUMB_HINT : "");
+      : THUMB_FAIL + ` · ${t.why}` + (t.msg && t.msg !== t.why ? ` (유튜브 설명: ${t.msg})` : "") + (t.status === 403 ? THUMB_HINT : "");
     // 처리가 끝난 뒤에 올리기 (쇼츠는 처리 전에 올리면 적용이 안 될 수 있다고 유튜브 문서에 나와 있어요). w: 이미 기다린 결과가 있으면 다시 기다리지 않아요
     async function setThumb(tok, id, jpg, show = () => {}, w = null) {
       try {
