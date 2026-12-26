@@ -136,6 +136,12 @@ def pairs_for(domestic: list, japan: list, directions: list) -> list:
     return pairs
 
 
+def flies(dep: str, arr: str, japan: list, priced: set) -> bool:
+    """매일 볼 노선인지: DIRECT 표에 있거나, 최근 가격이 나왔거나(priced), 표에 없는 일본 공항."""
+    kr, jp = (arr, dep) if dep in japan else (dep, arr)
+    return jp not in DIRECT or kr in DIRECT[jp].split() or (kr, jp) in priced
+
+
 def pairs_today(pairs: list, japan: list, today: date, priced: set) -> list:
     """오늘 볼 노선. 직항이 있는 노선(DIRECT 이거나 priced 에 든 것)은 매일, 나머지는 일주일(월~일)에 하루만.
 
@@ -146,8 +152,7 @@ def pairs_today(pairs: list, japan: list, today: date, priced: set) -> list:
     rare, out = {}, []
     for dep, arr in pairs:
         route = (arr, dep) if dep in japan else (dep, arr)  # 두 방향을 같은 노선으로 봄
-        kr, jp = route
-        if jp not in DIRECT or kr in DIRECT[jp].split() or route in priced:
+        if flies(dep, arr, japan, priced):
             out.append((dep, arr))
         elif (rare.setdefault(route, len(rare)) + week) % 7 == weekday:
             out.append((dep, arr))
@@ -209,7 +214,7 @@ def is_running(path: Path = None, now: float = None) -> bool:
 
 
 def build_search_command(pairs: list, day: date, today: date, cfg: dict, nights: list,
-                         notify: bool = True, python: str = None) -> list:
+                         notify: bool = True, python: str = None, all_nights: list = None) -> list:
     cmd = [
         python or sys.executable, "-u", str(SEARCH_FILE),
         "--pairs", ",".join(f"{d}:{a}" for d, a in pairs),
@@ -220,6 +225,8 @@ def build_search_command(pairs: list, day: date, today: date, cfg: dict, nights:
         "--max-calls", str(call_limit(cfg)),
         "--rest-every", str(REST_EVERY), "--rest-minutes", str(REST_MINUTES),
     ]
+    if all_nights:  # 매일 뜨지 않는 직항은 2박 표가 없는 날에도 3·4박 표가 있을 수 있음
+        cmd += ["--all-nights-pairs", ",".join(f"{d}:{a}" for d, a in all_nights)]
     if not notify:
         cmd.append("--no-notify")
     return cmd
@@ -323,9 +330,11 @@ def run_today(force=False, dry_run=False, update=True, today: date = None, searc
     try:
         if not search_only:
             pull_db()
-        pairs = pairs_today(pairs, dests, today, priced_routes(dests, from_db=search_only))
+        priced = priced_routes(dests, from_db=search_only)
+        pairs = pairs_today(pairs, dests, today, priced)
+        direct = [p for p in pairs if flies(*p, dests, priced)]
         say(f"이 가운데 오늘은 {len(pairs)}개 노선을 봅니다 (직항이 없는 노선은 일주일에 한 번만 확인).")
-        code = run_logged(build_search_command(pairs, day, today, cfg, nights, notify=not search_only))
+        code = run_logged(build_search_command(pairs, day, today, cfg, nights, notify=not search_only, all_nights=direct))
     finally:
         try:
             RUNNING_FILE.unlink()
