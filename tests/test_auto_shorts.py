@@ -165,6 +165,21 @@ class RenderTests(unittest.TestCase):
         res2 = au.render(self.srv, str(self.fake), {"dep": "FUK", "an": "ソウル"}, "", "public", timeout=30)
         self.assertEqual(res2["video"], b"VIDEO-FUK")
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg 가 없어서 건너뜀")
+    def test_encoder_joins_frames_and_sound(self):
+        """GitHub 서버에서 한 장씩 받은 그림과 소리를 묶어 MP4 로 돌려준다."""
+        ff = shutil.which("ffmpeg")
+        jpg = subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1", "-f", "mjpeg", "-"], capture_output=True).stdout
+        wav = subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-f", "wav", "-"], capture_output=True).stdout
+        self.srv.encoder = au.Encoder(ff)
+        base = f"http://127.0.0.1:{self.srv.server_port}/auto/"
+        post = lambda path, data: urllib.request.urlopen(urllib.request.Request(base + path, data=data, method="POST")).read()
+        post("audio", wav)
+        for _ in range(30):
+            post("frame", jpg)
+        self.assertEqual(post("encode", b"")[4:8], b"ftyp")
+        self.assertIsNone(self.srv.encoder.dir)  # 임시 폴더를 지웠는지
+
     def test_page_failure_and_timeout(self):
         with mock.patch.dict(os.environ, {"FAKE_MODE": "fail"}):
             res = au.render(self.srv, str(self.fake), self.row, "", "public", timeout=30)

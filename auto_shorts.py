@@ -94,7 +94,7 @@ def token_problem(direction: str, tok: dict, other: dict) -> str:
                 f"PC에서 {bat} 을 다시 실행해 새로 만든 일본어 채널을 골라 주세요.")
     return ""
 WEEKDAYS = "월화수목금토일"
-RENDER_TIMEOUT_SEC = 8 * 60   # 영상 하나 만드는 데 기다리는 최대 시간 (보통 1~2분)
+RENDER_TIMEOUT_SEC = 8 * 60   # 영상 하나 만드는 데 기다리는 최대 시간 (보통 1~2분, GitHub 서버는 몇 분)
 RETRY = [5, 15, 30, 60]       # 업로드가 끊겼을 때 다시 시도하는 간격(초)
 NO_WINDOW = 0x08000000
 IS_WINDOWS = os.name == "nt"
@@ -311,6 +311,19 @@ def make_handler(base):
                     return self._json(413, {"error": "크기가 이상해요"})
                 self.server.files[path.rsplit("/", 1)[1]] = self.rfile.read(n)
                 return self._json(200, {"ok": True})
+            if path in ("/auto/audio", "/auto/frame", "/auto/encode"):
+                try:
+                    body = self.rfile.read(n) if 0 < n <= 100 * 1024 * 1024 else b""
+                    enc = self.server.encoder
+                    if path == "/auto/audio":
+                        enc.start(body)
+                    elif path == "/auto/frame":
+                        enc.frame(body)
+                    else:
+                        return self._send(200, enc.finish(), "video/mp4")
+                    return self._json(200, {"ok": True})
+                except (AttributeError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+                    return self._json(500, {"error": f"영상을 묶지 못했어요: {e}"})
             if path == "/auto/done":
                 try:
                     self.server.result = json.loads(self.rfile.read(min(n, 2_000_000)) or b"{}")
@@ -324,10 +337,53 @@ def make_handler(base):
     return AutoHandler
 
 
-def start_server(handler):
+class Encoder:
+    """화면이 한 장씩 보낸 그림(JPEG)과 소리(WAV)를 ffmpeg 로 30fps MP4 하나로 묶어요."""
+
+    def __init__(self, exe: str):
+        self.exe, self.proc, self.dir = exe, None, None
+
+    def start(self, wav: bytes):
+        self.close()
+        self.dir = Path(tempfile.mkdtemp(prefix="flighttiket-enc-"))
+        (self.dir / "a.wav").write_bytes(wav)
+        self.err = (self.dir / "err.txt").open("wb")
+        self.proc = subprocess.Popen(
+            [self.exe, "-y", "-v", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", "30", "-i", "-", "-i", str(self.dir / "a.wav"),
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+             "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+             "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(self.dir / "v.mp4")],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self.err)
+
+    def frame(self, jpg: bytes):
+        self.proc.stdin.write(jpg)
+
+    def finish(self) -> bytes:
+        self.proc.stdin.close()
+        code = self.proc.wait(timeout=300)
+        self.err.close()
+        if code:
+            raise RuntimeError((self.dir / "err.txt").read_text("utf-8", "replace")[-200:] or f"ffmpeg {code}")
+        data = (self.dir / "v.mp4").read_bytes()
+        self.close()
+        return data
+
+    def close(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
+        if self.dir:
+            self.err.close()
+            shutil.rmtree(self.dir, ignore_errors=True)
+        self.proc = self.dir = None
+
+
+def start_server(handler, ffmpeg: str = ""):
+    """ffmpeg 를 주면 실시간 녹화 대신 한 장씩 그려서 묶어요. 화면 그리기가 느린 GitHub 서버에서도 끊기지 않게."""
     srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     srv.daemon_threads = True
     srv.job, srv.files, srv.result, srv.finished = {}, {}, None, threading.Event()
+    srv.encoder = Encoder(ffmpeg) if ffmpeg else None
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
@@ -347,7 +403,7 @@ def stop_process(proc):
 
 def render(srv, exe: str, row: dict, voice: str, privacy: str, timeout: float = RENDER_TIMEOUT_SEC) -> dict:
     """영상 하나를 만들어 {ok, video(bytes), cover, type, meta, silent, missing, status} 또는 {ok: False, error} 로."""
-    srv.job = {"row": row, "voice": voice, "privacy": privacy}
+    srv.job = {"row": row, "voice": voice, "privacy": privacy, "steps": bool(srv.encoder)}
     srv.files, srv.result = {}, None
     srv.finished.clear()
     profile = tempfile.mkdtemp(prefix="flighttiket-chrome-")
@@ -367,6 +423,8 @@ def render(srv, exe: str, row: dict, voice: str, privacy: str, timeout: float = 
         return res
     finally:
         stop_process(proc)
+        if srv.encoder:
+            srv.encoder.close()
         shutil.rmtree(profile, ignore_errors=True)
 
 
@@ -761,7 +819,7 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
     if session is None:
         import requests
         session = requests.Session()
-    srv = start_server(make_handler(flight_ui.Handler))
+    srv = start_server(make_handler(flight_ui.Handler), (shutil.which("ffmpeg") or "") if cloud else "")
     code = 2 if missing else 0
     try:
         for d, row in jobs:

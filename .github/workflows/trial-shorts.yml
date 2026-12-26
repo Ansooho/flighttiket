@@ -20,10 +20,11 @@ jobs:
           pip install -q requests pandas edge-tts
           nproc; google-chrome --version
       - run: python -u naver_flights_japan.py --pairs ICN:FUK,FUK:ICN --nights 2,3 --days-ahead 28 --days 3 --full-scan --max-calls 16 --workers 1 --no-notify
-      - run: python -u auto_shorts.py --no-upload
+      - run: python -u auto_shorts.py --cloud --no-upload
       - if: always()
         run: |
-          for f in data/auto_shorts/*; do echo "== $f"; ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,avg_frame_rate,nb_read_frames,duration:format=duration,size -of default=nw=1 "$f"; ffmpeg -v error -i "$f" -f null - && echo decode ok; done
+          for f in data/auto_shorts/*; do echo "== $f"; ffprobe -v error -show_entries stream=codec_name,width,height,avg_frame_rate,nb_frames,duration:format=size -of default=nw=1 "$f"
+          ffmpeg -v error -y -i "$f" -vf "fps=1/5,scale=270:-1,tile=5x2" -frames:v 1 -q:v 5 s.jpg; echo "SHEET $(base64 -w0 s.jpg)"; done
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: trial-shorts, path: "data/auto_shorts/*", retention-days: 1}
