@@ -229,6 +229,9 @@ class RunTodayTests(unittest.TestCase):
         self.assertEqual(calls[0][calls[0].index("--days-ahead") + 1], "30")  # 1/16 출발만
         self.assertEqual(calls[0][calls[0].index("--days") + 1], "1")
         self.assertEqual(calls[0][calls[0].index("--nights") + 1], "2,3,4")  # 4박5일도
+        direct = calls[0][calls[0].index("--all-nights-pairs") + 1].split(",")  # 직항 노선만 2박이 없어도 3·4박까지
+        self.assertEqual(len(direct), 96)
+        self.assertTrue({"PUS:TAK", "TAK:PUS"} <= set(direct) <= set(pairs))
         self.assertEqual(calls[0][calls[0].index("--max-calls") + 1], "1000")  # 방향마다 500회
         state = ds.load_state()
         self.assertEqual(state["last_run"], "2026-12-17")
@@ -428,6 +431,29 @@ class PairsOptionTests(unittest.TestCase):
         self.assertEqual(sum(1 for x in searched if x[2] == 3), 4)
         self.assertTrue((tmp / "naver_flights_japan_results.csv").exists())
         self.assertTrue(any("ICN→FUK, GMP→KIX" in l for l in logs.output))
+
+    def test_all_nights_pairs_search_other_nights_without_two_night_price(self):
+        """2박 표가 없는 날: --all-nights-pairs 노선만 3·4박까지 검색한다."""
+        tmp, searched = Path(tempfile.mkdtemp()), []
+
+        def fake_search(session, dep, arr, nights, d, progress, debug_flag=False, quick_seconds=0,
+                        report=lambda result: None):
+            searched.append((dep, arr, nights))
+            best = {"price": 409400} if nights == 3 else None
+            progress[nf.task_key(dep, arr, nights, d)] = nf.make_progress_entry(best)
+            return best and best["price"], True
+
+        argv = ["x", "--pairs", "PUS:TAK,TAE:NGO", "--all-nights-pairs", "PUS:TAK", "--nights", "2,3,4", "--days", "1",
+                "--full-scan", "--no-db-sync", "--no-notify", "--quick-seconds", "0", "--retry-passes", "0"]
+        with mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(nf, "DATA_DIR", tmp), \
+                mock.patch.object(nf, "PROGRESS_FILE", tmp / "progress.json"), \
+                mock.patch.object(nf, "create_session", lambda: object()), \
+                mock.patch.object(nf, "search_one_date", fake_search), \
+                mock.patch.object(nf.time, "sleep", lambda s: None), \
+                self.assertLogs("naver_flights_japan", level="INFO"):
+            nf.main()
+        self.assertEqual(sorted(searched), [("PUS", "TAK", 2), ("PUS", "TAK", 3), ("PUS", "TAK", 4), ("TAE", "NGO", 2)])
 
     def test_main_rejects_bad_pairs(self):
         with mock.patch.object(sys, "argv", ["x", "--pairs", "ICN-FUK"]), \

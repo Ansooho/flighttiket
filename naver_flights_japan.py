@@ -914,6 +914,10 @@ def parse_args():
     parser.add_argument("--weekday-max", type=int, default=WEEKDAY_MAX_PRICE,
                         help=f"평일 최대 금액 (기본 {WEEKDAY_MAX_PRICE:,}원)")
     parser.add_argument(
+        "--all-nights-pairs", type=str, default=None,
+        help="--pairs 가운데 이 짝은 --full-scan 때 가장 짧은 숙박의 표가 없는 날짜도 다른 숙박일수를 검색 (매일 뜨지 않는 직항용)",
+    )
+    parser.add_argument(
         "--smart-top", type=int, default=SMART_TOP_DEFAULT,
         help="(--full-scan일 때) 가장 짧은 숙박일수는 전 날짜를 검색하고, 나머지 숙박일수는 그중 "
         f"가격이 싼 상위 N개 출발일만 검색해서 호출 수를 줄입니다 (기본 {SMART_TOP_DEFAULT}, 0이면 끔).",
@@ -1079,11 +1083,13 @@ def main():
     if args.pairs:
         try:
             pairs = parse_pairs(args.pairs)
+            all_nights_pairs = set(parse_pairs(args.all_nights_pairs)) if args.all_nights_pairs else set()
         except ValueError as e:
             log.error(str(e))
             sys.exit(2)
     else:
         pairs = [(dep, arr) for dep in airports for arr in destinations]
+        all_nights_pairs = set()
 
     total_combo_days = len(pairs) * len(nights_options) * args.days
     if args.pairs:
@@ -1231,10 +1237,12 @@ def main():
             if not stop_flag.is_set():
                 second = []
                 for (dep, arr) in pairs:
-                    priced = [(d, price_of(dep, arr, primary, d)) for d in coarse_dates]
-                    priced = sorted((x for x in priced if x[1]), key=lambda x: x[1])
-                    for d, _ in priced[: args.smart_top]:
-                        second += [(dep, arr, n, d) for n in others]
+                    found = [(d, price_of(dep, arr, primary, d)) for d in coarse_dates]
+                    priced = sorted((x for x in found if x[1]), key=lambda x: x[1])
+                    dates = [d for d, _ in priced[: args.smart_top]]
+                    if (dep, arr) in all_nights_pairs:  # 돌아오는 날 비행기가 없어 2박만 비었을 수 있음
+                        dates += [d for d, p in found if not p]
+                    second += [(dep, arr, n, d) for d in dates for n in others]
                 if second:
                     scan_and_remember(second, "2차 스캔(그 외 숙박, 싼 날짜만)")
         else:
