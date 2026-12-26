@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>개인정보처리방침 · flighttiket</title>
+<style>
+body { font: 16px/1.7 system-ui, "Malgun Gothic", sans-serif; margin: 0 auto; padding: 24px 16px; max-width: 720px; }
+:root { color-scheme: light dark; }
+h1 { font-size: 24px; } h2 { font-size: 18px; margin-top: 28px; }
+</style>
+</head>
+<body>
+<h1>개인정보처리방침</h1>
+<p>flighttiket은 한국과 일본을 오가는 항공권 가격을 찾아 쇼츠 영상을 만들고, 운영자 본인의 유튜브 채널에 올리는 개인용 프로그램입니다. 시행일: 2026년 12월 26일</p>
+
+<h2>구글 계정에서 쓰는 권한과 정보</h2>
+<ul>
+<li><b>유튜브 업로드</b>(youtube.upload): 만든 영상과 썸네일을 로그인한 사람이 고른 채널에 올립니다.</li>
+<li><b>유튜브 계정 보기</b>(youtube.readonly): 올릴 채널의 이름과 ID, 올린 영상의 처리·공개 상태를 확인합니다.</li>
+</ul>
+<p>이메일, 연락처, 시청 기록은 요청하지 않습니다.</p>
+
+<h2>저장하는 곳</h2>
+<ul>
+<li><b>로그인 권한(토큰)</b>: 웹 화면에서는 그 브라우저 탭에만, PC 프로그램에서는 그 PC의 파일에만 저장합니다. 다른 서버로 보내지 않고 구글에 요청할 때만 씁니다.</li>
+<li><b>채널 이름과 ID</b>: 어느 채널에 올리는지 보여 주려고 그 브라우저와 PC에 저장합니다.</li>
+<li><b>업로드 기록</b>: 영상 ID, 노선, 날짜, 가격, 공개 범위, 채널 이름을 그 브라우저와 PC, 그리고 운영자의 Supabase 데이터베이스에 저장합니다. 같은 영상을 두 번 올리지 않으려는 것입니다.</li>
+</ul>
+
+<h2>공유와 이용 제한</h2>
+<p>구글에서 받은 정보를 팔거나 광고에 쓰거나 다른 사람에게 넘기지 않습니다. 위의 데이터베이스 보관에만 Supabase를 이용합니다. Google API에서 받은 정보의 이용은 제한적 사용 요건을 포함한 <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API 서비스 사용자 데이터 정책</a>을 따릅니다.</p>
+<p>이 프로그램은 YouTube API 서비스를 이용합니다. <a href="https://www.youtube.com/t/terms">YouTube 서비스 약관</a>과 <a href="https://policies.google.com/privacy">Google 개인정보처리방침</a>도 함께 적용됩니다.</p>
+
+<h2>권한 취소와 삭제</h2>
+<p><a href="https://myaccount.google.com/permissions">구글 계정의 연결된 앱 화면</a>에서 언제든 권한을 취소할 수 있습니다. 브라우저에 남은 정보는 사이트 데이터를 지우면, PC에 남은 정보는 프로그램 폴더의 파일을 지우면 없어집니다. 데이터베이스 기록의 삭제는 아래로 요청할 수 있습니다.</p>
+
+<h2>문의</h2>
+<p><a href="https://github.com/ansooho/flighttiket/issues">GitHub 문의 게시판</a>에 남겨 주세요. 누구나 볼 수 있으니 개인정보는 적지 마세요.</p>
+<p><a href="./">첫 화면</a> · <a href="terms.html">이용약관</a></p>
+</body>
+</html>
