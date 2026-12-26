@@ -53,6 +53,7 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 | `daily_search_setup.bat`, `daily_search_off.bat` | 위 자동 검색을 윈도우 작업 스케줄러에 등록하거나 지웁니다. |
 | `auto_shorts.py`, `ui/auto.html`, `ui/auto.js` | 자동 검색이 끝나면 일본행·한국행 최저가 한 장씩 쇼츠를 만들어 유튜브에 올리고 휴대폰으로 알립니다(아래 "쇼츠 자동 업로드"). |
 | `youtube_setup.bat`, `youtube_setup_jp.bat`, `auto_shorts_now.bat` | 위 자동 업로드용 구글 로그인을 처음 한 번 하거나(한국어 채널, 일본어 채널), 오늘 몫 쇼츠를 지금 바로 만듭니다. |
+| `cloud_secrets.py`, `cloud_setup.bat` | PC의 로그인 정보를 GitHub 비밀값 하나로 옮겨서 PC 없이도 쇼츠가 올라가게 합니다(아래 "PC 없이 쇼츠 올리기"). |
 | `shorts_log.py` | 유튜브에 올린 쇼츠 기록(자동·PC·폰)을 `data/shorts_uploads.json`과 Supabase `shorts_uploads` 표에 남기고 합쳐 봅니다(아래 "쇼츠 업로드 기록"). |
 | `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 검색이 끝나면 자동으로 불리고, 직접 실행해 다시 올릴 수도 있습니다. |
 | `ntfy_notify.py`, `ntfy_setup.bat` | 검색이 끝나면 휴대폰으로 조회 완료 알림(ntfy)을 최저가 3건과 함께 보냅니다. 처음 한 번 `ntfy_setup.bat`으로 토픽을 만들고 폰 앱에서 구독하세요. |
@@ -278,6 +279,22 @@ auto_shorts_now.bat --dry-run
 - 자동·PC·폰 어디서든 같은 가격으로 이미 올린 항공권은 건너뛰고 그다음으로 싼 표를 씁니다(아래 "쇼츠 업로드 기록").
 - 자동 검색이 GitHub에서 새 코드를 받은 그날은 예전 코드로 돌 수 있어서, 이 기능은 합친 **다음 날 아침부터** 돕니다.
   그 전에 검색 화면(`start_flight_ui.bat`)을 한 번 켜 두면 새 코드를 미리 받아서 당일부터 돕니다.
+
+### PC 없이 쇼츠 올리기 (GitHub)
+
+PC가 꺼져 있어도 GitHub 서버가 쇼츠를 만들어 올립니다. "매일 항공권 검색"이 성공으로 끝나면 `.github/workflows/daily-shorts.yml`이 이어서 돌고,
+DB 가격으로 위와 똑같은 영상 두 개를 만들어 같은 채널에 공개로 올립니다.
+
+**처음 한 번 준비:** 위의 채널 로그인 두 개를 마친 PC에서 `cloud_setup.bat`을 더블클릭합니다. 유튜브 로그인, 목소리·사진 키, 휴대폰 알림 설정이
+한 줄로 묶여 클립보드에 복사되고 GitHub 화면이 열립니다. Name에 `SHORTS_SECRETS`, Secret에 Ctrl+V를 넣고 저장하세요.
+DB 키 `SUPABASE_SERVICE_KEY`도 GitHub 비밀값에 있어야 합니다. 유튜브 로그인이나 키를 바꾸면 `cloud_setup.bat`을 다시 실행해 값을 바꿔 주세요.
+
+- **PC와 겹치지 않음:** 자동 업로드는 Supabase의 "쇼츠 업로드 기록"을 같이 봅니다. 먼저 올린 쪽이 있으면 다른 쪽은 그날 같은 방향을 올리지 않습니다.
+  GitHub 쪽이 실패한 날은 PC 자동 검색이 돌 때 대신 올립니다. GitHub은 이 기록을 읽지 못하면 두 번 올리지 않도록 멈추고 알립니다.
+- **손으로 돌리기:** GitHub → Actions → "매일 쇼츠 만들고 올리기" → Run workflow. 그냥 누르면 영상만 만들고, "유튜브에 올리기"를 켜야 올라갑니다.
+  만든 영상은 실행 화면 아래 Artifacts에서 사흘 동안 받을 수 있습니다(저장소가 공개라 다른 사람도 받을 수 있어요).
+- PC와 폰 화면의 **동영상 만들기**는 그대로 쓸 수 있습니다.
+- **끄기:** Actions → "매일 쇼츠 만들고 올리기" → 오른쪽 위 ⋯ → Disable workflow. (PC의 `settings.json`은 GitHub 서버에 적용되지 않습니다)
 
 ### 2단계 검색과 부분 결과
 

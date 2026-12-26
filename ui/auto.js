@@ -22,7 +22,17 @@
     const r = job.row;
     r.peers = window.SHORTS.peersOf(r.peers, r); // 같은 노선 다른 날짜 가격 (PC·폰 화면과 같은 규칙)
     let got = null;
+    const send = async (path, body, type) => {
+      const res = await post(path, body, type);
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "영상 서버 오류 " + res.status);
+      return res;
+    };
     await window.SHORTS.make(r, {
+      steps: job.steps && { // 한 장면씩 보내면 서버가 ffmpeg 로 묶어 줘요
+        audio: (wav) => send("/auto/audio", wav, "audio/wav"),
+        frame: (jpg) => send("/auto/frame", jpg, "image/jpeg"),
+        finish: async () => (await send("/auto/encode", "", "text/plain")).blob(),
+      },
       history: async () => (await (await fetch("/api/history?" + new URLSearchParams({ dep: r.dep, arr: r.arr, nights: r.nights, dep_date: r.dep_date }))).json()).rows,
       tts: async (text, voice) => window.SHORTS.readTts(await fetch("/api/tts?" + new URLSearchParams({ text, voice: voice || "" }))),
       photos: async (q) => {

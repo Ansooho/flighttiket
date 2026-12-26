@@ -15,6 +15,8 @@
 - 다 올리면(또는 실패하면) ntfy 로 영상 링크(또는 이유)를 보냅니다.
 - 설정: settings.json 의 auto_shorts (enabled, privacy, voice, browser). 기본은 켜짐, 공개.
 - 만든 영상은 data/auto_shorts/ 에 남습니다(업로드에 실패하면 이 파일을 직접 올릴 수 있어요).
+- PC 가 꺼져 있어도 GitHub 서버가 대신 만들어 올릴 수 있어요 (.github/workflows/daily-shorts.yml, cloud_secrets.py).
+  Supabase 의 업로드 기록을 같이 봐서, 먼저 올린 쪽이 있으면 다른 쪽은 그날 올리지 않아요.
 - 기록: data/auto_shorts.log, 오늘 올린 것: data/auto_shorts_state.json
 
 사용법 (저장소 폴더에서):
@@ -92,7 +94,7 @@ def token_problem(direction: str, tok: dict, other: dict) -> str:
                 f"PC에서 {bat} 을 다시 실행해 새로 만든 일본어 채널을 골라 주세요.")
     return ""
 WEEKDAYS = "월화수목금토일"
-RENDER_TIMEOUT_SEC = 8 * 60   # 영상 하나 만드는 데 기다리는 최대 시간 (보통 1~2분)
+RENDER_TIMEOUT_SEC = 8 * 60   # 영상 하나 만드는 데 기다리는 최대 시간 (보통 1~2분, GitHub 서버는 몇 분)
 RETRY = [5, 15, 30, 60]       # 업로드가 끊겼을 때 다시 시도하는 간격(초)
 NO_WINDOW = 0x08000000
 IS_WINDOWS = os.name == "nt"
@@ -137,6 +139,20 @@ def done_today(state: dict, today: date, direction: str):
     if state.get("date") != today.isoformat():
         return None
     return (state.get("done") or {}).get(direction)
+
+
+def uploaded_today(uploads: list, today: date, direction: str, direction_of):
+    """공유 기록(Supabase)에 오늘 이 방향을 자동으로 올린 것이 있으면 그 기록. PC 와 GitHub 이 같은 날 둘 다 올리지 않게."""
+    for u in uploads:
+        if u.get("how") != "auto" or direction_of(u["dep"]) != direction:
+            continue
+        try:
+            at = datetime.fromisoformat(u["uploaded_at"].replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if at.astimezone().date() == today:  # DB 는 UTC 로 돌려줘서 이 컴퓨터 시각으로 바꿔 봐요
+            return u
+    return None
 
 
 def mark_done(state: dict, today: date, direction: str, info: dict) -> dict:
@@ -295,6 +311,19 @@ def make_handler(base):
                     return self._json(413, {"error": "크기가 이상해요"})
                 self.server.files[path.rsplit("/", 1)[1]] = self.rfile.read(n)
                 return self._json(200, {"ok": True})
+            if path in ("/auto/audio", "/auto/frame", "/auto/encode"):
+                try:
+                    body = self.rfile.read(n) if 0 < n <= 100 * 1024 * 1024 else b""
+                    enc = self.server.encoder
+                    if path == "/auto/audio":
+                        enc.start(body)
+                    elif path == "/auto/frame":
+                        enc.frame(body)
+                    else:
+                        return self._send(200, enc.finish(), "video/mp4")
+                    return self._json(200, {"ok": True})
+                except (AttributeError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+                    return self._json(500, {"error": f"영상을 묶지 못했어요: {e}"})
             if path == "/auto/done":
                 try:
                     self.server.result = json.loads(self.rfile.read(min(n, 2_000_000)) or b"{}")
@@ -308,10 +337,53 @@ def make_handler(base):
     return AutoHandler
 
 
-def start_server(handler):
+class Encoder:
+    """화면이 한 장씩 보낸 그림(JPEG)과 소리(WAV)를 ffmpeg 로 30fps MP4 하나로 묶어요."""
+
+    def __init__(self, exe: str):
+        self.exe, self.proc, self.dir = exe, None, None
+
+    def start(self, wav: bytes):
+        self.close()
+        self.dir = Path(tempfile.mkdtemp(prefix="flighttiket-enc-"))
+        (self.dir / "a.wav").write_bytes(wav)
+        self.err = (self.dir / "err.txt").open("wb")
+        self.proc = subprocess.Popen(
+            [self.exe, "-y", "-v", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", "30", "-i", "-", "-i", str(self.dir / "a.wav"),
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+             "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+             "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(self.dir / "v.mp4")],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self.err)
+
+    def frame(self, jpg: bytes):
+        self.proc.stdin.write(jpg)
+
+    def finish(self) -> bytes:
+        self.proc.stdin.close()
+        code = self.proc.wait(timeout=300)
+        self.err.close()
+        if code:
+            raise RuntimeError((self.dir / "err.txt").read_text("utf-8", "replace")[-200:] or f"ffmpeg {code}")
+        data = (self.dir / "v.mp4").read_bytes()
+        self.close()
+        return data
+
+    def close(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
+        if self.dir:
+            self.err.close()
+            shutil.rmtree(self.dir, ignore_errors=True)
+        self.proc = self.dir = None
+
+
+def start_server(handler, ffmpeg: str = ""):
+    """ffmpeg 를 주면 실시간 녹화 대신 한 장씩 그려서 묶어요. 화면 그리기가 느린 GitHub 서버에서도 끊기지 않게."""
     srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     srv.daemon_threads = True
     srv.job, srv.files, srv.result, srv.finished = {}, {}, None, threading.Event()
+    srv.encoder = Encoder(ffmpeg) if ffmpeg else None
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
@@ -331,7 +403,7 @@ def stop_process(proc):
 
 def render(srv, exe: str, row: dict, voice: str, privacy: str, timeout: float = RENDER_TIMEOUT_SEC) -> dict:
     """영상 하나를 만들어 {ok, video(bytes), cover, type, meta, silent, missing, status} 또는 {ok: False, error} 로."""
-    srv.job = {"row": row, "voice": voice, "privacy": privacy}
+    srv.job = {"row": row, "voice": voice, "privacy": privacy, "steps": bool(srv.encoder)}
     srv.files, srv.result = {}, None
     srv.finished.clear()
     profile = tempfile.mkdtemp(prefix="flighttiket-chrome-")
@@ -351,6 +423,8 @@ def render(srv, exe: str, row: dict, voice: str, privacy: str, timeout: float = 
         return res
     finally:
         stop_process(proc)
+        if srv.encoder:
+            srv.encoder.close()
         shutil.rmtree(profile, ignore_errors=True)
 
 
@@ -671,7 +745,7 @@ def short_url(vid: str) -> str:
 # 실행
 # ------------------------------------------------------------------------------
 
-def run(day: date = None, today: date = None, force=False, dry_run=False, upload_on=True, session=None) -> int:
+def run(day: date = None, today: date = None, force=False, dry_run=False, upload_on=True, session=None, cloud=False) -> int:
     today = today or date.today()
     settings = flight_settings.load_settings()
     cfg = settings["auto_shorts"]
@@ -681,12 +755,22 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
     import flight_ui  # 나레이션·사진·가격 이력 (검색 화면 서버와 같은 코드)
     search = flight_ui.search
     rows = fare_rows(search.load_progress())
-    uploads = shorts_log.all_uploads()["uploads"]  # 자동·PC·폰에서 이미 올린 것
+    log = shorts_log.all_uploads()
+    uploads = log["uploads"]  # 자동·PC·폰에서 이미 올린 것
+    if cloud and upload_on and log["note"]:  # GitHub 서버에는 PC 기록이 없어서, 공유 기록을 못 읽으면 또 올릴 수 있어요
+        msg = f"업로드 기록을 읽지 못해서, 같은 영상을 두 번 올리지 않도록 쇼츠를 올리지 않았어요. {log['note']}"
+        say(msg)
+        notify("쇼츠 자동 업로드 멈춤", msg, tags=["warning"], priority=4)
+        return 2
     picks = pick_fares(rows, day, today, search.direction_of, directions, skip=lambda r: already_uploaded(uploads, r))
     state = load_json(STATE_FILE, {})
 
     jobs = []
     for d in directions:
+        seen = None if force or dry_run or not upload_on else uploaded_today(uploads, today, d, search.direction_of)
+        if seen:
+            say(f"[{DIR_NAMES[d]}] 오늘 이미 자동으로 올렸어요: {short_url(seen['video_id'])} (다시 하려면 --force)")
+            continue
         r = picks.get(d)
         if not r and pick_fares(rows, day, today, search.direction_of, [d]).get(d):
             say(f"[{DIR_NAMES[d]}] {day} 출발 항공권은 모두 같은 가격으로 이미 올린 것이라 쇼츠를 만들지 않아요.")
@@ -735,7 +819,7 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
     if session is None:
         import requests
         session = requests.Session()
-    srv = start_server(make_handler(flight_ui.Handler))
+    srv = start_server(make_handler(flight_ui.Handler), (shutil.which("ffmpeg") or "") if cloud else "")
     code = 2 if missing else 0
     try:
         for d, row in jobs:
@@ -777,7 +861,7 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                 try:  # 검색 화면·폰 대시보드에 "업로드됨" 으로 보이게
                     note = shorts_log.record(shorts_log.entry(row, vid, "auto", cfg["privacy"], chn))["note"]
                     if note:
-                        say(f"  (업로드 기록은 PC에만 남겼어요: {note})")
+                        say(f"  (업로드 기록은 {'이 서버' if cloud else 'PC'}에만 남겼어요: {note})")
                 except Exception as e:
                     say(f"  (업로드 기록을 남기지 못했어요: {e})")
                 # 썸네일은 올리자마자 한 번 넣고, 유튜브 처리가 끝나면 한 번 더 넣어요
@@ -821,6 +905,7 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true", help="어떤 표로 만들지만 보여 주고 끝")
     p.add_argument("--no-upload", action="store_true", help="영상만 만들어 data/auto_shorts/ 에 저장")
     p.add_argument("--force", action="store_true", help="오늘 이미 올렸어도 다시")
+    p.add_argument("--cloud", action="store_true", help="GitHub 서버에서 돌 때: 공유 업로드 기록을 못 읽으면 올리지 않음")
     p.add_argument("--if-enabled", action="store_true", help="settings.json 에서 auto_shorts.enabled 가 false 면 아무것도 안 함")
     args = p.parse_args(argv)
     if args.setup:
@@ -835,7 +920,7 @@ def main(argv=None) -> int:
         except ValueError:
             p.error("--day 는 2027-01-16 처럼 적어 주세요.")
     try:
-        return run(day=day, force=args.force, dry_run=args.dry_run, upload_on=not args.no_upload)
+        return run(day=day, force=args.force, dry_run=args.dry_run, upload_on=not args.no_upload, cloud=args.cloud)
     except Exception as e:  # 창 없이 돌 때도 이유가 기록과 알림에 남게
         say(f"쇼츠 자동 만들기 실패: {e!r}")
         notify("쇼츠 자동 만들기 실패", f"{e}", tags=["warning"], priority=4)

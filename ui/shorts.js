@@ -8,6 +8,7 @@
 //                         voice 는 영상 창에서 고른 목소리("", "edge:이름", "xi:ID"). 서버에 그대로 넘겨 주세요.
 //   hooks.photos(query) -> [{url, by, link}]  Pexels 사진 목록 (없거나 실패하면 위키미디어 공용 사진, 그것도 안 되면 그림 배경)
 //   hooks.before        -> 녹화 전에 기다릴 Promise (유튜브 로그인)
+//   hooks.steps          -> (선택) 실시간 녹화 대신 한 장면씩 넘기기 {audio(wav), frame(jpeg), finish() -> 영상 Blob}
 //   hooks.done(blob, {silent, missing, cover}) -> 완성된 영상, 빠진 나레이션 수, 표지 JPEG(썸네일용, 없으면 null)
 //   row.made            -> 같은 도시로 이미 올린 쇼츠 수 (자동 업로드가 알려 줘요. 없으면 UPLOADS 기록으로 세요)
 //   hooks.again()       -> "이 목소리로 다시 만들기"·"다른 주제로 다시 만들기"를 눌렀을 때 (없으면 같은 hooks로 다시 만들어요)
@@ -1539,14 +1540,20 @@ window.SHORTS = (() => {
       row.credits = cr.long; row.descExtra = descLines(row, I); // 유튜브 설명란에 같이 적어요
 
       cv.width = W; cv.height = H; const c = cv.getContext("2d"); draw(c, row, I, 0, durs, media);
-      const dest = actx.createMediaStreamDestination(), base = actx.currentTime + 0.2; let acc = COVER; const speech = [];
+      // hooks.steps: 느린 컴퓨터(GitHub 서버)에서도 끊기지 않게, 실시간 녹화 대신 한 장면씩 그려서 넘겨요 (auto_shorts.py 가 ffmpeg 로 묶음)
+      const ac = hooks.steps ? new OfflineAudioContext(2, Math.ceil((TOT + 0.3) * 48000), 48000) : actx;
+      const dest = hooks.steps ? ac.destination : ac.createMediaStreamDestination(), base = hooks.steps ? 0 : ac.currentTime + 0.2; let acc = COVER; const speech = [];
       clips.forEach((b, i) => {
-        if (b) { const s = actx.createBufferSource(); s.buffer = b; s.connect(dest); s.start(base + acc + LEAD); speech.push([acc + LEAD, acc + LEAD + b.duration]); }
+        if (b) { const s = ac.createBufferSource(); s.buffer = b; s.connect(dest); s.start(base + acc + LEAD); speech.push([acc + LEAD, acc + LEAD + b.duration]); }
         acc += durs[i];
       });
-      bgm(actx, dest, base, [COVER, ...durs], speech, I.tag ? [COVER + 1.65] : I.scenes.includes("topone") ? [COVER + durs.slice(0, I.scenes.indexOf("topone")).reduce((a, b) => a + b, 0) + 0.1] : [], I.look.bgm);
+      bgm(ac, dest, base, [COVER, ...durs], speech, I.tag ? [COVER + 1.65] : I.scenes.includes("topone") ? [COVER + durs.slice(0, I.scenes.indexOf("topone")).reduce((a, b) => a + b, 0) + 0.1] : [], I.look.bgm);
+      let mt, blob;
+      if (hooks.steps) {
+        mt = "video/mp4"; blob = await stepFrames(cv, hooks.steps, await ac.startRendering(), TOT, (t) => draw(c, row, I, t, durs, media), st);
+      } else {
       const stream = new MediaStream([...cv.captureStream(FPS).getVideoTracks(), ...dest.stream.getAudioTracks()]);
-      const mt = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
+      mt = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
       const rec = new MediaRecorder(stream, { mimeType: mt, videoBitsPerSecond: 8e6, audioBitsPerSecond: 128000 });
       const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       await new Promise((done) => {
@@ -1557,8 +1564,10 @@ window.SHORTS = (() => {
           if (t < TOT + 0.3) requestAnimationFrame(loop); else rec.stop();
         })();
       });
+      blob = new Blob(chunks, { type: mt.split(";")[0] });
+      }
       const ext = mt.startsWith("video/mp4") ? "mp4" : "webm";
-      const blob = new Blob(chunks, { type: mt.split(";")[0] }); vUrl = URL.createObjectURL(blob);
+      vUrl = URL.createObjectURL(blob);
       vid.src = vUrl; vid.hidden = false; cv.hidden = true; dl.href = vUrl; dl.hidden = false;
       dl.download = row.top ? `shorts_TOP${row.top.length}_${row.top_theme.key.replace("|", "_")}.${ext}` : `shorts_${row.dep}-${row.arr}_${row.dep_date.replaceAll("-", "")}.${ext}`;
       // 나레이션 문제는 맨 앞에 ⚠ 로 따로 적어요 (조용히 넘어가지 않게)
@@ -1583,6 +1592,30 @@ window.SHORTS = (() => {
       if (hooks.done) hooks.done(blob, { silent: !narr, missing, cover: coverBlob });
     } catch (e) { st.textContent = "영상 생성 실패: " + e.message; }
     finally { try { actx && actx.close(); } catch {} busy = false; vEl("v-redo").hidden = false; vEl("v-next").hidden = false; }
+  }
+  // ---------- 한 장면씩 그려서 넘기기 (hooks.steps: {audio(wav), frame(jpeg), finish() -> 영상 Blob}) ----------
+  async function stepFrames(cv, steps, sound, total, drawAt, st) {
+    await steps.audio(wavOf(sound));
+    const n = Math.ceil(total * FPS); let sent = Promise.resolve();
+    for (let i = 0; i < n; i++) {
+      drawAt(Math.min(i / FPS, total - 0.001));
+      const jpg = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.95));
+      if (!jpg) throw new Error("장면을 그림으로 바꾸지 못했어요");
+      await sent; sent = steps.frame(jpg); sent.catch(() => {}); // 보내는 동안 다음 장면을 그려요
+      if (i % FPS === 0) st.textContent = `영상 만드는 중... ${i / FPS}/${total.toFixed(0)}초`;
+    }
+    await sent;
+    return steps.finish();
+  }
+  // AudioBuffer -> 16비트 WAV. 소리가 한도를 넘으면 찌그러지지 않게 전체를 줄여요
+  function wavOf(b) {
+    const ch = [b.getChannelData(0), b.getChannelData(1)], n = b.length, v = new DataView(new ArrayBuffer(44 + n * 4));
+    let peak = 1; for (const d of ch) for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(d[i]));
+    const str = (o, t) => [...t].forEach((x, i) => v.setUint8(o + i, x.charCodeAt(0)));
+    str(0, "RIFF"); v.setUint32(4, 36 + n * 4, true); str(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true);
+    v.setUint32(24, b.sampleRate, true); v.setUint32(28, b.sampleRate * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, n * 4, true);
+    for (let i = 0; i < n; i++) for (let c = 0; c < 2; c++) v.setInt16(44 + i * 4 + c * 2, (ch[c][i] / peak) * 32767, true);
+    return new Blob([v], { type: "audio/wav" });
   }
   // ---------- 배경음 (파일 없이 Web Audio 로 그때그때 만들어요) ----------
   // 네 가지 분위기(MOODS)를 영상마다 돌려 써요. 기본은 112 BPM, C-G-Am-F 진행: 부드러운 패드 + 8분음표 아르페지오 + 베이스 + 약한 킥·하이햇.
