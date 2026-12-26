@@ -8,6 +8,7 @@
 //                         voice 는 영상 창에서 고른 목소리("", "edge:이름", "xi:ID"). 서버에 그대로 넘겨 주세요.
 //   hooks.photos(query) -> [{url, by, link}]  Pexels 사진 목록 (없거나 실패하면 위키미디어 공용 사진, 그것도 안 되면 그림 배경)
 //   hooks.before        -> 녹화 전에 기다릴 Promise (유튜브 로그인)
+//   hooks.steps          -> (선택) 실시간 녹화 대신 한 장면씩 넘기기 {audio(wav), frame(jpeg), finish() -> 영상 Blob}
 //   hooks.done(blob, {silent, missing, cover}) -> 완성된 영상, 빠진 나레이션 수, 표지 JPEG(썸네일용, 없으면 null)
 //   row.made            -> 같은 도시로 이미 올린 쇼츠 수 (자동 업로드가 알려 줘요. 없으면 UPLOADS 기록으로 세요)
 //   hooks.again()       -> "이 목소리로 다시 만들기"·"다른 주제로 다시 만들기"를 눌렀을 때 (없으면 같은 hooks로 다시 만들어요)
