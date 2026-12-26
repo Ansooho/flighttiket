@@ -17,7 +17,7 @@ import tempfile
 import unittest
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -427,6 +427,32 @@ class RunTests(unittest.TestCase):
 
     def one(self):
         return FakeSession([Resp(200, {"access_token": "AT"}), Resp(200, {}, {"Location": "https://up/1"}), Resp(200, {"id": "VID1"}), Resp(404)])
+
+    def shared_log(self, uploads, note=""):
+        return mock.patch.object(au.shorts_log, "all_uploads", lambda: {"uploads": uploads, "note": note})
+
+    def test_other_computer_already_uploaded_today(self):
+        """PC 와 GitHub 이 같은 날 둘 다 올리지 않게: 공유 기록에 오늘 자동으로 올린 방향은 건너뛴다."""
+        up = {"video_id": "CLOUD", "dep": "ICN", "arr": "KIX", "dep_date": "2027-01-16", "ret_date": "2027-01-18", "nights": 2,
+              "price": 1, "how": "auto", "uploaded_at": datetime(2026, 12, 17, 2, 0).astimezone().astimezone(timezone.utc).isoformat()}
+        with self.shared_log([up]):
+            self.assertEqual(au.run(day=DAY, today=TODAY, session=self.one()), 0)
+        self.assertEqual([r[0]["dep"] for r in self.renders], ["FUK"])  # 한국행만 올림
+        self.renders.clear()
+        au.STATE_FILE.unlink()
+        for other in ({**up, "how": "phone"}, {**up, "uploaded_at": "2026-12-15T02:00:00+00:00"}):  # 손으로 올린 것, 예전 것은 상관없음
+            with self.shared_log([other]):
+                au.run(day=DAY, today=TODAY, upload_on=True, session=self.youtube())
+            self.assertEqual(len(self.renders), 2)
+            self.renders.clear()
+            au.STATE_FILE.unlink()
+
+    def test_cloud_stops_without_shared_log(self):
+        with self.shared_log([], "Supabase 에 연결하지 못했어요"):
+            self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([]), cloud=True), 2)
+            self.assertEqual(self.renders, [])
+            self.assertEqual(self.alerts[0][0], "쇼츠 자동 업로드 멈춤")
+            self.assertEqual(au.run(day=DAY, today=TODAY, session=self.youtube()), 0)  # PC 는 PC 기록이 있어서 그대로 올림
 
     def test_dear_day_uploads_cheapest_not_top5(self):
         # 기준 금액보다 비싼 날에도 그날 제일 싼 표 하나. 순위(TOP 5)는 자동으로 올리지 않아요

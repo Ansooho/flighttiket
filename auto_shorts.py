@@ -15,6 +15,8 @@
 - 다 올리면(또는 실패하면) ntfy 로 영상 링크(또는 이유)를 보냅니다.
 - 설정: settings.json 의 auto_shorts (enabled, privacy, voice, browser). 기본은 켜짐, 공개.
 - 만든 영상은 data/auto_shorts/ 에 남습니다(업로드에 실패하면 이 파일을 직접 올릴 수 있어요).
+- PC 가 꺼져 있어도 GitHub 서버가 대신 만들어 올릴 수 있어요 (.github/workflows/daily-shorts.yml, cloud_secrets.py).
+  Supabase 의 업로드 기록을 같이 봐서, 먼저 올린 쪽이 있으면 다른 쪽은 그날 올리지 않아요.
 - 기록: data/auto_shorts.log, 오늘 올린 것: data/auto_shorts_state.json
 
 사용법 (저장소 폴더에서):
@@ -137,6 +139,20 @@ def done_today(state: dict, today: date, direction: str):
     if state.get("date") != today.isoformat():
         return None
     return (state.get("done") or {}).get(direction)
+
+
+def uploaded_today(uploads: list, today: date, direction: str, direction_of):
+    """공유 기록(Supabase)에 오늘 이 방향을 자동으로 올린 것이 있으면 그 기록. PC 와 GitHub 이 같은 날 둘 다 올리지 않게."""
+    for u in uploads:
+        if u.get("how") != "auto" or direction_of(u["dep"]) != direction:
+            continue
+        try:
+            at = datetime.fromisoformat(u["uploaded_at"].replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if at.astimezone().date() == today:  # DB 는 UTC 로 돌려줘서 이 컴퓨터 시각으로 바꿔 봐요
+            return u
+    return None
 
 
 def mark_done(state: dict, today: date, direction: str, info: dict) -> dict:
@@ -671,7 +687,7 @@ def short_url(vid: str) -> str:
 # 실행
 # ------------------------------------------------------------------------------
 
-def run(day: date = None, today: date = None, force=False, dry_run=False, upload_on=True, session=None) -> int:
+def run(day: date = None, today: date = None, force=False, dry_run=False, upload_on=True, session=None, cloud=False) -> int:
     today = today or date.today()
     settings = flight_settings.load_settings()
     cfg = settings["auto_shorts"]
@@ -681,12 +697,22 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
     import flight_ui  # 나레이션·사진·가격 이력 (검색 화면 서버와 같은 코드)
     search = flight_ui.search
     rows = fare_rows(search.load_progress())
-    uploads = shorts_log.all_uploads()["uploads"]  # 자동·PC·폰에서 이미 올린 것
+    log = shorts_log.all_uploads()
+    uploads = log["uploads"]  # 자동·PC·폰에서 이미 올린 것
+    if cloud and upload_on and log["note"]:  # GitHub 서버에는 PC 기록이 없어서, 공유 기록을 못 읽으면 또 올릴 수 있어요
+        msg = f"업로드 기록을 읽지 못해서, 같은 영상을 두 번 올리지 않도록 쇼츠를 올리지 않았어요. {log['note']}"
+        say(msg)
+        notify("쇼츠 자동 업로드 멈춤", msg, tags=["warning"], priority=4)
+        return 2
     picks = pick_fares(rows, day, today, search.direction_of, directions, skip=lambda r: already_uploaded(uploads, r))
     state = load_json(STATE_FILE, {})
 
     jobs = []
     for d in directions:
+        seen = None if force or dry_run or not upload_on else uploaded_today(uploads, today, d, search.direction_of)
+        if seen:
+            say(f"[{DIR_NAMES[d]}] 오늘 이미 자동으로 올렸어요: {short_url(seen['video_id'])} (다시 하려면 --force)")
+            continue
         r = picks.get(d)
         if not r and pick_fares(rows, day, today, search.direction_of, [d]).get(d):
             say(f"[{DIR_NAMES[d]}] {day} 출발 항공권은 모두 같은 가격으로 이미 올린 것이라 쇼츠를 만들지 않아요.")
@@ -777,7 +803,7 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                 try:  # 검색 화면·폰 대시보드에 "업로드됨" 으로 보이게
                     note = shorts_log.record(shorts_log.entry(row, vid, "auto", cfg["privacy"], chn))["note"]
                     if note:
-                        say(f"  (업로드 기록은 PC에만 남겼어요: {note})")
+                        say(f"  (업로드 기록은 {'이 서버' if cloud else 'PC'}에만 남겼어요: {note})")
                 except Exception as e:
                     say(f"  (업로드 기록을 남기지 못했어요: {e})")
                 # 썸네일은 올리자마자 한 번 넣고, 유튜브 처리가 끝나면 한 번 더 넣어요
@@ -821,6 +847,7 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true", help="어떤 표로 만들지만 보여 주고 끝")
     p.add_argument("--no-upload", action="store_true", help="영상만 만들어 data/auto_shorts/ 에 저장")
     p.add_argument("--force", action="store_true", help="오늘 이미 올렸어도 다시")
+    p.add_argument("--cloud", action="store_true", help="GitHub 서버에서 돌 때: 공유 업로드 기록을 못 읽으면 올리지 않음")
     p.add_argument("--if-enabled", action="store_true", help="settings.json 에서 auto_shorts.enabled 가 false 면 아무것도 안 함")
     args = p.parse_args(argv)
     if args.setup:
@@ -835,7 +862,7 @@ def main(argv=None) -> int:
         except ValueError:
             p.error("--day 는 2027-01-16 처럼 적어 주세요.")
     try:
-        return run(day=day, force=args.force, dry_run=args.dry_run, upload_on=not args.no_upload)
+        return run(day=day, force=args.force, dry_run=args.dry_run, upload_on=not args.no_upload, cloud=args.cloud)
     except Exception as e:  # 창 없이 돌 때도 이유가 기록과 알림에 남게
         say(f"쇼츠 자동 만들기 실패: {e!r}")
         notify("쇼츠 자동 만들기 실패", f"{e}", tags=["warning"], priority=4)
