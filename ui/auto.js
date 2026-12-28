@@ -18,6 +18,7 @@
       if ([...sel.options].some((o) => o.value === v)) sel.value = v;
       else if (v.startsWith("xi:")) { sel.value = "xi:"; $("v-voice-id").value = v.slice(3); }
     }
+    if ($("v-who")) $("v-who").value = job.presenter || "auto"; // 진행자: settings.json 의 auto_shorts.presenter
     $("yt-priv").value = job.privacy || "private"; // 제목·설명을 만들 때만 쓰고, 실제 공개 범위는 서버가 정해요
     const r = job.row;
     r.peers = window.SHORTS.peersOf(r.peers, r); // 같은 노선 다른 날짜 가격 (PC·폰 화면과 같은 규칙)

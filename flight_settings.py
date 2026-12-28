@@ -104,6 +104,7 @@ DEFAULTS = {
         "enabled": True,            # false 면 자동 검색 뒤에 쇼츠를 만들지 않아요
         "privacy": "public",        # "public" 공개, "unlisted" 일부 공개, "private" 비공개
         "voice": "",                # 나레이션 목소리 (영상 창의 목소리 값, 예 "edge:ko-KR-InJoonNeural"). 비우면 기본
+        "presenter": "auto",        # 설명하는 그림 진행자. "auto" 목소리에 맞춰, "male" 남성, "female" 여성, "off" 없음
         "browser": "",              # 영상을 만들 크롬/엣지 실행 파일 경로. 비우면 알아서 찾아요
     },
     # Supabase price_history 에 partial(boolean) 열을 직접 만들었을 때만 true 로 바꾸세요.
@@ -255,6 +256,7 @@ def _check_auto_shorts(raw, base):
         "enabled": lambda v: v if isinstance(v, bool) else None,
         "privacy": lambda v: v if v in ("public", "unlisted", "private") else None,
         "voice": lambda v: v.strip() if isinstance(v, str) and _VOICE_RE.fullmatch(v.strip()) else None,
+        "presenter": lambda v: v if v in ("auto", "male", "female", "off") else None,
         "browser": lambda v: v.strip() if isinstance(v, str) else None,
     }
     for k, v in raw.items():

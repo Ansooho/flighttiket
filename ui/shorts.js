@@ -32,7 +32,7 @@ window.SHORTS = (() => {
   ];
   let [G1, G2, NAVY, HL, TINT, SOFT] = PALS[0], LOOK = null;
   function setLook(I) { // draw()/cover() 가 매번 불러요: 글꼴, 색, 배치
-    FONT = I.ja ? FONT_JA : FONT_KO; LOOK = I.look; [G1, G2, NAVY, HL, TINT, SOFT] = PALS[LOOK.pal];
+    FONT = I.ja ? FONT_JA : FONT_KO; LOOK = I.who ? { ...I.look, oy: 0 } : I.look; [G1, G2, NAVY, HL, TINT, SOFT] = PALS[LOOK.pal];
   }
   const LEAD = 0.3, TAIL = 0.45; // 장면 시작 뒤 말 시작까지, 말 끝난 뒤 다음 장면까지 (초)
   const clamp = (x) => Math.min(1, Math.max(0, x)), ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
@@ -358,8 +358,8 @@ window.SHORTS = (() => {
       const b = A(0.6), pulse = 1 + 0.03 * Math.sin(s * 6);
       c.save(); c.globalAlpha *= b.a; c.translate(W / 2, 1285 + b.dy); c.scale(pulse, pulse); rr(c, -400, -50, 800, 100, 50, "#ff0033", null, true); c.restore();
       const sv = I.ja ? "保存して、チャンネル登録も お願いします" : "저장해 두고 구독하기"; T(c, sv, W / 2, 1287, fitT(c, sv, 42, 720), "#fff", { ...b, w: 900 });
-      notePill(c, I.ja ? `直行便・大人1名 往復総額・${I.scan} 時点` : `직항 · 성인 1명 왕복 총액 · ${I.scan} 수집`, 1600, A(0.8).a);
-      if (I.fx) T(c, I.fx, W / 2, 1680, 28, "#ffffffcc", { a: A(0.8).a, w: 600, sh: "#000" });
+      notePill(c, I.ja ? `直行便・大人1名 往復総額・${I.scan} 時点` : `직항 · 성인 1명 왕복 총액 · ${I.scan} 수집`, I.who ? 251 : 1600, A(0.8).a);
+      if (I.fx) T(c, I.fx, W / 2, I.who ? 1362 : 1680, 28, "#ffffffcc", { a: A(0.8).a, w: 600, sh: "#000" });
     },
     end: (c, r, I, A, s, dur) => { // 마무리: 경로를 나는 비행기 + 네이버 버튼 + 구독 버튼
       T(c, `${I.dn} ↔ ${I.an}`, W / 2, 430, 76, "#fff", { ...A(0), w: 900, sh: "#000c" });
@@ -373,8 +373,8 @@ window.SHORTS = (() => {
       const sb = A(1.0);
       c.save(); c.globalAlpha *= sb.a; c.translate(W / 2, 1320 + sb.dy); rr(c, -300, -50, 600, 100, 50, "#ff0033", null, true); c.restore();
       const sub = I.ja ? "チャンネル登録で 毎日 韓国行きセール" : `구독하고 매일 ${dealWord(r)} 특가 받기`; T(c, sub, W / 2, 1320, fitT(c, sub, 40, 530), "#fff", { ...sb, w: 900 });
-      notePill(c, I.ja ? `直行便・大人1名 往復総額・${I.scan} 時点` : `직항 · 성인 1명 왕복 총액 · ${I.scan} 수집`, 1600, A(1.2).a);
-      if (I.fx) T(c, I.fx, W / 2, 1680, 28, "#ffffffcc", { a: A(1.2).a, w: 600, sh: "#000" });
+      notePill(c, I.ja ? `直行便・大人1名 往復総額・${I.scan} 時点` : `직항 · 성인 1명 왕복 총액 · ${I.scan} 수집`, I.who ? 251 : 1600, A(1.2).a);
+      if (I.fx) T(c, I.fx, W / 2, I.who ? 562 : 1680, 28, "#ffffffcc", { a: A(1.2).a, w: 600, sh: "#000" });
     },
   };
   const fitT = (c, t, max, w) => { c.save(); c.font = `900 ${max}px ${FONT}`; const k = Math.min(max, (max * w) / Math.max(1, c.measureText(t).width)); c.restore(); return k; };
@@ -622,7 +622,7 @@ window.SHORTS = (() => {
     setLook(I);
     if (ph) photoBg(c, ph.img, 0, 0, 0); else drawnBg(c, r, 0);
     topBar(c, r, I);
-    hero(c, r, I);
+    panel(c, I, () => hero(c, r, I)); if (I.who) presenter(c, I, 0, 0, 9, 0, null);
     if (media && media.credit) T(c, media.credit, W / 2, 1880, 24, "#ffffff88", { w: 500 });
   }
 
@@ -631,7 +631,121 @@ window.SHORTS = (() => {
   // 훅·마무리를 뺀 가운데 장면 내내 아래쪽에 도시·가격·날짜 띠를 그려요 (훅·마무리는 이미 도시와 가격이 크게 나와요).
   // 맞춤 썸네일이 안 되는 채널이어도 목록에서 특가가 보이게 하려는 것이에요.
   const midScenes = (durs, I) => durs.map((d, i) => i).filter((i) => !["hook", "end"].includes(I.scenes[i]));
+  // ---------- 그림 진행자 ----------
+  // I.who("m" 남성 / "f" 여성)가 있으면 내용은 위쪽 판으로 줄이고, 아래쪽에서 진행자가 나레이션에 맞춰 입을 움직이며 설명해요.
+  // 입 모양: media.env(소리 크기, 초당 60칸)로 벌리는 정도를, 한글 자막의 모음으로 모양을 정해요.
+  const PANEL = { k: 0.76, y: 30 }, PERSON_Y = 1480, PERSON_K = 0.9;
+  function panel(c, I, f) { // 진행자가 있으면 f 가 그리는 내용을 위쪽 판에 줄여서
+    if (!I.who) return f();
+    c.save(); c.translate((W * (1 - PANEL.k)) / 2, PANEL.y); c.scale(PANEL.k, PANEL.k); f(); c.restore();
+  }
+  // 모음(ㅏ~ㅣ 21개) -> [벌림, 폭]
+  const VOWEL = [[1, 1], [0.8, 1.1], [1, 1], [0.8, 1.1], [0.85, 0.85], [0.7, 1.1], [0.8, 0.9], [0.7, 1.1], [0.7, 0.55], [0.9, 0.8], [0.8, 0.8], [0.6, 0.7], [0.7, 0.55],
+    [0.5, 0.45], [0.75, 0.7], [0.7, 0.8], [0.45, 0.7], [0.5, 0.45], [0.35, 1.05], [0.35, 1.05], [0.4, 1.2]];
+  function mouthAt(chunks, t, lv) { // -> [벌림 0~1, 폭 배율]
+    const k = (chunks || []).find((q) => t >= q.s && t < q.e), x = k && k.ws.find((q) => t >= q.s && t < q.e), L = x ? [...x.w].filter((z) => /[가-힣]/.test(z)) : [];
+    if (!L.length) return [lv, 1];
+    const z = L[Math.min(L.length - 1, Math.floor(((t - x.s) / Math.max(0.01, x.e - x.s)) * L.length))], [o, w] = VOWEL[Math.floor(((z.charCodeAt(0) - 0xac00) % 588) / 28)];
+    return [Math.min(1, lv * (0.45 + 0.65 * o)), 1 + (w - 1) * Math.min(1, lv * 2)];
+  }
+  function envOf(buf) { // 나레이션 한 토막의 소리 크기 0~1 (초당 60칸, 부드럽게)
+    if (!buf || !buf.getChannelData) return null;
+    const x = buf.getChannelData(0), n = buf.sampleRate / 60, out = [];
+    for (let i = 0; i < x.length; i += n) {
+      let q = 0, m = 0; for (let j = Math.floor(i), e = Math.min(x.length, i + n * 1.6); j < e; j++) { q += x[j] * x[j]; m++; }
+      out.push(Math.sqrt(q / Math.max(1, m)));
+    }
+    const hi = [...out].sort((a, b) => a - b)[Math.floor(out.length * 0.92)] || 1; let y = 0;
+    return out.map((v) => { const z = Math.min(1, Math.max(0, v / hi - 0.08) * 1.15); y += (z - y) * (z > y ? 0.6 : 0.35); return y; });
+  }
+  const oval = (c, x, y, a, b, fill) => { c.fillStyle = fill; c.beginPath(); c.ellipse(x, y, a, b, 0, 0, 7); c.fill(); };
+  const lines = (c, pts) => { c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); };
+  const LOOKS = { m: { coat: "#26397a", dark: "#16234f", lapel: "#2e438c", sleeve: "#1f3068" }, f: { coat: "#a8324f", dark: "#6f1d33", lapel: "#c14766", sleeve: "#8f2842" } };
+  function arm(c, L, side, up, t) { // side -1: 화면 왼쪽 팔. up 0 배 앞에 모음 ~ 1 검지로 위를 가리킴
+    const ex = side * (268 + 40 * up), ey = 330 - 40 * up, hx = side * (120 + 195 * up), hy = 330 - 400 * up + Math.sin(t * 5) * 7 * up;
+    c.lineCap = "round"; c.lineJoin = "round";
+    c.strokeStyle = L.dark; c.lineWidth = 118; lines(c, [[side * 205, 95], [ex, ey]]); c.stroke();
+    c.strokeStyle = L.sleeve; c.lineWidth = 100; lines(c, [[ex, ey], [hx, hy + 20]]); c.stroke();
+    c.save(); c.translate(hx, hy); c.rotate(Math.atan2(hy - ey, hx - ex) + Math.PI / 2);
+    rr(c, -46, -6, 92, 34, 12, "#fff"); oval(c, 0, -44, 43, 50, "#f3c3a0");
+    c.strokeStyle = "#f3c3a0"; if (up > 0.05) { c.lineWidth = 25; lines(c, [[-side * 14, -70], [-side * 14, -70 - 68 * up]]); c.stroke(); } // 검지
+    c.lineWidth = 24; lines(c, [[-side * 32, -40], [-side * 54, -74]]); c.stroke(); // 엄지
+    c.strokeStyle = "#dba27f"; c.lineWidth = 4; for (const q of [6, 24]) { lines(c, [[side * q, -80], [side * q, -56]]); c.stroke(); }
+    c.restore();
+  }
+  function person(c, who, t, op, wd) { // 원점은 목 아래. op, wd: 입 벌림과 폭
+    const L = LOOKS[who] || LOOKS.m, fem = who === "f", hair = fem ? "#3b2620" : "#241a18", hair2 = fem ? "#6b4638" : "#4a3732";
+    const nod = Math.sin(t * 2.1) * 3 + op * 4, tilt = Math.sin(t * 0.9) * 0.028 + Math.sin(t * 2.3) * 0.012;
+    let g;
+    if (fem) { // 어깨까지 오는 뒷머리
+      c.save(); c.translate(0, -75); c.rotate(tilt); c.fillStyle = hair; c.beginPath(); c.moveTo(-160, -190); c.bezierCurveTo(-205, -40, -205, 60, -172, 122); c.quadraticCurveTo(0, 165, 172, 122); c.bezierCurveTo(205, 60, 205, -40, 160, -190); c.fill(); c.restore();
+    }
+    // 몸
+    g = c.createLinearGradient(-260, 0, 260, 0); g.addColorStop(0, L.dark); g.addColorStop(0.5, L.coat); g.addColorStop(1, L.dark); c.fillStyle = g;
+    c.beginPath(); c.moveTo(-70, 0); c.bezierCurveTo(-150, 25, -262, 35, -268, 150); c.lineTo(-240, 540); c.lineTo(240, 540); c.lineTo(268, 150); c.bezierCurveTo(262, 35, 150, 25, 70, 0); c.fill();
+    c.fillStyle = "#fbfcff"; lines(c, [[-72, -8], [0, 300], [72, -8]]); c.fill();
+    c.fillStyle = "#eeb48f"; c.beginPath(); c.moveTo(-52, -90); c.lineTo(-54, 5); c.quadraticCurveTo(0, 62, 54, 5); c.lineTo(52, -90); c.fill(); // 목
+    c.fillStyle = "#d99872"; c.beginPath(); c.moveTo(-52, -60); c.quadraticCurveTo(0, 25, 52, -60); c.lineTo(52, -90); c.lineTo(-52, -90); c.fill();
+    c.fillStyle = "#fff"; c.strokeStyle = "#d5dbea"; c.lineWidth = 3;
+    for (const k of [-1, 1]) { lines(c, [[k * 56, -22], [k * 88, 22], [k * 36, 82], [0, 44]]); c.closePath(); c.fill(); c.stroke(); }
+    if (fem) { // 스카프
+      c.fillStyle = "#ffd166"; for (const k of [-1, 1]) { lines(c, [[0, 56], [k * 66, 28], [k * 58, 96]]); c.closePath(); c.fill(); } oval(c, 0, 58, 17, 17, "#f0b63c");
+    } else { c.fillStyle = "#ff6f61"; lines(c, [[-20, 44], [20, 44], [13, 82], [30, 230], [0, 275], [-30, 230], [-13, 82]]); c.fill(); c.fillStyle = "#e2574b"; c.fillRect(-14, 78, 28, 7); }
+    c.strokeStyle = L.dark;
+    for (const k of [-1, 1]) { c.fillStyle = L.lapel; lines(c, [[k * 76, -4], [k * 142, 70], [k * 112, 104], [k * 134, 124], [k * 4, 330]]); c.closePath(); c.fill(); c.stroke(); }
+    T(c, "✈", 158, 170, 40, "#f8e3a3", { w: 900 });
+    // 머리
+    c.save(); c.translate(0, -75); c.rotate(tilt); c.translate(0, nod);
+    if (!fem) for (const k of [-1, 1]) oval(c, k * 146, -108, 25, 40, "#eeb48f");
+    oval(c, 0, -185, 162, 150, hair);
+    g = c.createLinearGradient(-140, -100, 150, 0); g.addColorStop(0, "#fbd3b5"); g.addColorStop(1, "#f3bd99"); c.fillStyle = g;
+    c.beginPath(); c.moveTo(-143, -190); c.bezierCurveTo(-150, -70, -122, 0, -62, 38); c.quadraticCurveTo(0, 68, 62, 38); c.bezierCurveTo(122, 0, 150, -70, 143, -190); c.bezierCurveTo(130, -300, -130, -300, -143, -190); c.fill();
+    for (const k of [-1, 1]) oval(c, k * 88, -48, 30, 19, fem ? "#ff7f7a55" : "#ff8f7a40");
+    g = c.createLinearGradient(0, -340, 0, -170); g.addColorStop(0, hair2); g.addColorStop(1, hair); c.fillStyle = g; c.beginPath(); // 앞머리
+    if (fem) { c.moveTo(-160, 20); c.bezierCurveTo(-205, -230, -135, -356, 5, -354); c.bezierCurveTo(135, -356, 205, -230, 160, 20); c.bezierCurveTo(146, -60, 146, -150, 118, -200); c.bezierCurveTo(70, -224, 10, -250, -40, -286); c.bezierCurveTo(-62, -236, -100, -206, -122, -186); c.bezierCurveTo(-146, -140, -146, -60, -160, 20); }
+    else { c.moveTo(-154, -130); c.bezierCurveTo(-190, -270, -120, -352, 5, -350); c.bezierCurveTo(130, -352, 188, -270, 154, -130); c.lineTo(138, -172); c.bezierCurveTo(134, -212, 112, -240, 72, -250); c.bezierCurveTo(10, -222, -50, -216, -84, -238); c.bezierCurveTo(-118, -224, -136, -200, -138, -170); }
+    c.closePath(); c.fill();
+    c.strokeStyle = "#a5837755"; c.lineWidth = 7; c.lineCap = "round"; c.beginPath(); c.moveTo(-88, -300); c.quadraticCurveTo(-10, -332, 62, -308); c.stroke();
+    // 눈썹과 눈 (3.4초마다 한 번 깜빡)
+    const bl = (t + 1.3) % 3.4, open = bl < 0.16 ? Math.abs(bl - 0.08) / 0.08 : 1, lift = op * 7, lx = Math.sin(t * 0.7) * 3;
+    for (const k of [-1, 1]) {
+      c.save(); c.translate(k * 62, -112);
+      c.strokeStyle = fem ? "#5a3b30" : "#33241f"; c.lineWidth = fem ? 8 : 12; c.beginPath(); c.moveTo(-32, -40 - lift + (k > 0 ? -2 : 4)); c.quadraticCurveTo(0, -56 - lift, 32, -40 - lift + (k > 0 ? 4 : -2)); c.stroke();
+      if (open > 0.25) {
+        c.save(); c.beginPath(); c.ellipse(0, 0, 31, 23 * open, 0, 0, 7); c.fillStyle = "#fff"; c.fill(); c.clip();
+        oval(c, lx, 0, 19, 19, "#4a2d20"); oval(c, lx, 0, 10, 10, "#160c08"); oval(c, lx + 7, -8, 6, 6, "#fff"); c.restore();
+      }
+      c.strokeStyle = "#2a1c18"; c.lineWidth = fem ? 10 : 8; c.beginPath(); c.moveTo(-33, 2); c.quadraticCurveTo(0, open > 0.25 ? -48 * open : 12, 33, 2); if (fem) { c.moveTo(k * 32, 0); c.lineTo(k * 45, -10); } c.stroke(); c.restore();
+    }
+    c.strokeStyle = "#d9916c"; c.lineWidth = 6; c.beginPath(); c.moveTo(-14, -48); c.quadraticCurveTo(0, -36, 14, -48); c.stroke(); // 코
+    // 입
+    const mw = 44 * wd, mh = 42 * op, my = -8; c.lineWidth = fem ? 9 : 7; c.strokeStyle = fem ? "#d2445a" : "#c0584f";
+    if (op < 0.1) { c.beginPath(); c.moveTo(-40, my - 5); c.quadraticCurveTo(0, my + 20, 40, my - 5); c.stroke(); }
+    else {
+      const lip = () => { c.beginPath(); c.moveTo(-mw, my - 4); c.quadraticCurveTo(0, my - 9 - mh * 0.1, mw, my - 4); c.bezierCurveTo(mw * 0.85, my + mh * 1.2, -mw * 0.85, my + mh * 1.2, -mw, my - 4); c.closePath(); };
+      c.save(); lip(); c.fillStyle = "#6b1f22"; c.fill(); c.clip(); c.fillStyle = "#fff"; c.fillRect(-mw * 0.8, my - 14, mw * 1.6, 14 + mh * 0.22); oval(c, 0, my + mh * 1.02, mw * 0.6, mh * 0.4, "#e8736e"); c.restore();
+      lip(); c.stroke();
+    }
+    c.restore();
+  }
+  // i번째 장면의 s초, 영상 전체로는 t초. 장면마다 처음엔 한 손, 긴 장면은 뒤에 다른 손으로 위쪽 판을 가리켜요
+  function presenter(c, I, i, s, dur, t, media) {
+    const env = media && media.env && media.env[i], lv = env && s >= LEAD ? env[Math.floor((s - LEAD) * 60)] || 0 : 0;
+    const [op, wd] = mouthAt(media && media.caps && media.caps[i], s - LEAD, lv), L = LOOKS[I.who] || LOOKS.m, side = i % 2 ? 1 : -1;
+    const wave = (a, b) => ease((s - a) / 0.45) * (1 - ease((s - b) / 0.5));
+    c.save(); c.translate(W / 2, PERSON_Y + Math.sin(t * 1.7) * 3); c.scale(PERSON_K, PERSON_K);
+    person(c, I.who, t, op, wd); arm(c, L, side, wave(0.35, Math.min(dur - 0.7, 3.2)), t); arm(c, L, -side, dur > 6 ? wave(4.2, dur - 0.8) : 0, t);
+    c.restore();
+  }
+  // 진행자가 있을 때의 특가 띠: 뉴스 자막처럼 가슴 아래에 낮게
+  function lowBand(c, r, I) {
+    const t1 = I.ja ? `${I.an} 往復 ${I.m(r.price)}` : `${r.an} 왕복 ${I.price}원`, t2 = `${I.od} ~ ${I.rd} · ${I.stay1}`;
+    rr(c, 80, 1668, 920, 172, 36, `rgba(${TINT},0.9)`, G1 + "80");
+    T(c, t1, W / 2, 1724, fitT(c, t1, 74, 840), G1, { w: 900 }); T(c, t2, W / 2, 1796, fitT(c, t2, 44, 840), "#fff", { w: 800 });
+  }
+
   function dealBand(c, r, I) {
+    if (I.who) return lowBand(c, r, I);
     glass(c, 80, 1545, 920, 280);
     c.save(); c.font = `900 92px ${FONT}`; const t1 = I.ja ? `${I.an} 往復 ${I.m(r.price)}` : `${r.an} 왕복 ${I.price}원`, k1 = Math.min(1, 840 / c.measureText(t1).width); c.restore();
     T(c, t1, W / 2, 1635, 92 * k1, G1, { w: 900, sh: "#000", blur: 20 });
@@ -659,10 +773,11 @@ window.SHORTS = (() => {
     topBar(c, r, I);
     // 장면 내용 (끝날 때 살짝 흐려짐)
     c.save(); c.globalAlpha = last ? 1 : clamp((durs[i] - s) / 0.25);
-    SCENES[I.scenes[i]](c, r, I, (d) => { const p = ease((s - d) / 0.5); return { a: p, dy: (1 - p) * 60 }; }, s, durs[i]); c.restore();
+    panel(c, I, () => SCENES[I.scenes[i]](c, r, I, (d) => { const p = ease((s - d) / 0.5); return { a: p, dy: (1 - p) * 60 }; }, s, durs[i])); c.restore();
+    if (I.who) presenter(c, I, i, s, durs[i], t0, media);
     // 자막
     if (!I.top && midScenes(durs, I).includes(i)) dealBand(c, r, I); // 장면이 흐려지는 동안에도 띠는 그대로
-    const cap = media && media.caps && media.caps[i]; if (cap) caption(c, cap, s - LEAD, I.ja);
+    const cap = media && media.caps && media.caps[i]; if (cap) { c.save(); if (I.who) c.translate(0, 85); caption(c, cap, s - LEAD, I.ja); c.restore(); } // 진행자의 턱을 가리지 않게 조금 아래로
     // 장면 바뀔 때 번쩍 (표지 → 훅은 같은 화면이 이어지니까 번쩍이지 않아요: 첫 1초에 가격이 하얗게 가려지지 않게)
     if (i > 0 && LOOK.cut === 1 && s < 0.4) { // 색 띠가 화면을 쓸고 지나감
       const x = -W * 1.3 + ease(s / 0.4) * W * 2.6; c.save(); c.fillStyle = gold(c, H / 2, H); c.beginPath();
@@ -1555,6 +1670,27 @@ window.SHORTS = (() => {
       vEl("v-topic").value = ""; last.row.turn = keepTurn(last.row, last.row.turn + 1); last.again();
     });
   })();
+  // ---------- 진행자 고르기 ----------
+  // 영상 창의 "진행자" 칸. 고른 값은 이 브라우저에 저장돼요(localStorage "shorts_person"). auto: 목소리가 여성이면 여성, 남성이면 남성
+  const WHO = [["auto", "자동 (목소리에 맞춰)"], ["male", "남성"], ["female", "여성"], ["off", "없음"]], WHO_KEY = "shorts_person";
+  (function whoUi() {
+    const box = document.createElement("div"); box.id = "v-who-row";
+    box.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;margin:8px 0 0";
+    box.innerHTML = '<label>진행자 <select id="v-who"></select></label><span>다음에 만드는 영상부터 적용돼요</span>';
+    const at = vEl("yt") || vEl("vs"); at.parentNode.insertBefore(box, at); const sel = vEl("v-who");
+    WHO.forEach(([k, t]) => { const o = document.createElement("option"); o.value = k; o.textContent = t; sel.appendChild(o); });
+    let old = ""; try { old = localStorage.getItem(WHO_KEY) || ""; } catch {}
+    sel.value = WHO.some(([k]) => k === old) ? old : "auto";
+    sel.addEventListener("change", () => { try { localStorage.setItem(WHO_KEY, sel.value); } catch {} });
+  })();
+  function whoFor(voice, ja, pick = vEl("v-who").value) { // -> "m" | "f" | "" (진행자 없음)
+    if (pick === "off") return "";
+    if (pick === "male" || pick === "female") return pick[0];
+    const hit = VOICES.find(([k]) => k && k === voice);
+    if (hit) return hit[1].includes("여성") ? "f" : "m";
+    if (voice === "windows") return "f"; // 윈도우 기본 음성(Heami, Haruka)은 여성
+    return ja && !voice ? "f" : "m";
+  }
   // 이 항공권이 그 도시의 몇 번째 영상인지 -> 주제·색·문장이 이 숫자로 정해져요.
   // 올린 기록(자동·PC·폰 모두), 서버가 알려 준 수(row.made), 이 브라우저에서 만든 수 중 가장 큰 값을 써요. 도시마다 시작 주제도 달라요.
   const CITY = { HND: "NRT", GMP: "ICN" }, cityOf = (a) => CITY[a] || a, TURN_KEY = "shorts_turn";
@@ -1617,7 +1753,8 @@ window.SHORTS = (() => {
       const ph = await photoP, items = await itemP, cov = await coverP; if (cov) ph.photos.unshift(cov); // 표지와 첫 장면이 맨 앞 사진을 써요
       const all = [...ph.photos, ...items.filter(Boolean)];
       const cr = credits(all, ja); keepUsed(all);
-      const media = { photos: ph.photos, items, caps, credit: cr.short };
+      I.who = whoFor([...used].find(Boolean) || want, ja);
+      const media = { env: I.who ? clips.map(envOf) : null, photos: ph.photos, items, caps, credit: cr.short };
       I.starts = spokenStarts(caps[I.scenes.indexOf(I.listScene)], I.spoken);
       row.tagline = I.tagline; row.lead = !!I.lead;
       row.credits = cr.long; row.descExtra = descLines(row, I); // 유튜브 설명란에 같이 적어요
@@ -1766,7 +1903,7 @@ window.SHORTS = (() => {
   document.getElementById("vclose").addEventListener("click", () => document.getElementById("vd").close());
   document.getElementById("vd").addEventListener("close", () => document.getElementById("vv").pause());
   // _draw/_info/_script/_caps 는 미리보기·점검용
-  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, _readVoice: readVoice, _nearest: nearest, _story: STORY, _topics: TOPICS, _angles: ANGLES, _topFmt: TOP_FMT, _newMix: newMix, _nextTurn: nextTurn, _bgm: bgm, _itemPhotos: getItemPhotos, _cover1: getCover, _coverFiles: coverFiles, _commonsOnce: commonsOnce, _commonsSearch: commonsSearch, _wiki: WIKI, _spokenStarts: spokenStarts, COVER };
+  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _whoFor: whoFor, _mouthAt: mouthAt, _envOf: envOf, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, _readVoice: readVoice, _nearest: nearest, _story: STORY, _topics: TOPICS, _angles: ANGLES, _topFmt: TOP_FMT, _newMix: newMix, _nextTurn: nextTurn, _bgm: bgm, _itemPhotos: getItemPhotos, _cover1: getCover, _coverFiles: coverFiles, _commonsOnce: commonsOnce, _commonsSearch: commonsSearch, _wiki: WIKI, _spokenStarts: spokenStarts, COVER };
 })();
 
 // ===== 유튜브에 올린 쇼츠 기록 (같은 항공권으로 영상을 두 번 만들지 않게) =====
