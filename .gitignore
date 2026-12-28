@@ -8,3 +8,4 @@ __pycache__/
 shorts_config.json
 youtube_client.json
 youtube_token*.json
+instagram_config.json

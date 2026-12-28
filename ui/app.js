@@ -424,6 +424,20 @@
       load: () => api("/api/shorts_uploads"),
       save: (e) => api("/api/shorts_uploads", e),
     });
+    // 인스타그램 릴스: 이 PC 의 flight_ui.py 가 올려요 (instagram_upload.py, 처음 한 번 instagram_setup.bat)
+    window.IG.use({
+      accounts: () => api("/api/instagram"),
+      post: async (blob, { lang, caption }) => {
+        let res;
+        try {
+          res = await fetch("/api/instagram?" + new URLSearchParams({ lang }), {
+            method: "POST", headers: { "Content-Type": (blob.type || "video/mp4").split(";")[0], "X-Caption": encodeURIComponent(caption) }, body: blob });
+        } catch { throw new Error("검색 화면 서버에 연결할 수 없어요. start_flight_ui.bat 으로 다시 켜 주세요"); }
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error || "인스타그램 업로드 오류 " + res.status);
+        return j;
+      },
+    });
     // 새벽 자동 업로드 뒤에 화면을 다시 볼 때 표시가 새로 붙게
     document.addEventListener("visibilitychange", () => { if (!document.hidden) { window.UPLOADS.refresh(); loadResults(); } });
   }

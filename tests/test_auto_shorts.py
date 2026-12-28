@@ -28,6 +28,7 @@ import auto_shorts as au  # noqa: E402
 import daily_search as ds  # noqa: E402
 import flight_settings  # noqa: E402
 import flight_ui  # noqa: E402
+import instagram_upload as ig  # noqa: E402
 
 TODAY = date(2026, 12, 17)
 DAY = date(2027, 1, 16)  # 토요일
@@ -398,11 +399,62 @@ class RunTests(unittest.TestCase):
             mock.patch.object(au.shorts_log, "FILE", data / "shorts_uploads.json"),  # 업로드 기록 (Supabase 없이)
             mock.patch.object(au.shorts_log, "CONFIG", self.tmp / "no_supabase.json"),
             mock.patch.dict(os.environ, {"SUPABASE_URL": "", "SUPABASE_SERVICE_KEY": ""}),
+            mock.patch.object(ig, "CONFIG", self.tmp / "instagram_config.json"),  # 인스타그램 계정은 테스트마다 따로
         ]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
         self.settings = settings
+        self.reels = []
+
+    def instagram(self, fail=None):
+        """인스타그램 계정을 넣고, 올리기는 가짜로 (부른 것을 self.reels 에)."""
+        ig.save_account("kr", {"ig_id": "1789", "username": "hangari", "token": "T", "host": "facebook"})
+
+        def fake(session, video, caption, lang="kr", mime="video/mp4", say=None, **kw):
+            self.reels.append((lang, caption, mime))
+            if fail:
+                raise ig.InstaError(fail)
+            return {"id": "M1", "permalink": "https://www.instagram.com/reel/abc/", "username": "hangari"}
+        p = mock.patch.object(ig, "publish", fake)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_korean_short_also_goes_to_reels(self):
+        self.instagram()
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=self.youtube()), 0)
+        self.assertEqual(self.reels, [("kr", "도쿄", "video/mp4")])  # 한국어(일본행)만, 설명글은 유튜브 제목·설명으로
+        self.assertEqual([a[0] for a in self.alerts], ["쇼츠 올렸어요 · 일본행", "릴스 올렸어요 · 일본행", "쇼츠 올렸어요 · 한국행"])
+        self.assertIn("@hangari", self.alerts[1][1])
+        self.assertEqual(self.alerts[1][2], "https://www.instagram.com/reel/abc/")
+
+    def test_reels_without_youtube_login(self):
+        self.instagram()
+        self.token.unlink()
+        self.token_jp.unlink()
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([])), 2)
+        self.assertEqual([r[0]["arr"] for r in self.renders], ["NRT"])  # 유튜브는 못 올려도 한국어 영상은 만들어 릴스로
+        self.assertEqual(len(self.reels), 1)
+        self.assertIn("릴스 올렸어요 · 일본행", [a[0] for a in self.alerts])
+
+    def test_reels_failure_alert(self):
+        self.instagram(fail="인스타그램 토큰이 만료됐거나 취소됐어요")
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=self.youtube()), 1)
+        fails = [a for a in self.alerts if a[0] == "릴스 업로드 실패 · 일본행"]
+        self.assertEqual(len(fails), 1)
+        self.assertIn("토큰이 만료", fails[0][1])
+        self.assertIn("쇼츠 올렸어요 · 한국행", [a[0] for a in self.alerts])  # 유튜브는 그대로
+
+    def test_reels_can_be_turned_off(self):
+        self.instagram()
+        self.settings["auto_shorts"]["instagram"] = False
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=self.youtube()), 0)
+        self.assertEqual(self.reels, [])
+
+    def test_no_reels_without_upload(self):
+        self.instagram()
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([]), upload_on=False), 0)
+        self.assertEqual(self.reels, [])
 
     def youtube(self):
         token = Resp(200, {"access_token": "AT"})
@@ -589,13 +641,13 @@ class SettingsTests(unittest.TestCase):
 
     def test_defaults_public_and_on(self):
         a = flight_settings.load_settings(Path("/no/such/settings.json"))["auto_shorts"]
-        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": ""})
+        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True})
 
     def test_override_and_bad_values(self):
         a = self.load({"auto_shorts": {"privacy": "unlisted", "voice": "edge:ko-KR-InJoonNeural", "enabled": False}})
         self.assertEqual((a["privacy"], a["voice"], a["enabled"]), ("unlisted", "edge:ko-KR-InJoonNeural", False))
-        a = self.load({"_warn": 1, "auto_shorts": {"privacy": "everyone", "voice": "<script>", "presenter": "robot", "enabled": "yes", "x": 1}})
-        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": ""})
+        a = self.load({"_warn": 1, "auto_shorts": {"privacy": "everyone", "voice": "<script>", "presenter": "robot", "enabled": "yes", "instagram": "yes", "x": 1}})
+        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True})
 
     def test_example_file_matches(self):
         ex = json.loads((ROOT / "settings.example.json").read_text(encoding="utf-8"))

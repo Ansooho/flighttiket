@@ -55,6 +55,8 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 | `auto_shorts.py`, `ui/auto.html`, `ui/auto.js` | 자동 검색이 끝나면 일본행·한국행 최저가 한 장씩 쇼츠를 만들어 유튜브에 올리고 휴대폰으로 알립니다(아래 "쇼츠 자동 업로드"). |
 | `youtube_setup.bat`, `youtube_setup_jp.bat`, `auto_shorts_now.bat` | 위 자동 업로드용 구글 로그인을 처음 한 번 하거나(한국어 채널, 일본어 채널), 오늘 몫 쇼츠를 지금 바로 만듭니다. |
 | `cloud_secrets.py`, `cloud_setup.bat` | PC의 로그인 정보를 GitHub 비밀값 하나로 옮겨서 PC 없이도 쇼츠가 올라가게 합니다(아래 "PC 없이 쇼츠 올리기"). |
+| `instagram_upload.py`, `instagram_setup.bat` | 한국어 쇼츠를 인스타그램 릴스로도 올립니다. 처음 한 번 토큰을 넣습니다(아래 "인스타그램 릴스"). |
+| `supabase/functions/instagram` | 폰 대시보드에서 만든 영상을 인스타그램 릴스로 올리는 Supabase Edge Function. |
 | `shorts_log.py` | 유튜브에 올린 쇼츠 기록(자동·PC·폰)을 `data/shorts_uploads.json`과 Supabase `shorts_uploads` 표에 남기고 합쳐 봅니다(아래 "쇼츠 업로드 기록"). |
 | `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 검색이 끝나면 자동으로 불리고, 직접 실행해 다시 올릴 수도 있습니다. |
 | `ntfy_notify.py`, `ntfy_setup.bat` | 검색이 끝나면 휴대폰으로 조회 완료 알림(ntfy)을 최저가 3건과 함께 보냅니다. 처음 한 번 `ntfy_setup.bat`으로 토픽을 만들고 폰 앱에서 구독하세요. |
@@ -62,7 +64,7 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 | `supabase/functions/tts` | 폰 대시보드용 나레이션 음성을 만드는 Supabase Edge Function. |
 | `supabase/functions/photos` | 폰 대시보드용 쇼츠 배경 사진(Pexels)을 찾는 Supabase Edge Function. |
 | `.github/workflows/daily-search.yml` | 매일 새벽 GitHub 서버에서 모든 노선을 검색해 Supabase에 올립니다(아래 "PC 없이 매일 검색"). |
-| `.github/workflows/deploy-tts.yml` | `supabase/functions/` 가 바뀌어 main에 올라가면 위 두 함수를 자동 배포합니다. |
+| `.github/workflows/deploy-tts.yml` | `supabase/functions/` 가 바뀌어 main에 올라가면 위 함수들(tts, photos, instagram)을 자동 배포합니다. |
 
 ## 준비물
 
@@ -297,6 +299,60 @@ DB 키 `SUPABASE_SERVICE_KEY`도 GitHub 비밀값에 있어야 합니다. 유튜
   만든 영상은 실행 화면 아래 Artifacts에서 사흘 동안 받을 수 있습니다(저장소가 공개라 다른 사람도 받을 수 있어요).
 - PC와 폰 화면의 **동영상 만들기**는 그대로 쓸 수 있습니다.
 - **끄기:** Actions → "매일 쇼츠 만들고 올리기" → 오른쪽 위 ⋯ → Disable workflow. (PC의 `settings.json`은 GitHub 서버에 적용되지 않습니다)
+
+### 인스타그램 릴스 (한국어 쇼츠)
+
+한국어 쇼츠(한국 출발 일본행)는 유튜브에 올릴 때 **인스타그램 릴스**에도 같이 올릴 수 있습니다. 일본어 쇼츠는 아직 올리지 않습니다.
+
+- **새벽 자동 업로드**(PC와 GitHub)와 **`auto_shorts_now.bat`**: 유튜브에 올린 뒤 같은 영상을 릴스로 올리고, 휴대폰(ntfy)으로 "릴스 올렸어요"(링크) 또는 "릴스 업로드 실패"(이유) 알림을 보냅니다.
+  유튜브 로그인이 없어도 인스타그램 준비가 되어 있으면 릴스는 올립니다. 끄려면 `settings.json`의 `auto_shorts`에 `"instagram": false`.
+- **폰·PC의 동영상 만들기**: 영상 창의 **완성되면 인스타그램 릴스에도 올리기**를 한 번 켜 두면(브라우저가 기억) 완성될 때 올립니다.
+  꺼 두면 완성 뒤 **📷 인스타그램 업로드** 버튼으로 올립니다. 순위(TOP 5) 영상, 목소리가 빠진 영상, 같은 가격으로 이미 올린 항공권은 버튼을 눌러야 올라갑니다.
+- 설명글은 유튜브 제목과 설명을 그대로 쓰고 `#Shorts`만 뺍니다(해시태그 30개, 2,200자까지).
+- 인스타그램은 영상을 **누구나 받을 수 있는 인터넷 주소**에서 직접 받아 갑니다. 그래서 영상을 Supabase 저장소의 공개 버킷 `reels`에 잠깐 올려 두고,
+  인스타그램 처리가 끝나면(보통 1~3분) 바로 지웁니다. 중간에 끊겨 남은 파일은 다음 업로드 때 하루가 지난 것부터 지웁니다. 파일 이름은 추측할 수 없는 무작위 이름입니다.
+- 인스타그램은 **MP4**만 받습니다. 브라우저가 WebM으로 녹화하면(오래된 크롬) 올리지 않고 알려 줍니다. Supabase 무료 요금제는 파일 하나가 **50MB**까지라 그보다 큰 영상은 올라가지 않습니다.
+- 인스타그램은 API로 올리는 게시물을 계정당 24시간에 100개까지 받습니다.
+
+**처음 한 번 준비:**
+
+1. 인스타그램 앱에서 올릴 계정을 **프로페셔널 계정**(크리에이터 또는 비즈니스)으로 바꿉니다. (설정 → 계정 유형 및 도구 → 프로페셔널 계정으로 전환, 무료)
+2. [Meta for Developers](https://developers.facebook.com/apps/)에서 **앱 만들기**를 누르고, 사용 사례로 **Manage messaging & content on Instagram**(Instagram에서 메시지 및 콘텐츠 관리)을 고릅니다.
+   앱은 비즈니스 포트폴리오에 속해야 해서, 없으면 만들라는 화면이 나옵니다. 페이스북 페이지는 없어도 됩니다.
+3. 앱의 **Use cases → Manage messaging & content on Instagram → Customize → API setup with Unified login**에서 **Create new configuration**을 누르고,
+   권한에 **instagram_content_publish**가 들어 있는지 확인합니다. **토큰 만료는 "만료 없음"(never)** 으로 고르세요(60일로 고르면 두 달마다 다시 해야 합니다).
+   Redirect URL 칸에는 `https://ansooho.github.io/flighttiket/` 을 넣으면 됩니다(이 기능에서는 쓰지 않지만 칸을 채워야 저장돼요).
+4. **Generate access tokens → Add account**로 1번 계정을 "Instagram Tester"로 초대합니다. 인스타그램 웹(instagram.com)의
+   설정 → 웹사이트 권한 → 앱 및 웹사이트 → **테스터 초대**에서 수락합니다. 다시 Meta 화면에서 **Generate token**을 눌러 나온 토큰을 복사합니다(한 번만 보여요).
+   앱은 개발 모드 그대로 두면 됩니다. 내 계정에만 올리는 것이라 앱 검수는 필요 없습니다.
+5. Supabase 대시보드 → SQL Editor에서 아래를 한 번 실행합니다(토큰을 둘 표, 영상을 잠깐 둘 공개 버킷).
+6. PC에서 `instagram_setup.bat`을 더블클릭하고 토큰을 붙여 넣습니다. 계정 이름(@...)이 나오면 끝입니다.
+   토큰은 `instagram_config.json`(GitHub에 안 올라감)과 Supabase 표 `instagram_accounts`(폰 대시보드용, secret 키로만 읽힘)에 저장됩니다.
+7. GitHub 서버의 새벽 자동 업로드도 릴스를 올리게 하려면 `cloud_setup.bat`을 다시 실행해 `SHORTS_SECRETS` 값을 바꿔 주세요.
+8. 폰 대시보드용 함수(`supabase/functions/instagram`)는 main에 합쳐지면 자동으로 배포됩니다(아래 "쇼츠 Edge Function").
+
+```sql
+-- 인스타그램 계정과 토큰 (instagram_setup.bat 이 넣음). 정책이 없어서 로그인한 사용자도 못 읽고, secret 키와 Edge Function 만 읽어요.
+create table public.instagram_accounts (
+  lang     text primary key check (lang in ('kr', 'jp')),  -- kr = 한국어 쇼츠
+  ig_id    text not null,      -- 인스타그램 계정 ID
+  username text,
+  token    text not null,
+  host     text not null default 'facebook',
+  saved_at timestamptz not null default now()
+);
+alter table public.instagram_accounts enable row level security;
+revoke all on public.instagram_accounts from anon, authenticated;
+grant all on public.instagram_accounts to service_role;
+
+-- 인스타그램이 영상을 받아 갈 공개 버킷 (올린 뒤 바로 지워요). 폰 대시보드(로그인한 사용자)는 올리기만 할 수 있어요.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('reels', 'reels', true, 52428800, array['video/mp4'])
+on conflict (id) do nothing;
+create policy "signed-in add reels" on storage.objects for insert to authenticated with check (bucket_id = 'reels');
+```
+
+토큰을 바꾸거나 계정을 바꾸려면 새 토큰을 받아 `instagram_setup.bat`을 다시 실행하세요. "토큰이 만료됐거나 취소됐어요" 알림이 오면 같은 방법으로 고칩니다.
 
 ### 2단계 검색과 부분 결과
 
@@ -641,10 +697,10 @@ alter view public.latest_prices set (security_invoker = true);
 
 ### 쇼츠 Edge Function (`tts`, `photos`)
 
-- 폰 대시보드에서 쇼츠 나레이션(`tts`)과 배경 사진(`photos`)을 만들 때 부릅니다. Supabase 기본 JWT 검증을 쓰므로 로그인한 사용자만 부를 수 있습니다.
+- 폰 대시보드에서 쇼츠 나레이션(`tts`)과 배경 사진(`photos`)을 만들 때, 완성된 영상을 인스타그램 릴스로 올릴 때(`instagram`) 부릅니다. Supabase 기본 JWT 검증을 쓰므로 로그인한 사용자만 부를 수 있습니다.
 - 키(`ELEVENLABS_API_KEY`, `PEXELS_API_KEY`)는 함수 Secrets에 넣습니다. 위 '쇼츠 음성·사진 키'를 보세요. `tts`는 키가 없으면 기본 음성을 만듭니다.
 - `tts`는 영상 창에서 고른 목소리(`voice`)를 받습니다. 이 기능이 들어간 뒤로는 `tts` 함수를 한 번 다시 배포해 주세요.
-- `supabase/functions/` 아래가 바뀌어 main에 푸시되면 GitHub Actions가 자동으로 배포합니다. 저장소 **Settings > Secrets and variables > Actions**에 `SUPABASE_ACCESS_TOKEN`(Supabase 계정의 개인 액세스 토큰)을 넣어 두어야 합니다. Actions 탭에서 손으로 다시 실행할 수도 있습니다.
+- `supabase/functions/` 아래가 바뀌어 main에 푸시되면 GitHub Actions가 세 함수를 자동으로 배포합니다. 저장소 **Settings > Secrets and variables > Actions**에 `SUPABASE_ACCESS_TOKEN`(Supabase 계정의 개인 액세스 토큰)을 넣어 두어야 합니다. Actions 탭에서 손으로 다시 실행할 수도 있습니다.
 - 배포 대상 프로젝트 ID는 `.github/workflows/deploy-tts.yml`에 적혀 있습니다. 다른 Supabase 프로젝트를 쓰면 그 값과 `index.html`의 `SUPABASE_URL`, `SUPABASE_ANON_KEY`(publishable 키)를 함께 바꾸세요.
 
 ## 테스트

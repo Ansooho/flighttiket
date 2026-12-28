@@ -541,5 +541,26 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   assert.strictEqual(saved.pop().video_id, "NEW1");
   assert(JSON.parse(mem2.yt_uploads).some((u) => u.id === "NEW1")); // 이 브라우저에도 남겨요
   assert.strictEqual(U.find({ ...row, dep_date: "2027-03-01", ret_date: "2027-03-04" }).how, "pc");
+
+  // 인스타그램 릴스 (IG): 완성되면 한국어 영상만 자동으로, 같은 가격으로 이미 올린 것·일본어 영상·WebM 은 자동으로 안 올려요
+  {
+    const G = window.IG, posts = [], tick = () => new Promise((ok) => setTimeout(ok, 5));
+    const cap = G._caption({ snippet: { title: "인천→오사카 198,000원 #Shorts", description: "설명 #Shorts #일본여행" } });
+    assert.strictEqual(cap, "인천→오사카 198,000원\n\n설명 #일본여행");
+    G.use({ accounts: async () => ({ kr: { username: "hangari" }, jp: null }), post: async (b, o) => { posts.push(o); return { username: "hangari", permalink: "https://www.instagram.com/reel/x/" }; } });
+    el("ig-auto").checked = true;
+    const fresh = { ...row, dep_date: "2031-05-01", ret_date: "2031-05-04" };
+    G.start(fresh); await tick(); G.finished({ type: "video/mp4" }, {}); await tick();
+    assert.strictEqual(posts.length, 1); assert.strictEqual(posts[0].lang, "kr"); assert(posts[0].caption.includes("오사카"), posts[0].caption);
+    assert(el("ig-msg").innerHTML.includes("@hangari"), el("ig-msg").innerHTML);
+    G.start(row); await tick(); G.finished({ type: "video/mp4" }, {}); await tick(); // row 는 같은 가격으로 이미 올림 (AUTO1)
+    assert.strictEqual(posts.length, 1); assert.strictEqual(el("ig-up").hidden, false);
+    G.start({ ...fresh, dep: "FUK", arr: "ICN" }); await tick(); G.finished({ type: "video/mp4" }, {}); await tick(); // 일본어 영상
+    assert.strictEqual(posts.length, 1); assert(el("ig-msg").textContent.includes("일본어"), el("ig-msg").textContent);
+    G.start(fresh); await tick(); G.finished({ type: "video/webm" }, {}); await tick();
+    assert.strictEqual(posts.length, 1); assert(el("ig-msg").textContent.includes("WebM"), el("ig-msg").textContent);
+    G.start(fresh); await tick(); G.finished({ type: "video/mp4" }, { silent: true }); await tick();
+    assert.strictEqual(posts.length, 1); assert.strictEqual(el("ig-up").hidden, false);
+  }
   console.log("ALL OK");
 })().catch((e) => { console.error(e); process.exit(1); });

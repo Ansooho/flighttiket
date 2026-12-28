@@ -49,6 +49,7 @@ if str(BASE) not in sys.path:
 import db_sync  # noqa: E402  GitHub 의 매일 검색이 DB 에 올린 가격 받기
 import shorts_log  # noqa: E402  유튜브에 올린 쇼츠 기록
 import top_shorts  # noqa: E402  주간 TOP 5 영상 화면
+import instagram_upload  # noqa: E402  쇼츠를 인스타그램 릴스로도 올리기
 
 
 # ------------------------------------------------------------------------------
@@ -677,6 +678,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"rows": history(urllib.parse.parse_qs(query))})
         if path == "/api/shorts_uploads":  # 유튜브에 올린 쇼츠 기록 (자동 + PC + 폰), shorts_log.py
             return self._json(200, shorts_log.all_uploads())
+        if path == "/api/instagram":  # 영상 창에 어느 인스타그램 계정으로 올리는지 보여 줘요 (토큰은 내보내지 않음)
+            acc = {d: instagram_upload.account(d) for d in ("kr", "jp")}
+            return self._json(200, {d: ({"username": a.get("username") or a["ig_id"]} if a else None) for d, a in acc.items()})
         if path == "/api/top":  # 주간 TOP 5 화면 (ui/top.js, top_shorts.py)
             q = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
             pull_db()
@@ -689,6 +693,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._host_ok():
             return self._json(403, {"error": "허용되지 않은 주소입니다."})
+        if self.path.partition("?")[0] == "/api/instagram":
+            return self._instagram()
         if "application/json" not in (self.headers.get("Content-Type") or ""):
             return self._json(415, {"error": "JSON만 받을 수 있습니다."})
         try:
@@ -747,6 +753,32 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
         self._json(404, {"error": "not found"})
+
+
+    def _instagram(self):
+        """영상 창에서 완성된 영상(본문)을 인스타그램 릴스로 올려요. 설명글은 X-Caption 머리글(URL 인코딩).
+        인스타그램 처리가 끝날 때까지(몇 분) 기다렸다가 {"ok", "permalink", "username"} 를 돌려줘요."""
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
+        if ctype not in ("video/mp4", "video/webm"):
+            return self._json(415, {"error": "영상(MP4)만 받을 수 있어요."})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = 0
+        if n <= 0 or n > 500 * 1024 * 1024:
+            return self._json(413, {"error": "영상 크기가 이상해요."})
+        video = self.rfile.read(n)
+        lang = (urllib.parse.parse_qs(self.path.partition("?")[2]).get("lang") or ["kr"])[0]
+        caption = urllib.parse.unquote(self.headers.get("X-Caption") or "")[:instagram_upload.MAX_CAPTION]
+        import requests
+        try:
+            v = instagram_upload.publish(requests.Session(), video, caption, lang, ctype, say=lambda m: print("[인스타그램]", m.strip()))
+        except instagram_upload.InstaError as e:
+            return self._json(400, {"error": str(e)})
+        except Exception as e:
+            print("[인스타그램] 실패:", repr(e))
+            return self._json(502, {"error": f"인스타그램에 올리지 못했어요: {e}"})
+        return self._json(200, {"ok": True, **v})
 
 
 # ------------------------------------------------------------------------------
