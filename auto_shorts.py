@@ -13,7 +13,7 @@
   youtube_token.json / youtube_token_jp.json 에 그 채널의 업로드 권한(갱신 토큰)이 저장되고, 그 뒤로는 매일 알아서 올립니다.
   일본어 채널 로그인이 없거나 한국어와 같은 채널이면 일본어 영상은 올리지 않고 알려 줘요(한국어 채널에 섞이지 않게).
 - 다 올리면(또는 실패하면) ntfy 로 영상 링크(또는 이유)를 보냅니다.
-- 설정: settings.json 의 auto_shorts (enabled, privacy, voice, browser). 기본은 켜짐, 공개.
+- 설정: settings.json 의 auto_shorts (enabled, privacy, voice, presenter, browser). 기본은 켜짐, 공개.
 - 만든 영상은 data/auto_shorts/ 에 남습니다(업로드에 실패하면 이 파일을 직접 올릴 수 있어요).
 - PC 가 꺼져 있어도 GitHub 서버가 대신 만들어 올릴 수 있어요 (.github/workflows/daily-shorts.yml, cloud_secrets.py).
   Supabase 의 업로드 기록을 같이 봐서, 먼저 올린 쪽이 있으면 다른 쪽은 그날 올리지 않아요.
@@ -401,9 +401,9 @@ def stop_process(proc):
         proc.kill()
 
 
-def render(srv, exe: str, row: dict, voice: str, privacy: str, timeout: float = RENDER_TIMEOUT_SEC) -> dict:
+def render(srv, exe: str, row: dict, voice: str, privacy: str, timeout: float = RENDER_TIMEOUT_SEC, presenter: str = "auto") -> dict:
     """영상 하나를 만들어 {ok, video(bytes), cover, type, meta, silent, missing, status} 또는 {ok: False, error} 로."""
-    srv.job = {"row": row, "voice": voice, "privacy": privacy, "steps": bool(srv.encoder)}
+    srv.job = {"row": row, "voice": voice, "privacy": privacy, "presenter": presenter, "steps": bool(srv.encoder)}
     srv.files, srv.result = {}, None
     srv.finished.clear()
     profile = tempfile.mkdtemp(prefix="flighttiket-chrome-")
@@ -826,7 +826,7 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
             name = DIR_NAMES[d]
             what = describe(row)
             say(f"[{name}] 영상 만드는 중... ({Path(exe).name})")
-            res = render(srv, exe, row, cfg["voice"], cfg["privacy"])
+            res = render(srv, exe, row, cfg["voice"], cfg["privacy"], presenter=cfg["presenter"])
             if not res.get("ok"):
                 code = 1
                 say(f"[{name}] 영상 만들기 실패: {res.get('error')}")

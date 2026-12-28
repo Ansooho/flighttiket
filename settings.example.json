@@ -66,6 +66,7 @@
     "enabled": true,
     "privacy": "public",
     "voice": "",
+    "presenter": "auto",
     "browser": ""
   },
   "db_upload_partial": false

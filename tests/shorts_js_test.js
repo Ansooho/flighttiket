@@ -507,6 +507,18 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
     auto.checked = false; T.start(row); assert.strictEqual(auto.disabled, false); auto.checked = was; T._cur(null);
   }
 
+  { // 그림 진행자: 목소리에 맞춰 고르고, 소리와 모음으로 입을 움직여요
+    const w = S._whoFor;
+    assert.deepStrictEqual([w("", false, "auto"), w("", true, "auto"), w("edge:ko-KR-SunHiNeural", false, "auto"), w("edge:ja-JP-KeitaNeural", true, "auto"), w("xi:ZYyPb36rFIFpnxQWM6MO", false, "auto")], ["m", "f", "f", "m", "m"]);
+    assert.deepStrictEqual([w("", false, "female"), w("", true, "male"), w("", false, "off")], ["f", "m", ""]);
+    const say = [{ s: 0, e: 1, ws: [{ w: "아우", s: 0, e: 1 }] }], a = S._mouthAt(say, 0.2, 1), u = S._mouthAt(say, 0.8, 1);
+    assert(a[0] > u[0] && a[1] > u[1], "아/우 입 모양"); assert.strictEqual(S._mouthAt(say, 0.2, 0)[0], 0); assert.deepStrictEqual(S._mouthAt(null, 0, 0.5), [0.5, 1]);
+    const x = new Float32Array(48000).map((_, i) => (i < 24000 ? 0 : Math.sin(i / 20))), env = S._envOf({ sampleRate: 48000, getChannelData: () => x });
+    assert.strictEqual(env.length, 60); assert(env[10] === 0 && env[50] > 0.8, env); assert.strictEqual(S._envOf(null), null);
+    const i = S._info(row, null), durs = i.scenes.map(() => 5);
+    for (const who of ["m", "f"]) for (const t of [0, 1, 7, 12, 17, 23]) { calls.length = 0; S._draw(ctx, row, { ...i, who }, t, durs, { env: durs.map(() => env) }); assert(calls.length > 3); if (t === 7) assert(calls.includes("오사카 왕복 198,000원"), calls); }
+  }
+
   // 유튜브에 올린 기록 (UPLOADS): 자동·PC·폰 기록을 합치고, 예전 이 브라우저 기록은 옮겨요
   const U = window.UPLOADS, mem2 = {};
   global.localStorage = { getItem: (k) => (k in mem2 ? mem2[k] : null), setItem: (k, v) => { mem2[k] = String(v); } };
