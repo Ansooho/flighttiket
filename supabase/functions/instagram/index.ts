@@ -77,6 +77,19 @@ async function graph(a: Acc, method: "GET" | "POST", path: string, params: Recor
   return j;
 }
 
+// 인스타그램에서 지금 아이디를 받아 온다 (아이디를 바꿔도 새 아이디가 보이게). 바뀌었으면 표도 고쳐 둔다.
+async function freshName(a: Acc): Promise<string> {
+  try {
+    const name = String((await graph(a, "GET", a.ig_id, { fields: "username" })).username || "");
+    if (name && name !== a.username) {
+      await fetch(`${SB_URL}/rest/v1/instagram_accounts?lang=eq.${encodeURIComponent(a.lang)}`, {
+        method: "PATCH", headers: sbHeaders({ "Content-Type": "application/json", Prefer: "return=minimal" }), body: JSON.stringify({ username: name }),
+      });
+    }
+    return name || a.username || "";
+  } catch { return a.username || ""; }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json(405, { error: "POST 만 받아요" });
@@ -114,7 +127,7 @@ Deno.serve(async (req) => {
       const m = await graph(a, "POST", `${a.ig_id}/media_publish`, { creation_id: id });
       let permalink = "";
       try { permalink = (await graph(a, "GET", String(m.id), { fields: "permalink" })).permalink || ""; } catch { /* 링크만 못 받음 */ }
-      return json(200, { done: true, id: String(m.id || ""), permalink, username: a.username || "" });
+      return json(200, { done: true, id: String(m.id || ""), permalink, username: await freshName(a) });
     }
     return json(400, { error: "모르는 action 이에요" });
   } catch (e) {

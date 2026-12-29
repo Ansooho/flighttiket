@@ -39,6 +39,7 @@ class FakeSession:
     def __init__(self, statuses=("IN_PROGRESS", "FINISHED"), media=None, storage=200):
         self.calls, self.statuses, self.storage = [], list(statuses), storage
         self.media = media or Resp(200, {"id": "555555"})
+        self.name = "hangari"
 
     def _do(self, method, url, **kw):
         self.calls.append((method, url, kw))
@@ -55,6 +56,8 @@ class FakeSession:
             return Resp(200, {"id": "999999"})
         if "/999999" in url:
             return Resp(200, {"permalink": "https://www.instagram.com/reel/abc/"})
+        if url.endswith("/1789") and kw.get("params", {}).get("fields") == "username":
+            return Resp(200, {"username": self.name, "id": "1789"})
         if "assigned_instagram_accounts" in url:
             return Resp(200, {"data": [{"id": "1789", "username": "hangari"}, {"id": "2000", "username": "other"}]})
         if "content_publishing_limit" in url:
@@ -125,6 +128,15 @@ class InstagramTest(unittest.TestCase):
         self.assertIn("a" * 32 + ".mp4", dels)
         self.assertNotIn("b" * 32 + ".mp4", dels)
         self.assertTrue(any(u.endswith("/1789/media_publish") for _, u in urls))
+
+    def test_renamed_account_shows_new_name(self):
+        s = FakeSession()
+        s.name = "planeticket504"  # 인스타그램에서 아이디를 바꿈
+        v = self.publish(s)
+        self.assertEqual(v["username"], "planeticket504")
+        self.assertEqual(json.loads(self.cfg.read_text(encoding="utf-8"))["kr"]["username"], "planeticket504")  # 다음부터는 새 아이디
+        row = json.loads([kw for m, u, kw in s.calls if "/rest/v1/instagram_accounts" in u][0]["data"])[0]
+        self.assertEqual(row["username"], "planeticket504")  # 폰 대시보드 표도
 
     def test_processing_error_deletes_and_explains(self):
         s = FakeSession(statuses=("ERROR",))

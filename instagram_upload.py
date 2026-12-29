@@ -291,10 +291,27 @@ def publish(session, video: bytes, caption: str, lang: str = "kr", mime: str = "
             link = _graph(session, acc, "GET", mid, {"fields": "permalink"}).get("permalink") or ""
         except InstaError:
             pass
-        return {"id": mid, "permalink": link, "username": acc.get("username") or ""}
+        return {"id": mid, "permalink": link, "username": fresh_username(session, lang, acc)}
     finally:
         if not keep:
             unstage(session, name)
+
+
+def fresh_username(session, lang: str, acc: dict) -> str:
+    """인스타그램에서 지금 아이디를 받아 온다 (아이디를 바꿔도 알림에 새 아이디가 나오게).
+    바뀌었으면 instagram_config.json 과 Supabase 표도 고쳐 둔다. 못 받으면 저장된 아이디."""
+    old = acc.get("username") or ""
+    try:
+        name = str(_graph(session, acc, "GET", acc["ig_id"], {"fields": "username"}).get("username") or "")
+    except Exception:
+        return old
+    if name and name != old:
+        try:
+            save_account(lang, {**acc, "username": name})
+            push_account(session, lang, {**acc, "username": name})
+        except Exception:
+            pass
+    return name or old
 
 
 # ---------- 처음 한 번: 토큰 넣기 ----------
