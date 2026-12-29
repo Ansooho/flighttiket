@@ -12,8 +12,9 @@
   한국어 영상(일본행)은 youtube_setup.bat, 일본어 영상(한국행)은 youtube_setup_jp.bat 으로 처음 한 번 구글 로그인을 하면
   youtube_token.json / youtube_token_jp.json 에 그 채널의 업로드 권한(갱신 토큰)이 저장되고, 그 뒤로는 매일 알아서 올립니다.
   일본어 채널 로그인이 없거나 한국어와 같은 채널이면 일본어 영상은 올리지 않고 알려 줘요(한국어 채널에 섞이지 않게).
+- 한국어 영상은 인스타그램 릴스에도 올립니다 (instagram_upload.py, 처음 한 번 instagram_setup.bat). 일본어 영상은 아직 안 올려요.
 - 다 올리면(또는 실패하면) ntfy 로 영상 링크(또는 이유)를 보냅니다.
-- 설정: settings.json 의 auto_shorts (enabled, privacy, voice, presenter, browser). 기본은 켜짐, 공개.
+- 설정: settings.json 의 auto_shorts (enabled, privacy, voice, presenter, browser, instagram). 기본은 켜짐, 공개.
 - 만든 영상은 data/auto_shorts/ 에 남습니다(업로드에 실패하면 이 파일을 직접 올릴 수 있어요).
 - PC 가 꺼져 있어도 GitHub 서버가 대신 만들어 올릴 수 있어요 (.github/workflows/daily-shorts.yml, cloud_secrets.py).
   Supabase 의 업로드 기록을 같이 봐서, 먼저 올린 쪽이 있으면 다른 쪽은 그날 올리지 않아요.
@@ -794,6 +795,13 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
 
     # 언어별 채널: 한국어(일본행)는 youtube_token.json, 일본어(한국행)는 youtube_token_jp.json
     toks = {d: load_json(token_file(d), {}) for d in ("kr", "jp")}
+    # 인스타그램 릴스: 한국어 영상만, instagram_setup.bat 을 한 번 했을 때 (settings.json 의 auto_shorts.instagram 으로 끌 수 있어요)
+    ig = None
+    if upload_on and cfg.get("instagram", True):
+        import instagram_upload as ig
+    ig_ready = {d: bool(ig and ig.account(d)) for d in ("kr", "jp")}
+    if ig and not ig_ready["kr"] and any(d == "kr" for d, _ in jobs):
+        say(f"[{DIR_NAMES['kr']}] 인스타그램 계정이 아직 없어서 릴스는 올리지 않아요 ({ig.SETUP_BAT} 를 한 번 실행하면 올려요).")
     if upload_on:
         ready = []
         for d, row in jobs:
@@ -801,14 +809,17 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
             if why:
                 say(f"[{DIR_NAMES[d]}] {why}")
                 notify(f"쇼츠 자동 업로드 준비 필요 · {DIR_NAMES[d]}", why, tags=["warning"], priority=4)
+                if ig_ready[d]:  # 유튜브는 못 올려도 인스타그램에는 올려요
+                    ready.append((d, row, False))
             else:
-                ready.append((d, row))
+                ready.append((d, row, True))
         if not ready:
             return 2
-        missing = len(ready) < len(jobs)
+        missing = sum(1 for x in ready if x[2]) < len(jobs)
         jobs = ready
     else:
         missing = False
+        jobs = [(d, row, False) for d, row in jobs]
     exe = find_browser(cfg["browser"])
     if not exe:
         msg = "크롬이나 엣지를 찾지 못해서 영상을 만들 수 없어요. settings.json 의 auto_shorts.browser 에 chrome.exe 경로를 적어 주세요."
@@ -822,7 +833,7 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
     srv = start_server(make_handler(flight_ui.Handler), (shutil.which("ffmpeg") or "") if cloud else "")
     code = 2 if missing else 0
     try:
-        for d, row in jobs:
+        for d, row, yt_ok in jobs:
             name = DIR_NAMES[d]
             what = describe(row)
             say(f"[{name}] 영상 만드는 중... ({Path(exe).name})")
@@ -845,6 +856,11 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                        tags=["warning"], priority=4)
                 continue
             if not upload_on:
+                continue
+            caption = ig.caption_of(res.get("meta") or {}) if ig_ready[d] else ""
+            if not yt_ok:
+                if not post_reel(session, ig, name, what, res, caption, out):
+                    code = 1
                 continue
             tok = toks[d]
             chn = channel_of(tok).get("title", "")
@@ -890,10 +906,29 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                 say(f"[{name}] 업로드 실패: {e}")
                 notify(f"쇼츠 업로드 실패 · {name}", f"{what}\n{e}\n영상은 PC의 data/auto_shorts/{out.name} 에 있어요.",
                        tags=["warning"], priority=4)
+            if ig_ready[d] and not post_reel(session, ig, name, what, res, caption, out):
+                code = 1
     finally:
         srv.shutdown()
         srv.server_close()
     return code
+
+
+def post_reel(session, ig, name: str, what: str, res: dict, caption: str, out: Path) -> bool:
+    """만든 영상을 인스타그램 릴스로 올리고 알림. 잘 되면 True."""
+    try:
+        say(f"[{name}] 인스타그램 릴스로 올리는 중...")
+        v = ig.publish(session, res["video"], caption, "kr", res.get("type") or "video/mp4", say=say)
+    except Exception as e:
+        say(f"[{name}] 인스타그램 업로드 실패: {e}")
+        notify(f"릴스 업로드 실패 · {name}", f"{what}\n{e}\n영상은 PC의 data/auto_shorts/{out.name} 에 있어요.",
+               tags=["warning"], priority=4)
+        return False
+    who = f"@{v['username']}" if v.get("username") else "인스타그램"
+    say(f"[{name}] 릴스 올림 ({who}): {v.get('permalink') or v.get('id')}")
+    notify(f"릴스 올렸어요 · {name}", f"{what}\n{who}" + (f" · {v['permalink']}" if v.get("permalink") else ""),
+           click=v.get("permalink") or None, tags=["camera"])
+    return True
 
 
 def main(argv=None) -> int:

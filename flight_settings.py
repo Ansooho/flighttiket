@@ -106,6 +106,7 @@ DEFAULTS = {
         "voice": "",                # 나레이션 목소리 (영상 창의 목소리 값, 예 "edge:ko-KR-InJoonNeural"). 비우면 기본
         "presenter": "auto",        # 설명하는 그림 진행자. "auto" 목소리에 맞춰, "male" 남성, "female" 여성, "off" 없음
         "browser": "",              # 영상을 만들 크롬/엣지 실행 파일 경로. 비우면 알아서 찾아요
+        "instagram": True,          # 한국어 영상을 인스타그램 릴스에도 올려요 (instagram_setup.bat 을 한 번 해야 올라가요)
     },
     # Supabase price_history 에 partial(boolean) 열을 직접 만들었을 때만 true 로 바꾸세요.
     # false 면 부분 결과 표시는 올리지 않습니다(열이 없는 테이블에 보내면 업로드가 실패하므로).
@@ -258,6 +259,7 @@ def _check_auto_shorts(raw, base):
         "voice": lambda v: v.strip() if isinstance(v, str) and _VOICE_RE.fullmatch(v.strip()) else None,
         "presenter": lambda v: v if v in ("auto", "male", "female", "off") else None,
         "browser": lambda v: v.strip() if isinstance(v, str) else None,
+        "instagram": lambda v: v if isinstance(v, bool) else None,
     }
     for k, v in raw.items():
         if k.startswith("_"):

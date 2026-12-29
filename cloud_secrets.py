@@ -7,7 +7,7 @@ PC 를 꺼 둬도 GitHub 이 쇼츠를 만들어 올릴 수 있게, PC 에 있�
     python cloud_secrets.py --unpack   # GitHub 서버에서 (.github/workflows/daily-shorts.yml 이 부름): 비밀값을 다시 파일로 풉니다
 
 - 비밀값 이름은 SHORTS_SECRETS 입니다. 값은 비밀번호와 같으니 다른 곳에 붙여 넣지 마세요.
-- 유튜브 로그인이나 ElevenLabs 키를 바꾸면 cloud_setup.bat 을 다시 실행해 값을 새로 넣어야 합니다.
+- 유튜브 로그인이나 ElevenLabs 키, 인스타그램 토큰을 바꾸면 cloud_setup.bat 을 다시 실행해 값을 새로 넣어야 합니다.
 - 표준 라이브러리만 씁니다. 화면과 기록에는 비밀값을 내보내지 않습니다.
 """
 
@@ -24,10 +24,11 @@ NAME = "SHORTS_SECRETS"
 SECRETS_URL = "https://github.com/ansooho/flighttiket/settings/secrets/actions/new"
 NEEDED = {"youtube_token.json": "한국어 채널 로그인 (youtube_setup.bat)",
           "youtube_token_jp.json": "일본어 채널 로그인 (youtube_setup_jp.bat)"}
-OPTIONAL = {"shorts_config.json": "목소리·사진 키", "ntfy_config.json": "휴대폰 알림"}
+OPTIONAL = {"shorts_config.json": "목소리·사진 키", "ntfy_config.json": "휴대폰 알림",
+            "instagram_config.json": "인스타그램 릴스 (instagram_setup.bat)"}
 FILES = {**NEEDED, **OPTIONAL}
 # 이 이름의 값은 GitHub 기록에 *** 로 가려요
-HIDE = ("client_id", "client_secret", "refresh_token", "elevenlabs_api_key", "pexels_api_key", "topic", "service_key")
+HIDE = ("client_id", "client_secret", "refresh_token", "elevenlabs_api_key", "pexels_api_key", "topic", "service_key", "token")
 
 
 def read(path: Path) -> dict:
@@ -57,9 +58,11 @@ def unpack(value: str, folder: Path = HERE, env=os.environ, out=print) -> list:
         data["supabase_config.json"] = {"url": env["SUPABASE_URL"], "service_key": env["SUPABASE_SERVICE_KEY"].strip()}
     names = [n for n in (*FILES, "supabase_config.json") if isinstance(data.get(n), dict)]
     for n in names:
+        parts = [data[n], *(v for v in data[n].values() if isinstance(v, dict))]  # instagram_config.json 은 {"kr": {"token"}}
         for k in HIDE:
-            if data[n].get(k):
-                out(f"::add-mask::{data[n][k]}")
+            for part in parts:
+                if isinstance(part.get(k), str) and part[k]:
+                    out(f"::add-mask::{part[k]}")
     for n in names:
         (folder / n).write_text(json.dumps(data[n], ensure_ascii=False), encoding="utf-8")
     return names

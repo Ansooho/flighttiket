@@ -67,7 +67,8 @@
     "privacy": "public",
     "voice": "",
     "presenter": "auto",
-    "browser": ""
+    "browser": "",
+    "instagram": true
   },
   "db_upload_partial": false
 }

@@ -349,6 +349,42 @@ UPLOADS.use({
   },
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && rows.length) UPLOADS.refresh(); });
+// 인스타그램 릴스: 영상을 Supabase 저장소(공개 버킷 reels)에 잠깐 올리고, Edge Function "instagram" 이 인스타그램에 게시한 뒤 지워요.
+// 계정(토큰)은 PC 에서 instagram_setup.bat 으로 넣으면 Supabase 표 instagram_accounts 에 저장돼요. README 의 "인스타그램 릴스".
+async function igCall(body) {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) throw new Error("먼저 로그인해 주세요");
+  let res;
+  try {
+    res = await fetch(SUPABASE_URL + "/functions/v1/instagram", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + session.access_token },
+      body: JSON.stringify(body),
+    });
+  } catch { throw new Error("인스타그램 함수에 연결할 수 없어요"); }
+  if (res.status === 404) throw new Error("인스타그램 함수(instagram)가 아직 배포되지 않았어요");
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error || "인스타그램 함수 오류 " + res.status);
+  return j;
+}
+IG.use({
+  accounts: () => igCall({ action: "accounts" }),
+  post: async (blob, { lang, caption }, show) => {
+    const path = crypto.randomUUID().replaceAll("-", "") + ".mp4";
+    show("영상을 인스타그램이 받아 갈 곳에 올리는 중...");
+    const { error } = await sb.storage.from("reels").upload(path, blob, { contentType: "video/mp4", upsert: false });
+    if (error) throw new Error(/not found/i.test(error.message) ? "Supabase 저장소에 reels 버킷이 없어요 (README '인스타그램 릴스' SQL)"
+      : /too large|exceeded/i.test(error.message) ? `영상(${(blob.size / 1e6).toFixed(0)}MB)이 Supabase 저장소 한도보다 커요` : "영상을 올리지 못했어요: " + error.message);
+    const { id } = await igCall({ action: "start", lang, path, caption });
+    for (let s = 10; s <= 600; s += 10) { // 10초마다 최대 10분
+      await new Promise((ok) => setTimeout(ok, 10000));
+      show(`인스타그램이 영상을 처리하는 중... ${s}초 (창을 닫지 마세요)`);
+      const c = await igCall({ action: "check", lang, id, path });
+      if (c.done) return c;
+    }
+    throw new Error("10분이 지나도 인스타그램 처리가 끝나지 않았어요. 잠시 뒤 인스타그램 앱에서 확인해 주세요");
+  },
+});
 const ytMake = window.ytMake; // 유튜브 업로드까지 붙은 영상 만들기 (ui/shorts.js, PC 검색 화면과 같이 씀)
 
 // 나레이션: 1) Supabase Edge Function "tts" (폰에서도 됨)  2) 안 되면 PC 로컬 서버(flight_ui.py)

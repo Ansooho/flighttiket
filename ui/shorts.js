@@ -2494,7 +2494,83 @@ window.UPLOADS = (() => {
       },
     };
   })();
-  // SHORTS.make 에 유튜브 로그인(녹화 전)과 업로드(완성 후)를 붙인 것. 두 화면은 이걸로 영상을 만들어요.
+  // ===== 인스타그램 릴스 업로드 =====
+  // 페이지가 IG.use({ accounts() -> {kr: {username} | null, jp}, post(blob, {lang, caption}, show) -> {permalink, username} }) 로
+  // 올리는 방법을 알려 줘요. 폰 대시보드는 Supabase(저장소 + Edge Function "instagram"), PC 검색 화면은 flight_ui.py 의 /api/instagram.
+  // 지금은 한국어 영상(한국 출발 일본행)만 올려요. 순위(TOP 5) 영상과 목소리가 빠진 영상은 버튼을 눌러야 올라가요.
+  const IG = (() => {
+    const g = (id) => document.getElementById(id), LANGS = ["kr"], AUTO_KEY = "ig_auto";
+    const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+    const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    const dirOf = (r) => (SHORTS.toKorea(r) ? "jp" : "kr");
+    let back = null, acc = null, cur = null;
+    const msg = (t, html) => { const m = g("ig-msg"); if (!m) return; if (html) m.innerHTML = t; else m.textContent = t; };
+    const who = (lang) => (acc && acc[lang] && acc[lang].username ? "@" + acc[lang].username : "");
+    // 유튜브 제목·설명으로 릴스 설명글 (#Shorts 는 빼고, 해시태그 30개·2,200자까지). instagram_upload.py 의 caption_of 와 같게
+    function caption(m) {
+      const sn = (m && m.snippet) || {}, strip = (t) => String(t || "").replace(/\s*#Shorts\b/gi, "").trim();
+      let n = 0, t = [strip(sn.title), strip(sn.description)].filter(Boolean).join("\n\n").replace(/#[^\s#]+/g, (h) => (++n > 30 ? "" : h));
+      return t.length > 2200 ? t.slice(0, 2199) + "…" : t;
+    }
+    function ui() { // 영상 창의 유튜브 칸 아래에 인스타그램 줄을 넣어요 (PC 화면과 폰 대시보드 둘 다)
+      const m = g("yt-msg"); if (!m || g("ig")) return;
+      const d = document.createElement("div"); d.id = "ig"; d.style.cssText = "display:grid;gap:4px;margin-top:6px";
+      d.innerHTML = '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><label><input type="checkbox" id="ig-auto"> 완성되면 인스타그램 릴스에도 올리기 (한국어 영상)</label>'
+        + '<button type="button" id="ig-up" hidden>📷 인스타그램 업로드</button></div><div id="ig-msg" style="min-height:1.3em"></div>';
+      m.after(d);
+      g("ig-auto").checked = ls.get(AUTO_KEY) === "1";
+      g("ig-auto").addEventListener("change", () => ls.set(AUTO_KEY, g("ig-auto").checked ? "1" : "0"));
+      g("ig-up").addEventListener("click", () => cur && send(cur));
+    }
+    async function loadAcc() { try { acc = (await back.accounts()) || {}; } catch (e) { acc = { err: e.message }; } return acc; }
+    async function send(job) {
+      if (!job.blob || job.busy) return;
+      const b = g("ig-up"); job.busy = true; if (b) b.hidden = true;
+      const show = (t) => { if (job === cur) msg("📷 " + t); };
+      try {
+        if (!/mp4|quicktime/.test(job.blob.type || "")) throw new Error("이 브라우저는 WebM 으로 녹화해서 인스타그램에 올릴 수 없어요 (MP4 만 받아요). 크롬을 최신으로 올려 주세요");
+        show("인스타그램에 올리는 중... (처리까지 몇 분 걸릴 수 있어요. 창을 닫지 마세요)");
+        const v = await back.post(job.blob, { lang: job.lang, caption: caption(window.YT._meta(job.row)) }, show);
+        job.done = true;
+        if (job === cur) msg(`✅ 인스타그램 ${esc(v.username ? "@" + v.username : who(job.lang))} 릴스에 올렸어요` + (v.permalink ? ` · <a href="${esc(v.permalink)}" target="_blank" rel="noopener">보기</a>` : ""), true);
+      } catch (e) {
+        if (job === cur) { msg("⚠ 인스타그램 업로드 실패: " + e.message); if (b) { b.textContent = "📷 인스타그램 다시 올리기"; b.hidden = false; } }
+      } finally { job.busy = false; }
+    }
+    return {
+      use(b) { back = b; ui(); loadAcc(); },
+      // "동영상 만들기"를 누른 순간: 지금 기록으로 같은 가격에 이미 올린 항공권인지 봐 둬요 (유튜브에 올라가면 기록이 바뀌어서)
+      start(row) {
+        if (!back || !g("ig")) return;
+        const lang = dirOf(row), d = row.top ? null : window.UPLOADS.find(row);
+        cur = { row, lang, dupe: !!(d && d.same) };
+        const b = g("ig-up"); b.hidden = true; b.textContent = "📷 인스타그램 업로드";
+        if (!LANGS.includes(lang)) { msg("일본어 영상은 인스타그램에 올리지 않아요."); return; }
+        msg("");
+        loadAcc().then((a) => {
+          if (!cur || cur.row !== row || who(lang)) return;
+          msg(a && a.err ? "⚠ 인스타그램 계정을 확인하지 못했어요: " + a.err : "인스타그램 계정이 아직 없어요. PC에서 instagram_setup.bat 을 한 번 실행해 주세요 (README '인스타그램 릴스').");
+        });
+      },
+      finished(blob, info = {}) {
+        const job = cur; if (!job || !back || !LANGS.includes(job.lang)) return;
+        job.blob = blob;
+        if (!who(job.lang)) return; // 계정이 없으면 위 안내만
+        const auto = g("ig-auto").checked, b = g("ig-up");
+        if (auto && !job.row.top && !info.silent && !info.missing && !job.dupe) return send(job);
+        if (auto) msg(job.row.top ? "순위 영상은 확인하고 버튼을 눌러야 인스타그램에 올라가요."
+          : job.dupe ? "같은 가격으로 이미 올린 항공권이라 인스타그램 자동 업로드는 건너뛰었어요."
+          : `${info.silent ? "목소리가 없는" : "목소리가 일부 빠진"} 영상이라 인스타그램 자동 업로드는 하지 않았어요.`);
+        b.hidden = false;
+      },
+      _caption: caption, _cur: () => cur, // 점검용
+    };
+  })();
+  window.IG = IG;
+  // SHORTS.make 에 유튜브 로그인(녹화 전)과 업로드(완성 후), 인스타그램 릴스 업로드를 붙인 것. 두 화면은 이걸로 영상을 만들어요.
   window.YT = YT; // 점검용 (업로드 기록 보기 등)
-  window.ytMake = (row, hooks) => SHORTS.make(row, { ...hooks, before: YT.start(row, hooks.uploaded), done: (b, info) => YT.finished(b, info), again: () => window.ytMake(row, hooks) });
+  window.ytMake = (row, hooks) => {
+    IG.start(row);
+    return SHORTS.make(row, { ...hooks, before: YT.start(row, hooks.uploaded), done: (b, info) => { YT.finished(b, info); IG.finished(b, info); }, again: () => window.ytMake(row, hooks) });
+  };
 })();
