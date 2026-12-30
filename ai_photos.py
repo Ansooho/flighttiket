@@ -3,7 +3,7 @@
 """
 쇼츠 배경을 OpenAI 이미지 모델(GPT Image)로 만들어요. 도착 도시마다 랜드마크가 보이는 세로 그림을 만들어 PC 에 모아 두고 다시 써요.
 
-    python ai_photos.py --setup      # openai_setup.bat 이 부름: OpenAI API 키를 shorts_config.json 에 저장 (화면에 안 보여요)
+    python ai_photos.py --setup      # openai_setup.bat 이 부름: 복사해 둔 OpenAI API 키를 shorts_config.json 에 저장 (화면에는 앞뒤 몇 글자만)
     python ai_photos.py --fill KIX   # (선택) 그 도시 그림을 미리 만들어 두기
 
 - 키: shorts_config.json 의 openai_api_key (git 에 안 올라가요). GitHub 서버는 cloud_setup.bat 으로 옮긴 SHORTS_SECRETS 에서 받아요.
@@ -305,10 +305,36 @@ def read_file(arr: str, name: str, folder: Path = None):
         return None
 
 
+KEY_RE = re.compile(r"sk-[A-Za-z0-9_-]{20,400}")
+
+
+def find_key(text: str) -> str:
+    """붙여 넣거나 복사한 글에서 OpenAI 키만 골라요. 띄어쓰기·따옴표·보이지 않는 글자가 섞이거나, 메모장에서 두 줄로
+    나뉘어 복사돼도 돼요 (예: 'OPENAI_API_KEY=sk-...'). 키가 없으면 ""."""
+    raw = re.sub(r"[\u200b-\u200d\ufeff]", "", str(text or ""))
+    m = KEY_RE.search(re.sub(r"[\r\n]+", "", raw))  # 줄바꿈으로 끊긴 키를 이어요
+    return m.group(0) if m and len(m.group(0)) >= 30 else ""
+
+
+def describe(text: str) -> str:
+    """키를 못 찾았을 때, 받은 글이 어떤 모양이었는지 (키 값은 보여 주지 않아요)."""
+    raw = str(text or "")
+    if not raw.strip():
+        return "아무 글자도 들어오지 않았어요"
+    bad = sum(1 for ch in raw if ord(ch) < 32 and ch not in "\r\n\t")
+    head = raw.strip()[:3]
+    return f"{len(raw.strip())}글자가 들어왔는데 sk- 로 시작하는 키가 아니에요" + (f" (맨 앞 3글자: {head})" if not head.startswith("sk") else "") + \
+        (f", 보이지 않는 글자 {bad}개 (Ctrl+V 가 글자로 들어간 것 같아요)" if bad else "")
+
+
+def masked(key: str) -> str:
+    return f"{key[:8]}…{key[-4:]} ({len(key)}글자)"
+
+
 def save_key(key: str, path: Path = None) -> None:
-    """키를 shorts_config.json 에 저장. 다른 설정은 그대로 둬요. 모양이 이상하면 ValueError."""
-    key = (key or "").strip()
-    if not re.fullmatch(r"sk-[A-Za-z0-9_-]{20,300}", key):
+    """키를 shorts_config.json 에 저장. 다른 설정은 그대로 둬요. 키를 못 찾으면 ValueError."""
+    key = find_key(key)
+    if not key:
         raise ValueError("키 모양이 맞지 않아요. OpenAI 의 API keys 화면에서 sk- 로 시작하는 키 전체를 복사해 주세요.")
     path = path or CONFIG
     try:
@@ -324,33 +350,67 @@ def save_key(key: str, path: Path = None) -> None:
 
 
 def check_key(key: str, opener=urllib.request.urlopen) -> str:
-    """키가 되는지 돈 들지 않는 요청(모델 목록)으로 확인. 문제없으면 "", 아니면 이유."""
+    """키가 되는지 돈 들지 않는 요청(모델 목록)으로 확인. 문제없으면 "", 아니면 이유.
+    권한을 줄인 키(Restricted)는 모델 목록을 못 볼 수 있어서, 그때는 키 자체는 맞는 것으로 봐요."""
     req = urllib.request.Request("https://api.openai.com/v1/models", headers={"Authorization": "Bearer " + key})
     try:
         with opener(req, timeout=20):
             return ""
     except urllib.error.HTTPError as e:
-        return str(_error(e))
+        err = _error(e)
+        if e.code in (401, 403) and re.search(r"insufficient permissions|missing scopes", str(err), re.I):
+            return ""
+        return str(err)
     except Exception as e:
         return f"OpenAI 에 연결하지 못했어요 ({type(e).__name__})"
 
 
-def setup() -> int:
-    print("OpenAI API 키를 붙여 넣고 Enter 를 누르세요. (붙여 넣어도 화면에는 안 보여요. 마우스 오른쪽 클릭이나 Ctrl+V)")
-    key = getpass.getpass("키: ").strip()
+def clipboard() -> str:
+    """윈도우 클립보드의 글 (못 읽으면 "")."""
+    if sys.platform != "win32":
+        return ""
+    import subprocess
     try:
-        save_key(key)
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"], capture_output=True, timeout=15)
+        return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def setup(read_clip=clipboard, ask=getpass.getpass, out=print, check=check_key, path: Path = None) -> int:
+    out("1) OpenAI 의 API keys 화면(또는 키를 적어 둔 메모장)에서 sk- 로 시작하는 키를 복사하세요 (Ctrl+C).")
+    ask("2) 복사했으면 여기서 Enter 만 누르세요. ")
+    clip = read_clip()
+    key = find_key(clip)
+    if key:
+        out(f"복사한 키를 찾았어요: {masked(key)}")
+    else:
+        if clip.strip():
+            out("복사한 글에서 키를 못 찾았어요: " + describe(clip))
+        out("키를 여기에 붙여 넣고 Enter 를 누르세요. 마우스 오른쪽 클릭이 가장 확실해요. (붙여 넣어도 화면에는 안 보여요)")
+        typed = ask("키: ")
+        key = find_key(typed)
+        if not key:
+            out("키를 못 찾았어요: " + describe(typed))
+            out("키를 다시 복사한 뒤 이 창을 닫고 openai_setup.bat 을 다시 실행해 주세요.")
+            return 1
+        out(f"키를 받았어요: {masked(key)}")
+    try:
+        save_key(key, path)
     except ValueError as e:
-        print(e)
+        out(str(e))
         return 1
-    print("shorts_config.json 에 저장했어요. 키가 되는지 확인하는 중... (돈이 들지 않는 확인이에요)")
-    why = check_key(key)
+    out("shorts_config.json 에 저장했어요. 키가 되는지 확인하는 중... (돈이 들지 않는 확인이에요)")
+    why = check(key)
     if why:
-        print("저장은 했지만 확인이 안 됐어요:", why)
-        print("OpenAI 화면에서 키와 결제(크레딧)를 확인한 뒤 다시 실행해 주세요.")
+        out("저장은 했지만 확인이 안 됐어요: " + why)
+        if "401" in why:
+            out("OpenAI 가 이 키를 모른다고 해요. 키가 지워졌거나 일부만 복사됐을 수 있어요. API keys 화면에서 새 키를 만들어 다시 해 주세요.")
+        else:
+            out("OpenAI 화면에서 결제(크레딧)와 키를 확인한 뒤 다시 실행해 주세요.")
         return 1
-    print("키가 잘 돼요. 이제 쇼츠 배경을 AI 그림으로 만들어요. 키가 안 되면 예전처럼 사진을 써요.")
-    print("GitHub 서버(PC 꺼져 있을 때)에서도 쓰려면 cloud_setup.bat 을 한 번 다시 실행하세요.")
+    out("키가 잘 돼요. 이제 쇼츠 배경을 AI 그림으로 만들어요. 키가 안 되면 예전처럼 사진을 써요.")
+    out("GitHub 서버(PC 꺼져 있을 때)에서도 쓰려면 cloud_setup.bat 을 한 번 다시 실행하세요.")
     return 0
 
 

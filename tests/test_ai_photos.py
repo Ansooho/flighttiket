@@ -116,6 +116,41 @@ class AiPhotosTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ai_photos.save_key("hello", path)
 
+    def test_find_key_cleans_paste(self):
+        k = "sk-proj-" + "Ab_9-" * 30
+        for text in (k, f"  {k}\r\n", f'"{k}"', f"OPENAI_API_KEY={k}", k[:60] + "\r\n" + k[60:], "\u200b" + k):
+            self.assertEqual(ai_photos.find_key(text), k, repr(text[:20]))
+        for text in ("", "\x16", "hello", "sk-short"):
+            self.assertEqual(ai_photos.find_key(text), "")
+        self.assertIn("보이지 않는 글자 1개", ai_photos.describe("\x16"))
+        self.assertEqual(ai_photos.describe(""), "아무 글자도 들어오지 않았어요")
+
+    def test_setup_reads_clipboard_then_falls_back(self):
+        k = "sk-proj-" + "x" * 150
+        path = self.dir / "shorts_config.json"
+        lines = []
+        rc = ai_photos.setup(read_clip=lambda: k + "\r\n", ask=lambda *_: "", out=lines.append, check=lambda key: "", path=path)
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["openai_api_key"], k)
+        self.assertFalse(any(k in l for l in lines))  # 키 전체는 화면에 안 나와요
+        # 클립보드에 없으면 붙여 넣기로 (Ctrl+V 가 글자로만 들어오면 이유를 알려 줘요)
+        lines = []
+        answers = iter(["", "\x16"])
+        rc = ai_photos.setup(read_clip=lambda: "", ask=lambda *_: next(answers), out=lines.append, check=lambda key: "", path=path)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any("Ctrl+V" in l for l in lines), lines)
+        answers = iter(["", " " + k + " "])
+        self.assertEqual(ai_photos.setup(read_clip=lambda: "", ask=lambda *_: next(answers), out=lines.append, check=lambda key: "", path=path), 0)
+
+    def test_check_key_accepts_restricted_keys(self):
+        def scoped(req, timeout):
+            raise urllib.error.HTTPError("u", 401, "no", {}, io.BytesIO(b'{"error":{"message":"You have insufficient permissions for this operation. Missing scopes: api.model.read"}}'))
+        self.assertEqual(ai_photos.check_key("sk-x", scoped), "")
+
+        def wrong(req, timeout):
+            raise urllib.error.HTTPError("u", 401, "no", {}, io.BytesIO(b'{"error":{"message":"Incorrect API key provided"}}'))
+        self.assertIn("401", ai_photos.check_key("sk-x", wrong))
+
     def test_every_city_has_scenes(self):
         for code in ("KIX", "FUK", "NRT", "HND", "CTS", "OKA", "NGO", "OIT", "KMJ", "UKB", "HIJ", "FSZ", "MYJ", "TAK", "KOJ", "KKJ",
                      "SDJ", "HSG", "YGJ", "ICN", "GMP", "PUS", "TAE", "CJJ"):
