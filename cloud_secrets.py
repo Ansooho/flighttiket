@@ -21,7 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 NAME = "SHORTS_SECRETS"
-SECRETS_URL = "https://github.com/ansooho/flighttiket/settings/secrets/actions/new"
+SECRETS_URL = "https://github.com/ansooho/flighttiket/settings/secrets/actions"  # 목록 화면 (처음이면 새로 만들고, 있으면 고쳐요)
 NEEDED = {"youtube_token.json": "한국어 채널 로그인 (youtube_setup.bat)",
           "youtube_token_jp.json": "일본어 채널 로그인 (youtube_setup_jp.bat)"}
 OPTIONAL = {"shorts_config.json": "목소리·사진·AI 그림 키", "ntfy_config.json": "휴대폰 알림",
@@ -90,10 +90,15 @@ def main() -> int:
     except (OSError, subprocess.CalledProcessError):
         print("\n클립보드에 복사하지 못했어요. 이 화면을 캡처해서 알려 주세요.")
         return 1
-    print(f"\n클립보드에 복사했어요. 이제 열리는 GitHub 화면에서")
-    print(f"  1) Name 칸에 {NAME}")
-    print("  2) Secret 칸에 Ctrl+V")
-    print("  3) Add secret 을 누르세요.")
+    print(f"\n클립보드에 복사했어요. 이제 열리는 GitHub 화면(Repository secrets 목록)에서")
+    print(f"  ■ 목록에 {NAME} 이 이미 있으면 (보통은 이쪽):")
+    print("     1) 그 줄 오른쪽의 연필 모양(Update) 버튼")
+    print("     2) Value 칸에 Ctrl+V")
+    print("     3) Update secret 을 누르세요.")
+    print(f"  ■ 목록에 {NAME} 이 없으면 (처음 한 번):")
+    print(f"     1) New repository secret → Name 칸에 {NAME}")
+    print("     2) Secret 칸에 Ctrl+V → Add secret")
+    print(f"\n'이미 있다(already exists)'고 나오면 새로 만들지 말고 위의 연필 버튼으로 고쳐 주세요.")
     print("\n복사된 값은 비밀번호와 같아요. 채팅이나 다른 곳에는 붙여 넣지 마세요.")
     webbrowser.open(SECRETS_URL)
     return 0
