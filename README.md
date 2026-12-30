@@ -635,8 +635,9 @@ create policy "signed-in add shorts_uploads" on public.shorts_uploads for insert
 OpenAI 키를 넣으면 쇼츠 배경을 Pexels 사진 대신 **AI가 그린 도시 그림**으로 만듭니다. 오사카는 도톤보리·오사카성, 서울은 경복궁·남산타워처럼
 도착 도시를 한눈에 알아볼 랜드마크가 들어간 엽서 같은 세로 그림이고, 글자·상표·로고는 넣지 않게 합니다(상표를 AI가 다시 그리면 수익 영상에 문제가 될 수 있어서).
 
-**처음 한 번 (PC):** `openai_setup.bat`을 더블클릭하고, OpenAI의 API keys 화면에서 복사한 키(`sk-`로 시작)를 붙여 넣고 Enter를 누르세요.
-붙여 넣어도 화면에는 안 보입니다. 키는 이 PC의 `shorts_config.json`(`openai_api_key`)에만 저장되고, 돈이 들지 않는 확인을 한 번 합니다.
+**처음 한 번 (PC):** OpenAI의 API keys 화면(또는 키를 적어 둔 메모장)에서 키(`sk-`로 시작)를 Ctrl+C로 복사한 뒤 `openai_setup.bat`을 더블클릭하고 Enter만 누르세요.
+복사해 둔 키를 알아서 읽고, 화면에는 앞뒤 몇 글자만 보여 줍니다. 복사한 글에 키가 없으면 붙여 넣으라고 묻는데, 그때는 마우스 오른쪽 클릭으로 붙여 넣는 것이 가장 확실합니다.
+키는 이 PC의 `shorts_config.json`(`openai_api_key`)에만 저장되고, 돈이 들지 않는 확인을 한 번 합니다.
 GitHub 서버(PC 없이 쇼츠 올리기)에서도 쓰려면 그다음 `cloud_setup.bat`을 다시 실행해 `SHORTS_SECRETS` 값을 바꿔 주세요.
 
 - **키가 없거나 실패하면:** 예전처럼 Pexels → 위키미디어 공용 → 그림 배경 순서로 씁니다. 그래서 매일 자동 영상은 멈추지 않습니다.
