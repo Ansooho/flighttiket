@@ -288,6 +288,19 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   // 5) Pexels 가 모자라면 위키미디어로 채워요
   r = await S._getPhotos(row, async () => [{ url: "https://px/1", by: "P1" }], 4, wiki);
   assert.strictEqual(r.src, "both"); assert.strictEqual(r.photos.length, 4);
+  // 5-1) AI 그림(hooks.aiPhotos)이 있으면 먼저, 모자라면 Pexels 로 채우고, 실패하면 Pexels 만
+  const px = async (q) => [1, 2, 3, 4, 5].map((i) => ({ url: `https://px/${q}/${i}`, by: "P" + i }));
+  let aiArr = "";
+  r = await S._getPhotos(row, px, 4, wiki, async (arr) => { aiArr = arr; return [1, 2, 3, 4, 5, 6].map((i) => ({ url: `/api/ai_photo/KIX/${i}.jpg`, by: "OpenAI" })); });
+  assert.deepStrictEqual([aiArr, r.src, r.photos.length, r.photos.every((p) => p.src === "ai")], ["KIX", "ai", 4, true]);
+  r = await S._getPhotos(row, px, 4, wiki, async () => [{ url: "/api/ai_photo/KIX/1.jpg", by: "OpenAI" }]);
+  assert.deepStrictEqual([r.src, r.photos.length, r.kinds.sort()], ["both", 4, ["ai", "pexels"]]);
+  let ac = S._credits(r.photos);
+  assert(ac.ai && ac.short.includes("AI image (OpenAI)") && ac.short.includes("Pexels: ") && !ac.short.includes("OpenAI,") && ac.long.includes("AI로 만든 이미지"), JSON.stringify(ac));
+  assert(S._credits(r.photos, true).long.includes("AIで生成"));
+  r = await S._getPhotos(row, px, 4, wiki, async () => { throw new Error("OpenAI 키가 없어요"); });
+  assert.deepStrictEqual([r.src, r.photos.length, r.aerr], ["pexels", 4, "OpenAI 키가 없어요"]);
+  assert(!S._credits(r.photos).ai);
   // 6) 둘 다 안 되면 사진 없이, 두 이유를 다 돌려줘요
   r = await S._getPhotos(row, undefined, 4, async () => { throw new Error("검색 오류 503"); });
   assert.strictEqual(r.photos.length, 0); assert(r.err && r.cerr === "검색 오류 503");
@@ -428,6 +441,9 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   assert(jm.description.includes("約10,360円（₩98,000）") && jm.description.includes("為替レート") && jm.description.includes("skyscanner.jp/transport/flights/fuk/icn"), jm.description);
   assert(!/[가-힣]/.test(jm.title + jm.description), "일본어 설명에 한글: " + jm.description);
   assert.strictEqual(jm.defaultLanguage, "ja"); assert.strictEqual(jm.defaultAudioLanguage, "ja"); assert(jm.tags.includes("韓国旅行"));
+  assert.strictEqual(T._meta(row).status.containsSyntheticMedia, undefined); // AI 그림을 쓴 영상만 합성 콘텐츠로 알려요
+  assert.strictEqual(T._meta({ ...row, ai: true }).status.containsSyntheticMedia, true);
+  assert.strictEqual(T._meta({ ...jrow, ai: true }).status.containsSyntheticMedia, true);
   const km = T._meta(row).snippet; assert.strictEqual(km.defaultLanguage, "ko"); assert(km.title.startsWith("인천→오사카 왕복 198,000원"), km.title);
   // 싼 이유가 있으면 제목 맨 앞에, 없으면 맨 뒤에
   assert(T._meta({ ...row, tagline: "평균보다 24% 저렴", lead: true }).snippet.title.startsWith("평균보다 24% 저렴! 인천→오사카 왕복 198,000원"));

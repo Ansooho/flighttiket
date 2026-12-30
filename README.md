@@ -45,7 +45,7 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 | `top_shorts.py`, `ui/top.js` | **TOP 5 영상** 탭. 출발 주별 최저가 순위를 뽑고, 가격을 다시 확인하고, 영상을 만들어 직접 올립니다(아래 "주간 TOP 5 영상"). |
 | `ui/board.js` | 결과 표를 거르는 조건(공항, 숙박일수, 최대 금액, 검색 기간, 날짜별 최저가, 오늘 검색한 것만, 기준 이하만, 정렬). PC 검색 화면과 폰 대시보드가 이 파일 하나를 같이 써서 같은 조건에 같은 결과가 나옵니다. |
 | `ui/shorts.js` | 쇼츠 영상(장면, 자막, 사진 배경, 나레이션)을 만들고 유튜브에 올리는 코드. PC 검색 화면과 폰 대시보드가 이 파일 하나를 같이 씁니다. |
-| `shorts_config.example.json` | 쇼츠용 ElevenLabs·Pexels 키 설정 예시. `shorts_config.json`으로 복사해서 씁니다. |
+| `shorts_config.example.json` | 쇼츠용 ElevenLabs·Pexels·OpenAI 키 설정 예시. `shorts_config.json`으로 복사해서 씁니다. |
 | `start_flight_ui.vbs` | 검은 cmd 창 없이 화면을 켜는 실행 파일 (평소엔 이것). 하는 일은 bat 과 같고, 실제 작업은 `launch_flight_ui.pyw` 가 합니다. |
 | `stop_flight_ui.vbs` | 창 없이 켠 화면을 끕니다. 화면의 [프로그램 끄기] 버튼과 같습니다. |
 | `start_flight_ui.bat` | 윈도우용 실행 파일 (cmd 창에 진행 기록이 보여서 문제 생겼을 때 확인용). 예전 화면을 끄고, GitHub에서 최신 코드를 받고, edge-tts를 설치·업데이트한 뒤 화면을 엽니다. |
@@ -54,6 +54,7 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 | `daily_search_setup.bat`, `daily_search_off.bat` | 위 자동 검색을 윈도우 작업 스케줄러에 등록하거나 지웁니다. |
 | `auto_shorts.py`, `ui/auto.html`, `ui/auto.js` | 자동 검색이 끝나면 일본행·한국행 최저가 한 장씩 쇼츠를 만들어 유튜브에 올리고 휴대폰으로 알립니다(아래 "쇼츠 자동 업로드"). |
 | `youtube_setup.bat`, `youtube_setup_jp.bat`, `auto_shorts_now.bat` | 위 자동 업로드용 구글 로그인을 처음 한 번 하거나(한국어 채널, 일본어 채널), 오늘 몫 쇼츠를 지금 바로 만듭니다. |
+| `ai_photos.py`, `openai_setup.bat` | 쇼츠 배경을 OpenAI 이미지 모델(GPT Image)로 만들어 도시별로 모아 두고 다시 씁니다. 처음 한 번 키를 넣습니다(아래 "쇼츠 배경 AI 그림"). |
 | `cloud_secrets.py`, `cloud_setup.bat` | PC의 로그인 정보를 GitHub 비밀값 하나로 옮겨서 PC 없이도 쇼츠가 올라가게 합니다(아래 "PC 없이 쇼츠 올리기"). |
 | `instagram_upload.py`, `instagram_setup.bat` | 한국어 쇼츠를 인스타그램 릴스로도 올립니다. 처음 한 번 토큰을 넣습니다(아래 "인스타그램 릴스"). |
 | `supabase/functions/instagram` | 폰 대시보드에서 만든 영상을 인스타그램 릴스로 올리는 Supabase Edge Function. |
@@ -628,6 +629,31 @@ create policy "signed-in add shorts_uploads" on public.shorts_uploads for insert
 
 - `ELEVENLABS_API_KEY` (선택: `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL`, `ELEVENLABS_SPEED`)
 - `PEXELS_API_KEY`
+
+### 쇼츠 배경 AI 그림 (OpenAI GPT Image)
+
+OpenAI 키를 넣으면 쇼츠 배경을 Pexels 사진 대신 **AI가 그린 도시 그림**으로 만듭니다. 오사카는 도톤보리·오사카성, 서울은 경복궁·남산타워처럼
+도착 도시를 한눈에 알아볼 랜드마크가 들어간 엽서 같은 세로 그림이고, 글자·상표·로고는 넣지 않게 합니다(상표를 AI가 다시 그리면 수익 영상에 문제가 될 수 있어서).
+
+**처음 한 번 (PC):** `openai_setup.bat`을 더블클릭하고, OpenAI의 API keys 화면에서 복사한 키(`sk-`로 시작)를 붙여 넣고 Enter를 누르세요.
+붙여 넣어도 화면에는 안 보입니다. 키는 이 PC의 `shorts_config.json`(`openai_api_key`)에만 저장되고, 돈이 들지 않는 확인을 한 번 합니다.
+GitHub 서버(PC 없이 쇼츠 올리기)에서도 쓰려면 그다음 `cloud_setup.bat`을 다시 실행해 `SHORTS_SECRETS` 값을 바꿔 주세요.
+
+- **키가 없거나 실패하면:** 예전처럼 Pexels → 위키미디어 공용 → 그림 배경 순서로 씁니다. 그래서 매일 자동 영상은 멈추지 않습니다.
+  AI 그림이 모자라면 남은 자리는 Pexels 사진으로 채웁니다.
+- **비용:** 1024×1536, medium 품질 한 장에 약 $0.03~0.04입니다. 만든 그림은 `data/ai_photos/<도착 공항>/`에 모아 두고 다시 씁니다.
+  처음 그 도시 영상을 만들 때 5장을 만들고, 그 뒤로는 하루에 도시마다 한 장만 새로 더합니다(도시마다 30장까지). 매일 두 편이면 하루 약 2장, 하루 $0.1 이하입니다.
+  하루에 새로 만드는 장수는 모든 도시를 합쳐 20장까지입니다(`openai_daily_max`). GitHub 서버는 만든 그림을 GitHub 캐시에 두고 다음 날 다시 씁니다.
+- **미리 만들어 두기 (선택):** `python ai_photos.py --fill KIX FUK` 처럼 공항 코드를 주면 그 도시 그림 5장을 미리 만듭니다.
+- **유튜브 표시:** AI 그림을 쓴 영상은 올릴 때 유튜브의 "변경되거나 합성된 콘텐츠"(`containsSyntheticMedia`)로 알리고, 영상 맨 아래와 설명란에 "AI로 만든 이미지(OpenAI)"를 적습니다.
+- **폰 대시보드**의 동영상 만들기는 아직 Pexels 사진을 씁니다.
+
+| 항목 | 설명 |
+|---|---|
+| `openai_api_key` | OpenAI 키. `openai_setup.bat`이 넣어 줍니다. |
+| `openai_image_model` | 기본 `gpt-image-2.6-flare`. |
+| `openai_image_quality` | 기본 `medium` (`low`는 더 싸고 거칠고, `high`는 더 비쌉니다). |
+| `openai_daily_max` | 하루에 새로 만드는 최대 장수. 기본 20. |
 
 ## Supabase 설정
 

@@ -55,6 +55,14 @@ jobs:
           sudo apt-get install -y -qq fonts-noto-cjk fonts-noto-color-emoji ffmpeg
           pip install -q requests pandas edge-tts
 
+      # AI 배경 그림(ai_photos.py)은 만들 때마다 돈이 들어서, 만든 그림을 다음 날에도 다시 써요 (GitHub 캐시, 저장소에는 안 올라가요)
+      - name: AI 배경 그림 불러오기
+        uses: actions/cache@v4
+        with:
+          path: data/ai_photos
+          key: ai-photos-${{ github.run_id }}
+          restore-keys: ai-photos-
+
       - name: DB 가격 받기
         run: python db_sync.py --pull
 

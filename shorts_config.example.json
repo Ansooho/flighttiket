@@ -4,5 +4,9 @@
   "elevenlabs_voice_id": "",
   "elevenlabs_model": "eleven_multilingual_v2",
   "elevenlabs_speed": 1.05,
-  "pexels_api_key": ""
+  "pexels_api_key": "",
+  "openai_api_key": "",
+  "openai_image_model": "gpt-image-2.6-flare",
+  "openai_image_quality": "medium",
+  "openai_daily_max": 20
 }

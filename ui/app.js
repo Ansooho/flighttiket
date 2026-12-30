@@ -459,6 +459,11 @@
       catch { throw new Error("나레이션 서버에 연결할 수 없어요. start_flight_ui.bat 으로 로컬 서버를 켜 주세요."); }
       return SHORTS.readTts(res);
     },
+    aiPhotos: async (arr) => { // 도착 도시의 AI 배경 그림 (OpenAI 키가 없으면 501 → Pexels 사진을 써요)
+      const res = await fetch("/api/ai_photos?arr=" + encodeURIComponent(arr || "")), j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || "AI 그림 서버 오류 " + res.status);
+      return j.photos || [];
+    },
     photos: async (q) => {
       const res = await fetch("/api/photos?q=" + encodeURIComponent(q)), j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || "사진 서버 오류 " + res.status);
