@@ -50,6 +50,7 @@ import db_sync  # noqa: E402  GitHub 의 매일 검색이 DB 에 올린 가격 �
 import shorts_log  # noqa: E402  유튜브에 올린 쇼츠 기록
 import top_shorts  # noqa: E402  주간 TOP 5 영상 화면
 import instagram_upload  # noqa: E402  쇼츠를 인스타그램 릴스로도 올리기
+import ai_photos  # noqa: E402  쇼츠 배경을 OpenAI 그림으로 (키가 없으면 Pexels 사진)
 
 
 # ------------------------------------------------------------------------------
@@ -324,7 +325,7 @@ def config() -> dict:
 _TTS_CACHE = {}
 _TTS_ERR = ""
 
-# 쇼츠용 API 키 (ElevenLabs 나레이션, Pexels 여행지 사진). shorts_config.example.json 을 복사해 만드세요.
+# 쇼츠용 API 키 (ElevenLabs 나레이션, Pexels 여행지 사진, OpenAI 배경 그림). shorts_config.example.json 을 복사해 만드세요.
 SHORTS_CONFIG = BASE / "shorts_config.json"
 ELEVEN_VOICE = "ZYyPb36rFIFpnxQWM6MO"   # 기본 목소리 (Voice Library 의 한국어 아나운서 'Min-woo', 유료 요금제 필요). shorts_config.json 에서 바꿀 수 있어요.
 ELEVEN_MODEL = "eleven_multilingual_v2"
@@ -672,6 +673,21 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 print("[사진] Pexels 실패:", e)
                 return self._json(502, {"error": str(e)[:200]}, cors)
+        if path == "/api/ai_photos":  # 쇼츠 배경 AI 그림 목록 (ai_photos.py). 키가 없으면 501 → 화면이 Pexels 사진을 써요
+            arr = (urllib.parse.parse_qs(query).get("arr") or [""])[0]
+            try:
+                return self._json(200, {"photos": ai_photos.photos(arr, cfg=shorts_config())}, cors)
+            except (ValueError, LookupError) as e:
+                return self._json(400 if isinstance(e, ValueError) else 501, {"error": str(e)}, cors)
+            except Exception as e:
+                print("[AI 배경] 실패:", e)
+                return self._json(502, {"error": str(e)[:200]}, cors)
+        if path.startswith("/api/ai_photo/"):  # 모아 둔 AI 그림 한 장 (같은 주소에서 받아야 영상 캔버스에 그릴 수 있어요)
+            parts = path.split("/")
+            data = ai_photos.read_file(parts[3], parts[4]) if len(parts) == 5 else None
+            if data is None:
+                return self._json(404, {"error": "그림이 없어요"})
+            return self._send(200, data, "image/jpeg", cors)
         if path == "/api/eleven_key":  # 키가 있는지만 알려 줘요 (키 값은 절대 내보내지 않음)
             return self._json(200, {"has": has_eleven_key()})
         if path == "/api/history":

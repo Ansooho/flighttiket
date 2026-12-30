@@ -7,6 +7,7 @@
 //   hooks.tts(text, voice) -> SHORTS.readTts(fetch 응답) 의 결과 {audio, align, note, voice}  (ArrayBuffer 도 받음)
 //                         voice 는 영상 창에서 고른 목소리("", "edge:이름", "xi:ID"). 서버에 그대로 넘겨 주세요.
 //   hooks.photos(query) -> [{url, by, link}]  Pexels 사진 목록 (없거나 실패하면 위키미디어 공용 사진, 그것도 안 되면 그림 배경)
+//   hooks.aiPhotos(arr) -> (선택) [{url, by, link}]  도착 도시의 AI 배경 그림 (OpenAI, ai_photos.py). 있으면 Pexels 보다 먼저, 모자라면 Pexels 로 채워요
 //   hooks.before        -> 녹화 전에 기다릴 Promise (유튜브 로그인)
 //   hooks.steps          -> (선택) 실시간 녹화 대신 한 장면씩 넘기기 {audio(wav), frame(jpeg), finish() -> 영상 Blob}
 //   hooks.done(blob, {silent, missing, cover}) -> 완성된 영상, 빠진 나레이션 수, 표지 JPEG(썸네일용, 없으면 null)
@@ -1479,17 +1480,27 @@ window.SHORTS = (() => {
       return commonsPick(await res.json());
     } finally { clearTimeout(tm); }
   }
-  // 사진 고르기: 1) hooks.photos(Pexels)  2) 모자라면 위키미디어 공용으로 채우기  3) 그래도 없으면 그림 배경
-  // 돌려주는 값: {photos, err(Pexels 를 못 쓴 이유), src("pexels" | "commons" | "both" | ""), cerr(위키미디어도 실패한 이유)}
-  async function getPhotos(r, hook, want, fetchCommons = commonsSearch) {
-    let photos = [], err = "";
-    if (hook) {
+  // 사진 고르기: 0) hooks.aiPhotos(AI 그림)  1) hooks.photos(Pexels)  2) 모자라면 위키미디어 공용으로 채우기  3) 그래도 없으면 그림 배경
+  // 돌려주는 값: {photos, err(Pexels 를 못 쓴 이유), src("ai" | "pexels" | "commons" | "both" | ""), kinds(쓴 곳 목록), cerr(위키미디어도 실패한 이유), aerr(AI 그림을 못 쓴 이유)}
+  async function getPhotos(r, hook, want, fetchCommons = commonsSearch, ai = null) {
+    let photos = [], err = "", aerr = "";
+    if (ai) {
+      try {
+        const list = ((await ai(r.arr)) || []).map((p) => ({ ...p, src: "ai" }));
+        photos = await loadAll(interleave([list], want + 2), want);
+        if (!photos.length) aerr = list.length ? "AI 그림을 불러오지 못했어요" : "AI 그림이 없어요";
+      } catch (e) { aerr = e.message; }
+    }
+    if (photos.length >= want) { /* AI 그림으로 다 채웠어요 */ }
+    else if (hook) {
+      const need = want - photos.length, seen0 = new Set(photos.map((p) => p.url));
       const qs = (PHOTO_Q[r.arr] && rot([...PHOTO_Q[r.arr], ...(WIKI_Q[r.arr] || [])], r.turn || 0).slice(0, 2)) || (toKorea(r) ? ["Korea travel", "Seoul street"] : [r.an_en || "Japan travel", "Japan street"]);
       const lists = await Promise.allSettled(qs.map((q) => hook(q)));
       const bad = lists.find((x) => x.status === "rejected");
-      const picked = interleave(lists.map((x) => (x.status === "fulfilled" ? (x.value || []).map((p) => ({ ...p, src: "pexels" })) : [])), want + 3);
-      photos = await loadAll(picked, want);
-      if (!photos.length) err = (bad && bad.reason && bad.reason.message) || (picked.length ? "Pexels 사진을 불러오지 못했어요" : "Pexels 검색 결과가 없어요");
+      const picked = interleave(lists.map((x) => (x.status === "fulfilled" ? (x.value || []).filter((p) => !seen0.has(p.url)).map((p) => ({ ...p, src: "pexels" })) : [])), need + 3);
+      const more = await loadAll(picked, need);
+      if (!more.length) err = (bad && bad.reason && bad.reason.message) || (picked.length ? "Pexels 사진을 불러오지 못했어요" : "Pexels 검색 결과가 없어요");
+      photos = photos.concat(more);
     } else err = "사진 서버가 연결돼 있지 않아요";
     let cerr = "";
     if (photos.length < want) {
@@ -1504,7 +1515,7 @@ window.SHORTS = (() => {
       } catch (e) { cerr = e.message; }
     }
     const kinds = new Set(photos.map((p) => p.src));
-    return { photos, err, cerr, src: kinds.size > 1 ? "both" : [...kinds][0] || "" };
+    return { photos, err, cerr, aerr, kinds: [...kinds], src: kinds.size > 1 ? "both" : [...kinds][0] || "" };
   }
   // 순위 영상의 첫 화면 사진 한 장 (최근에 쓴 것은 뒤로). 못 받으면 null (도시 사진을 써요)
   async function getCover(files, fetchCommons = commonsSearch, load = loadImg) {
@@ -1525,14 +1536,15 @@ window.SHORTS = (() => {
   }
   // 사진 출처: 영상 맨 아래 한 줄(short)과 유튜브 설명란(long)
   function credits(photos, ja) {
-    const px = [...new Set(photos.filter((p) => p.src !== "commons").map((p) => p.by).filter(Boolean))];
-    const wm = photos.filter((p) => p.src === "commons");
-    const short = [px.length ? `Pexels: ${px.join(", ")}` : "", wm.length ? `Wikimedia Commons: ${[...new Set(wm.map((p) => p.by))].join(", ")}` : ""].filter(Boolean).join(" · ");
+    const px = [...new Set(photos.filter((p) => p.src !== "commons" && p.src !== "ai").map((p) => p.by).filter(Boolean))];
+    const wm = photos.filter((p) => p.src === "commons"), ai = photos.some((p) => p.src === "ai");
+    const short = [ai ? "AI image (OpenAI)" : "", px.length ? `Pexels: ${px.join(", ")}` : "", wm.length ? `Wikimedia Commons: ${[...new Set(wm.map((p) => p.by))].join(", ")}` : ""].filter(Boolean).join(" · ");
     const long = [
+      ...(ai ? [ja ? "背景画像: AIで生成した画像です (OpenAI)" : "배경 이미지: AI로 만든 이미지예요 (OpenAI)"] : []),
       ...(px.length ? [`${ja ? "写真" : "사진"}: ${px.join(", ")} / Pexels`] : []),
       ...(wm.length ? [ja ? "写真出典 (Wikimedia Commons):" : "사진 출처 (Wikimedia Commons):", ...[...new Map(wm.map((p) => [p.by + "|" + p.lic + "|" + p.link, p])).values()].map((p) => `- ${p.by} · ${p.lic}${p.link ? " · " + p.link : ""}`)] : []),
     ].join("\n");
-    return { short: short ? "Photos · " + (short.length > 70 ? short.slice(0, 69) + "…" : short) : "", long };
+    return { short: short ? (ai && !px.length && !wm.length ? short : "Photos · " + (short.length > 70 ? short.slice(0, 69) + "…" : short)) : "", long, ai };
   }
 
   // ---------- 나레이션 목소리 ----------
@@ -1728,7 +1740,7 @@ window.SHORTS = (() => {
       if (hooks.before) { st.textContent = "유튜브 로그인 확인 중..."; await hooks.before; }
       st.textContent = "가격 이력 조회 · 여행지 사진 받는 중...";
       const coverP = getCover(coverFiles(row)); // 위키미디어는 한 번에 하나씩 찾으니 첫 화면 사진을 맨 먼저
-      const photoP = getPhotos(row, hooks.photos, 5).catch((e) => ({ photos: [], err: e.message, cerr: "", src: "" }));
+      const photoP = getPhotos(row, hooks.photos, 5, commonsSearch, hooks.aiPhotos).catch((e) => ({ photos: [], err: e.message, cerr: "", src: "" }));
       let delta = null; try { delta = deltaFrom(hooks.history ? await hooks.history(row) : [], row); } catch {}
       if (ja) { st.textContent = "엔화 환율 받는 중..."; row.jpy = await (hooks.fx || jpyRate)().catch(() => null); } // 못 받으면 원화(ウォン)로 보여 줘요
       const I = info(row, delta), texts = script(row, I);
@@ -1758,6 +1770,7 @@ window.SHORTS = (() => {
       I.starts = spokenStarts(caps[I.scenes.indexOf(I.listScene)], I.spoken);
       row.tagline = I.tagline; row.lead = !!I.lead;
       row.credits = cr.long; row.descExtra = descLines(row, I); // 유튜브 설명란에 같이 적어요
+      row.ai = !!cr.ai; // AI 그림을 썼으면 유튜브에 "합성 콘텐츠"로 알려요 (status.containsSyntheticMedia)
 
       cv.width = W; cv.height = H; const c = cv.getContext("2d"); draw(c, row, I, 0, durs, media);
       // hooks.steps: 느린 컴퓨터(GitHub 서버)에서도 끊기지 않게, 실시간 녹화 대신 한 장면씩 그려서 넘겨요 (auto_shorts.py 가 ffmpeg 로 묶음)
@@ -1799,10 +1812,12 @@ window.SHORTS = (() => {
       else notes.forEach((n) => extra.push(n));
       if (narr) extra.unshift("목소리: " + (got.length ? [...new Set(got)].map(voiceName).join(", ") : engine === "elevenlabs" ? "ElevenLabs" : "기본 음성"));
       // 사진: 그림 배경으로 대신했으면 맨 앞 ⚠ 로, 위키미디어로 대신했으면 이유와 함께 알려요
-      if (!ph.photos.length) warn.push("⚠ 여행지 사진을 못 받아서 그림 배경으로 만들었어요. " + [ph.err && "Pexels: " + ph.err, ph.cerr && "위키미디어: " + ph.cerr].filter(Boolean).join(" / "));
-      else if (ph.src === "commons") extra.push("사진: 위키미디어 공용" + (ph.err ? ` (Pexels 대신: ${ph.err})` : ""));
-      else if (ph.src === "both") extra.push("사진: Pexels + 위키미디어 공용");
-      else extra.push("사진: Pexels");
+      const aiNote = ph.aerr && hooks.aiPhotos && !/키가 없어요/.test(ph.aerr) ? ` (AI 그림 대신: ${ph.aerr})` : "";
+      if (!ph.photos.length) warn.push("⚠ 여행지 사진을 못 받아서 그림 배경으로 만들었어요. " + [ph.aerr && "AI: " + ph.aerr, ph.err && "Pexels: " + ph.err, ph.cerr && "위키미디어: " + ph.cerr].filter(Boolean).join(" / "));
+      else if (ph.src === "commons") extra.push("사진: 위키미디어 공용" + (ph.err ? ` (Pexels 대신: ${ph.err})` : "") + aiNote);
+      else if (ph.src === "both") extra.push("사진: " + (ph.kinds || []).map((k) => ({ ai: "AI 그림(OpenAI)", pexels: "Pexels", commons: "위키미디어 공용" })[k] || k).join(" + ") + (ph.kinds && ph.kinds.includes("ai") ? "" : aiNote));
+      else if (ph.src === "ai") extra.push("사진: AI 그림(OpenAI)");
+      else extra.push("사진: Pexels" + aiNote);
       if (I.top) extra.push(I.topTitle);
       else if (!I.cmp.length) extra.push("같은 노선의 다른 날짜 가격이 3개보다 적어서 가격 비교를 못 넣었어요");
       else if (!I.cmp[0].good) extra.push("이 표는 다른 날짜보다 싼 편이 아니라서 순위를 그대로 보여 줘요");
@@ -2173,7 +2188,7 @@ window.UPLOADS = (() => {
         ...(r.credits ? ["", r.credits] : []), "", ja ? "#Shorts #韓国旅行 #格安航空券" : "#Shorts #일본여행 #항공권특가",
       ].join("\n"), lang = ja ? "ja" : "ko";
       return { snippet: { title, description, tags: ja ? ["韓国旅行", "航空券", "格安航空券", "Shorts"] : ["일본여행", "항공권", "특가", "최저가", "Shorts"], categoryId: "19", defaultLanguage: lang, defaultAudioLanguage: lang },
-        status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false } };
+        status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false, ...(r.ai ? { containsSyntheticMedia: true } : {}) } };
     }
 
     // 다른 날짜보다 싼 표는 "얼마나 싼지"를 제목 맨 앞에 (r.lead), 아니면 예전처럼 맨 뒤에 주제
@@ -2194,7 +2209,7 @@ window.UPLOADS = (() => {
         "", (sky ? "스카이스캐너에서 확인: " : "네이버 항공권에서 확인: ") + link, ...(r.credits ? ["", r.credits] : []), "", "#Shorts #" + (SHORTS.toKorea(r) ? "한국여행" : "일본여행") + " #항공권특가 #" + r.an + "여행",
       ].join("\n");
       return { snippet: { title, description, tags: [SHORTS.toKorea(r) ? "한국여행" : "일본여행", "항공권", "특가", r.dn, r.an, "Shorts"], categoryId: "19", defaultLanguage: "ko", defaultAudioLanguage: "ko" },
-        status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false } };
+        status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false, ...(r.ai ? { containsSyntheticMedia: true } : {}) } };
     }
 
     // 일본 출발(한국행) 영상: 일본 시청자용 일본어 제목·설명. 가격은 원화 기준, 엔화는 환율로 바꾼 목안.
@@ -2213,7 +2228,7 @@ window.UPLOADS = (() => {
         ...(r.credits ? ["", r.credits] : []), "", `#Shorts #韓国旅行 #格安航空券 #${I.an}旅行`,
       ].join("\n");
       return { snippet: { title, description, tags: ["韓国旅行", "航空券", "格安航空券", I.dn, I.an, "Shorts"], categoryId: "19", defaultLanguage: "ja", defaultAudioLanguage: "ja" },
-        status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false } };
+        status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false, ...(r.ai ? { containsSyntheticMedia: true } : {}) } };
     }
 
     // ---------- 업로드 (끊기면 이어 올리기) ----------
