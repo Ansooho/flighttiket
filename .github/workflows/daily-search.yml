@@ -5,11 +5,15 @@ name: 매일 항공권 검색
 
 on:
   schedule:
-    - cron: "17 16 * * *"  # 한국 시간 새벽 1시 17분. 자정이 지나야 "오늘" 검색으로 세고, 새벽 5시대에 도는 PC 자동 검색보다 먼저 끝나야 해요
+    # GitHub 이 예약을 몇 시간씩 늦게 시작할 때가 있어서(12월 27일에는 3시간 51분) 일찍 부르고, 한 번 더 부릅니다.
+    # 자정 전에 시작하면 자정까지 기다리고, 그날 예약 검색이 이미 끝났으면 건너뜁니다.
+    - cron: "7 13 * * *"   # 한국 시간 밤 10시 7분
+    - cron: "37 16 * * *"  # 한국 시간 새벽 1시 37분 (앞의 것이 빠지거나 실패했을 때)
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read  # 오늘 예약 검색이 이미 끝났는지 보려고
 
 concurrency:
   group: daily-search
@@ -18,7 +22,7 @@ concurrency:
 jobs:
   search:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 300  # 자정까지 기다리는 시간 포함
     env:
       TZ: Asia/Seoul  # 날짜와 검색 시각을 한국 기준으로
       PYTHONIOENCODING: utf-8
@@ -33,15 +37,38 @@ jobs:
             exit 1
           fi
 
+      - name: 자정까지 기다리고, 오늘 이미 했는지 보기
+        id: plan
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # "오늘부터 30일 뒤"를 검색하고 쇼츠도 오늘 검색한 가격만 쓰므로, 자정이 지난 뒤에 시작해야 해요
+          if [ "$(date +%H)" -ge 21 ]; then
+            sec=$(( $(date -d 'tomorrow 00:05' +%s) - $(date +%s) ))
+            echo "자정이 지날 때까지 $((sec / 60))분 기다립니다."
+            sleep "$sec"
+          fi
+          since=$(date -u -d 'today 00:00' +%Y-%m-%dT%H:%M:%SZ)
+          # 확인하지 못하면 0건으로 보고 검색해요 (빠지는 것보다 두 번 하는 편이 나아요)
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/daily-search.yml/runs?event=schedule&status=success&per_page=20" \
+            --jq "[.workflow_runs[] | select(.updated_at >= \"$since\")] | length") || n=0
+          echo "오늘 끝난 예약 검색: ${n}번"
+          if [ "$n" != 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+
       - uses: actions/checkout@v4
+        if: steps.plan.outputs.skip != 'true'
 
       - uses: actions/setup-python@v5
+        if: steps.plan.outputs.skip != 'true'
         with:
           python-version: "3.12"
 
       - run: pip install -q requests pandas
+        if: steps.plan.outputs.skip != 'true'
 
       - name: 모든 노선 검색
+        if: steps.plan.outputs.skip != 'true'
         env:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: python -u daily_search.py --search-only
