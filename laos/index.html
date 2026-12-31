@@ -19,65 +19,168 @@ th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: lef
 td.p { text-align: right; font-weight: 800; white-space: nowrap; }
 tr.best td:first-child { box-shadow: inset 4px 0 var(--ok); }
 small, .muted { color: #8a94a6; }
+#login { max-width: 320px; margin: 60px auto; display: grid; gap: 10px; }
 fieldset { border: 0; padding: 0; margin: 0 0 10px; }
 legend { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { padding: 4px 10px; border-radius: 999px; font-size: 13px; }
 .chip[aria-checked="true"] { background: CanvasText; color: Canvas; border-color: CanvasText; }
-.chip small { color: inherit; opacity: .7; }
+.chip.none { color: #e5533d; }
 .cards { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
 .card { flex: 1 1 150px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
 .card b { display: block; font-size: 18px; }
 .card.none b { font-size: 14px; font-weight: 600; color: #8a94a6; }
 a.nv { display: block; font-size: 12px; margin-top: 2px; }
 .tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); margin-left: 4px; white-space: nowrap; }
-.err { color: #e5533d; }
+.err { color: #e5533d; min-height: 1.3em; }
+button.mk { white-space: nowrap; font-size: 13px; }
+button.mk.again { opacity: .7; border-style: dashed; }
+td.mkc { text-align: right; }
+/* 맨 위 메뉴: PC 라오스 화면(ui/laos.html)과 같은 셋 + 나라 바꾸기 */
+.tabs { display: flex; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
+.tabs > * { flex: 1 1 120px; display: grid; gap: 1px; text-align: left; font-size: 16px; font-weight: 800; padding: 8px 12px; border-radius: 12px;
+  border: 1px solid var(--line); color: inherit; text-decoration: none; }
+.tabs small { font-size: 12px; font-weight: 400; opacity: .75; }
+.tabs button[aria-selected="true"] { background: CanvasText; color: Canvas; border-color: CanvasText; }
+/* 유튜브·인스타그램에 이미 올린 항공권 (ui/shorts.js 의 UPLOADS, REELS) */
+tr.up td { background: rgba(46, 204, 113, .12); }
+tr.up td:first-child { box-shadow: inset 6px 0 #2ecc71; }
+a.up-badge { display: inline-block; margin-bottom: 4px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 800;
+  background: #2ecc71; color: #062b14; text-decoration: none; white-space: nowrap; }
+a.up-badge.up-old { background: transparent; color: #1f9d55; border: 1px solid #2ecc71; }
+a.up-badge.ig-badge { background: #e1306c; color: #fff; }
+a.up-badge.ig-badge.up-old { background: transparent; color: #c13584; border: 1px solid #e1306c; }
+/* 배경 사진 */
+#cp-head { font-size: 16px; margin: 4px 0 0; }
+#cp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+#cp-grid a { display: block; }
+#cp-grid img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; background: #8882; }
+.cp-add { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+/* 영상 창 (japan/index.html 과 같음) */
+dialog#vd { border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-width: 340px; background: Canvas; color: CanvasText; }
+dialog#vd::backdrop { background: #0008; }
+#vc, #vv { display: block; width: 270px; max-width: 100%; margin: 8px auto; border-radius: 8px; background: #000; }
+#vs { min-height: 2.8em; font-size: 13px; }
 </style>
 </head>
 <body>
 <script src="../ui/countries.js" data-country="laos"></script>
-<h1>라오스 직항 항공권 최저가</h1>
-<p class="muted" style="margin:0 0 8px">인천 → 비엔티안 · <b>직항만</b> · 성인 1명 왕복 총액 · 네이버 항공권 가격</p>
 
-<div class="cards" id="cards"></div>
+<form id="login" hidden>
+  <h1>로그인</h1>
+  <input id="email" type="email" placeholder="이메일" autocomplete="username" required>
+  <input id="pw" type="password" placeholder="비밀번호" autocomplete="current-password" required>
+  <button type="submit">로그인</button>
+  <div class="err" id="lmsg"></div>
+</form>
 
-<fieldset><legend>도착 공항</legend><div class="chips" id="chips-arr" role="group" aria-label="도착 공항"></div></fieldset>
-<fieldset><legend>숙박 <small class="muted">가는 날과 오는 편 출발일 차이 (밤늦게 돌아오는 편이 많아 "3박5일"이면 4박으로 보여요)</small></legend>
-  <div class="chips" id="chips-nights" role="group" aria-label="숙박"></div></fieldset>
-<fieldset><legend>출발일</legend>
-  <div class="bar">
-    <label><input id="from" type="date"> 부터</label>
-    <label><input id="to" type="date"> 까지</label>
-    <button type="button" id="clear-dates">기간 지우기</button>
+<div id="app" hidden>
+  <nav class="tabs" role="tablist" aria-label="라오스 메뉴">
+    <a class="home" href="../" title="나라 고르는 첫 화면으로">🏠 나라 바꾸기<small>지금은 🇱🇦 라오스</small></a>
+    <button type="button" role="tab" data-tab="search" aria-selected="true">한국 출발<small>인천 → 라오스 도착 직항</small></button>
+    <button type="button" role="tab" data-tab="top" aria-selected="false">TOP 5 영상<small>주별로 가장 싼 출발일</small></button>
+    <button type="button" role="tab" data-tab="photos" aria-selected="false">🖼 배경 사진<small>도시별로 저장된 사진 보기</small></button>
+  </nav>
+
+  <div id="search-view">
+    <h1>라오스 직항 항공권 최저가 <button id="logout" type="button" style="float:right;font-size:13px">로그아웃</button></h1>
+    <p class="muted" style="margin:0 0 8px">인천 → 비엔티안 · <b>직항만</b> · 성인 1명 왕복 총액 · 네이버 항공권 가격</p>
+    <div class="cards" id="cards"></div>
+    <fieldset><legend>숙박 <small class="muted">가는 날과 오는 편 출발일 차이 (밤늦게 돌아오는 편이 많아 "3박5일"이면 4박으로 보여요)</small></legend>
+      <div class="chips" id="chips-nights" role="group" aria-label="숙박"></div></fieldset>
+    <fieldset><legend>출발일</legend>
+      <div class="bar">
+        <label><input id="from" type="date"> 부터</label>
+        <label><input id="to" type="date"> 까지</label>
+        <button type="button" id="clear-dates">기간 지우기</button>
+      </div>
+    </fieldset>
+    <div class="bar">
+      <label>최대 <input id="max" type="number" inputmode="numeric" min="0" step="50000" placeholder="제한 없음"> 원</label>
+      <label title="같은 출발일은 숙박 중 가장 싼 표 하나만"><input id="best-per-day" type="checkbox" checked> 날짜별 최저가만</label>
+      <label title="주말(금·토·일)에 출발하는 표만"><input id="weekend" type="checkbox"> 주말 출발만</label>
+      <select id="sort" aria-label="정렬"><option value="price">가격 낮은 순</option><option value="date">출발일 빠른 순</option></select>
+    </div>
+    <p class="muted" id="info">불러오는 중...</p>
+    <p class="muted" id="up-note" hidden></p>
+    <div class="wrap">
+      <table>
+        <thead><tr><th>출발일</th><th>구간 · 편</th><th>숙박</th><th style="text-align:right">가격</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="muted" style="font-size:13px;margin-top:16px">
+      가격은 매일 새벽 GitHub 서버가 네이버 항공권에서 직항만 골라 검색해 모아요. 앞으로 약 두 달 치 출발일을 며칠에 걸쳐 돌아가며 새로 고쳐요.
+      영상을 만들기 전에 "네이버에서 보기"로 지금 가격과 남은 좌석을 꼭 다시 확인하세요.
+    </p>
   </div>
-</fieldset>
-<div class="bar">
-  <label>최대 <input id="max" type="number" inputmode="numeric" min="0" step="50000" placeholder="제한 없음"> 원</label>
-  <label title="같은 공항·같은 출발일은 숙박 중 가장 싼 표 하나만"><input id="best-per-day" type="checkbox" checked> 날짜별 최저가만</label>
-  <label title="주말(금·토·일)에 출발하는 표만"><input id="weekend" type="checkbox"> 주말 출발만</label>
-  <select id="sort" aria-label="정렬"><option value="price">가격 낮은 순</option><option value="date">출발일 빠른 순</option></select>
-</div>
-<p class="muted" id="info">불러오는 중...</p>
-<div class="wrap">
-  <table>
-    <thead><tr><th>출발일</th><th>구간 · 편</th><th>숙박</th><th style="text-align:right">가격</th></tr></thead>
-    <tbody id="rows"></tbody>
-  </table>
-</div>
-<p class="muted" style="font-size:13px;margin-top:16px">
-  가격은 매일 새벽 GitHub 서버가 네이버 항공권에서 직항만 골라 검색해 모아요. 앞으로 약 두 달 치 출발일을 며칠에 걸쳐 돌아가며 새로 고쳐요.
-  실제 가격과 남은 좌석은 "네이버에서 보기"로 꼭 다시 확인하세요.
-</p>
 
+  <div id="top-view" hidden>
+    <h1>라오스 TOP 5</h1>
+    <p class="muted" style="margin:0 0 8px">출발하는 주를 고르면 그 주에 가장 싼 출발일 5개를 보여 줘요 (날짜마다 가장 싼 표 하나).</p>
+    <fieldset><legend>출발하는 주</legend><div class="chips" id="top-week" role="radiogroup" aria-label="출발하는 주"></div></fieldset>
+    <p><b id="top-title"></b> <small class="muted" id="top-sub"></small></p>
+    <div class="wrap">
+      <table>
+        <thead><tr><th>순위 · 출발일</th><th>구간 · 편</th><th>숙박</th><th style="text-align:right">가격</th><th></th></tr></thead>
+        <tbody id="top-rows"></tbody>
+      </table>
+    </div>
+    <p class="muted" style="font-size:13px">순위 영상(TOP 5 한 편)은 아직 일본 도시용이라, 라오스는 줄마다 [동영상 만들기]로 한 편씩 만들어요.</p>
+  </div>
+
+  <div id="photo-view" hidden>
+    <h1>배경 사진</h1>
+    <p class="muted" style="margin:0 0 8px">도시를 고르면 그 도시에 저장된 쇼츠 배경 사진이 보여요. 영상마다 이 중에서 무작위로 골라 써요. PC의 배경사진 폴더에 넣은 사진도 여기에 모여요.</p>
+    <fieldset><legend>라오스 도시 <small class="muted" id="cp-count"></small></legend><div class="chips" id="cp-laos" role="radiogroup" aria-label="라오스 도시"></div></fieldset>
+    <div id="cp-city-box" hidden>
+      <h2 id="cp-head"></h2>
+      <div id="cp-grid"></div>
+      <div class="cp-add"><input id="cp-file" type="file" accept="image/jpeg,image/png,image/webp" multiple> <button type="button" id="cp-up">이 도시에 올리기</button></div>
+      <div id="cp-msg" class="muted"></div>
+    </div>
+  </div>
+</div>
+
+<dialog id="vd">
+  <strong>쇼츠 영상 만들기</strong>
+  <canvas id="vc" width="1080" height="1920"></canvas>
+  <video id="vv" controls playsinline hidden></video>
+    <div id="yt" style="display:grid;gap:6px;margin:8px 0;font-size:13px">
+    <label><input type="checkbox" id="yt-auto"> 완성되면 유튜브 쇼츠에 자동 업로드</label>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <select id="yt-priv" aria-label="공개 범위"><option value="private">비공개</option><option value="unlisted">일부 공개</option><option value="public">공개</option></select>
+      <button type="button" id="yt-up" hidden>▶ 유튜브 업로드</button>
+    </div>
+    <div id="yt-msg" style="min-height:1.3em"></div>
+    <details><summary>유튜브 설정</summary>
+      <input id="yt-cid" placeholder="OAuth 클라이언트 ID (....apps.googleusercontent.com)" autocomplete="off" style="width:100%;box-sizing:border-box;margin-top:6px">
+      <small>구글 클라우드에서 만든 웹 클라이언트 ID를 붙여 넣으세요. 이 브라우저에만 저장돼요.</small>
+    </details>
+  </div>
+  <div id="vs" class="muted"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <a id="vdl" href="#" hidden><button type="button">다운로드</button></a>
+    <button type="button" id="vclose">닫기</button>
+  </div>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../ui/board.js"></script>
+<script src="../ui/shorts.js"></script>
 <script>
-// 데이터: laos_flights.py 가 만들고 .github/workflows/laos-search.yml 이 laos-data 브랜치에 올린 파일
+// 폰 라오스 화면: PC 라오스 화면(ui/laos.html, ui/laos.js)과 같은 메뉴 셋 (한국 출발 · TOP 5 · 배경 사진).
+// 로그인·나레이션·사진·업로드 기록·인스타그램은 폰 일본 화면(japan/index.html)과 같은 Supabase 를 써요.
+// 가격: laos_flights.py 가 만들고 .github/workflows/laos-search.yml 이 laos-data 브랜치에 올린 파일
 const DATA_URL = "https://raw.githubusercontent.com/Ansooho/flighttiket/laos-data/laos/prices.json";
+const SUPABASE_URL = "https://ozulxvkzgczfkibqvznr.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_k9hxTlWFm1EB844HtUG-fg_6dC0E4bj"; // 공개돼도 되는 publishable 키 (japan/index.html 과 같음)
 const NAMES = { VTE: "비엔티안" };
 const NIGHTS = [3, 4, 5];
 const WD = ["일", "월", "화", "수", "목", "금", "토"];
-const BOARD = window.BOARD;
+const BOARD = window.BOARD, SHORTS = window.SHORTS, UPLOADS = window.UPLOADS, REELS = window.REELS;
 const $ = (id) => document.getElementById(id);
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const store = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem("laos_" + k)); return v ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem("laos_" + k, JSON.stringify(v)); } catch {} },
@@ -85,16 +188,17 @@ const store = {
 const won = (n) => n.toLocaleString("ko-KR") + "원";
 const md = (iso) => iso.slice(5).replace("-", "/");
 const wd = (iso) => WD[new Date(iso + "T00:00:00Z").getUTCDay()];
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 let doc = null, rows = [];
 
+/* ---------- 한국 출발 (결과) ---------- */
 function chips(box, items, offKey) {
   box.textContent = "";
   const off = store.get(offKey, []);
   items.forEach(([value, label]) => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "chip"; b.dataset.value = value; b.setAttribute("role", "checkbox");
-    b.textContent = label[0];
-    if (label[1]) { const sm = document.createElement("small"); sm.textContent = " · " + label[1]; b.append(sm); }
+    b.textContent = label;
     b.setAttribute("aria-checked", off.includes(value) ? "false" : "true");
     b.addEventListener("click", () => {
       b.setAttribute("aria-checked", b.getAttribute("aria-checked") === "true" ? "false" : "true");
@@ -105,42 +209,56 @@ function chips(box, items, offKey) {
   });
 }
 const on = (box) => [...box.querySelectorAll('[aria-checked="true"]')].map((b) => b.dataset.value);
-
-function buildChips() {
-  const names = NAMES;
-  const priced = (a) => rows.filter((r) => r.arr === a && r.price).length;
-  chips($("chips-arr"), Object.keys(names).map((a) => [a, [`${names[a]} ${a}`, rows.some((r) => r.arr === a) && !priced(a) ? "직항 없음" : ""]]), "off_arr");
-  chips($("chips-nights"), NIGHTS.map((n) => [String(n), [`${n}박`]]), "off_nights");
-}
-
 function fill(c, top, big, bottom) {
   const a = document.createElement("small"), b = document.createElement("b");
   a.textContent = top; b.textContent = big; c.append(a, b);
   if (bottom) { const d = document.createElement("small"); d.textContent = bottom; c.append(d); }
 }
-// 공항별 가장 싼 직항 (지금 고른 숙박·기간 기준)
-function cards(list) {
-  const names = NAMES, box = $("cards");
+function cards(list) { // 비엔티안 가장 싼 직항 (지금 고른 숙박·기간 기준)
+  const box = $("cards");
   box.textContent = "";
-  Object.keys(names).forEach((a) => {
+  Object.keys(NAMES).forEach((a) => {
     const mine = list.filter((r) => r.arr === a), c = document.createElement("div");
     c.className = "card";
-    if (!mine.length) {
-      const seen = rows.some((r) => r.arr === a);
-      c.classList.add("none");
-      fill(c, `${names[a]} ${a}`, seen ? "직항 없음" : "아직 검색 전", "");
-    } else {
+    if (!mine.length) { c.classList.add("none"); fill(c, `${NAMES[a]} ${a}`, rows.some((r) => r.arr === a) ? "직항 없음" : "아직 검색 전", ""); }
+    else {
       const m = mine.reduce((x, r) => (r.price < x.price ? r : x));
-      fill(c, `${names[a]} ${a} 최저가`, won(m.price), `${md(m.dep_date)}(${wd(m.dep_date)}) 출발 · ${m.nights}박`);
+      fill(c, `${NAMES[a]} ${a} 최저가`, won(m.price), `${md(m.dep_date)}(${wd(m.dep_date)}) 출발 · ${m.nights}박`);
     }
     box.append(c);
   });
 }
-
+// 결과·TOP 5 표의 한 줄 (rank 가 있으면 순위를 앞에)
+function flightRow(tb, r, rank, cheapest) {
+  const tr = tb.insertRow();
+  if (r.price === cheapest) tr.classList.add("best");
+  tr.insertCell().textContent = (rank ? rank + "위 · " : "") + `${md(r.dep_date)} (${wd(r.dep_date)})`;
+  const c2 = tr.insertCell();
+  c2.textContent = `인천 → ${NAMES[r.arr] || r.arr}`;
+  const sm = document.createElement("small"); sm.textContent = ` ${r.out_flight || "-"} / ${r.in_flight || "-"}`; c2.append(sm);
+  const lk = document.createElement("a");
+  lk.className = "nv"; lk.target = "_blank"; lk.rel = "noopener";
+  lk.href = BOARD.naverLink(r.dep, r.arr, r.dep_date, r.ret_date); lk.textContent = "네이버에서 보기 ↗";
+  c2.append(lk);
+  tr.insertCell().textContent = `${r.nights}박 · ${md(r.ret_date)}(${wd(r.ret_date)}) 출발 귀국편`;
+  const p = tr.insertCell(); p.className = "p"; p.textContent = won(r.price);
+  if (r.partial) { const t = document.createElement("span"); t.className = "tag"; t.textContent = "빠른 확인"; t.title = "15초만 받고 끊은 값이라 더 싼 표가 있을 수 있어요"; p.append(document.createElement("br"), t); }
+  const age = (Date.now() - new Date(r.scanned_at)) / 864e5;
+  if (age >= 1) { const t = document.createElement("small"); t.textContent = ` ${Math.floor(age)}일 전 가격`; p.append(document.createElement("br"), t); }
+  const mk = tr.insertCell(); mk.className = "mkc";
+  const up = UPLOADS.badge(r);
+  if (up) { tr.classList.add("up"); mk.append(up, document.createElement("br")); }
+  const ig = REELS.badge(r); // 인스타그램 릴스로도 올렸으면 "📷 인스타 올림"
+  if (ig) mk.append(ig, document.createElement("br"));
+  const b = document.createElement("button"); b.type = "button"; b.className = "mk"; b.textContent = "🎬 동영상 만들기";
+  if (up && UPLOADS.find(r).same) { b.textContent = "🎬 다시 만들기"; b.classList.add("again"); }
+  b.addEventListener("click", () => { if (UPLOADS.confirmAgain(r)) makeShort(r); });
+  mk.append(b);
+}
 function render() {
-  const arrs = on($("chips-arr")), nights = on($("chips-nights")).map(Number);
+  const nights = on($("chips-nights")).map(Number);
   const from = $("from").value, to = $("to").value, max = Number($("max").value) || 0;
-  let list = rows.filter((r) => r.price && arrs.includes(r.arr) && nights.includes(r.nights) &&
+  let list = rows.filter((r) => r.price && nights.includes(r.nights) &&
     (!from || r.dep_date >= from) && (!to || r.dep_date <= to) &&
     (!$("weekend").checked || [5, 6, 0].includes(new Date(r.dep_date + "T00:00:00Z").getUTCDay())));
   cards(list.filter((r) => !max || r.price <= max));
@@ -156,36 +274,17 @@ function render() {
   if ($("sort").value === "date") list.sort((a, b) => a.dep_date.localeCompare(b.dep_date) || a.price - b.price);
   else list.sort((a, b) => a.price - b.price || a.dep_date.localeCompare(b.dep_date));
   const cheapest = list.length ? Math.min(...list.map((r) => r.price)) : 0;
-
   const priced = rows.filter((r) => r.price).length;
   const upd = doc ? doc.updated_at.replace("T", " ").slice(0, 16) : "";
   $("info").textContent = !rows.length
     ? "아직 검색 결과가 없어요. GitHub 서버가 매일 새벽에 검색해서 채워요."
     : `표시 ${list.length}건 · 직항 가격 있는 표 ${priced}건 / 검색한 ${rows.length}건 · 마지막 검색 ${upd}`;
-
-  const tb = $("rows");
-  tb.textContent = "";
-  list.forEach((r) => {
-    const tr = tb.insertRow();
-    if (r.price === cheapest) tr.className = "best";
-    tr.insertCell().textContent = `${md(r.dep_date)} (${wd(r.dep_date)})`;
-    const c2 = tr.insertCell();
-    c2.textContent = `인천 → ${NAMES[r.arr] || r.arr}`;
-    const sm = document.createElement("small");
-    sm.textContent = ` ${r.out_flight || "-"} / ${r.in_flight || "-"}`;
-    c2.append(sm);
-    const lk = document.createElement("a");
-    lk.className = "nv"; lk.target = "_blank"; lk.rel = "noopener";
-    lk.href = BOARD.naverLink(r.dep, r.arr, r.dep_date, r.ret_date); lk.textContent = "네이버에서 보기 ↗";
-    c2.append(lk);
-    tr.insertCell().textContent = `${r.nights}박 · ${md(r.ret_date)}(${wd(r.ret_date)}) 출발 귀국편`;
-    const p = tr.insertCell(); p.className = "p"; p.textContent = won(r.price);
-    if (r.partial) { const t = document.createElement("span"); t.className = "tag"; t.textContent = "빠른 확인"; t.title = "15초만 받고 끊은 값이라 더 싼 표가 있을 수 있어요"; p.append(document.createElement("br"), t); }
-    const age = (Date.now() - new Date(r.scanned_at)) / 864e5;
-    if (age >= 1) { const t = document.createElement("small"); t.textContent = ` ${Math.floor(age)}일 전 가격`; p.append(document.createElement("br"), t); }
-  });
+  const n = [UPLOADS.note(), REELS.note()].filter(Boolean).join(" · ");
+  $("up-note").textContent = n; $("up-note").hidden = !n;
+  const tb = $("rows"); tb.textContent = "";
+  list.forEach((r) => flightRow(tb, r, 0, cheapest));
+  if (!$("top-view").hidden) topRender();
 }
-
 async function load() {
   try {
     const res = await fetch(DATA_URL + "?t=" + Date.now(), { cache: "no-store" });
@@ -194,16 +293,227 @@ async function load() {
     else {
       doc = await res.json();
       const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); // 한국 날짜
-      rows = (doc.rows || []).filter((r) => r.dep_date >= today && r.arr in NAMES); // 비엔티안만 (루앙프라방·팍세는 뺐어요)
+      rows = (doc.rows || []).filter((r) => r.dep_date >= today && r.arr in NAMES); // 비엔티안만
     }
   } catch (e) {
     $("info").textContent = ""; const s = document.createElement("span"); s.className = "err";
     s.textContent = "가격을 불러오지 못했어요: " + e.message; $("info").append(s);
-    buildChips(); return;
+    return;
   }
-  buildChips(); render();
+  render();
+  UPLOADS.refresh(); REELS.refresh(); // 유튜브·인스타그램에 올린 기록 (자동·PC·폰)
 }
 
+/* ---------- TOP 5: 출발하는 주마다 가장 싼 출발일 5개 (ui/laos.js 와 같은 규칙) ---------- */
+let topWeek = store.get("topWeek", "");
+const monday = (iso) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
+const plus = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+function topRender() {
+  const priced = rows.filter((r) => r.price);
+  const weeks = [...new Set(priced.map((r) => monday(r.dep_date)))].sort();
+  if (!weeks.includes(topWeek)) topWeek = weeks[0] || "";
+  const box = $("top-week"); box.textContent = "";
+  weeks.forEach((w) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.textContent = `${md(w)}~${md(plus(w, 6))}`;
+    b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(w === topWeek));
+    b.addEventListener("click", () => { topWeek = w; store.set("topWeek", w); topRender(); });
+    box.append(b);
+  });
+  const tb = $("top-rows"); tb.textContent = "";
+  if (!topWeek) { $("top-title").textContent = "순위를 만들 가격이 없어요"; $("top-sub").textContent = ""; return; }
+  const best = new Map();
+  priced.filter((r) => monday(r.dep_date) === topWeek).forEach((r) => { const c = best.get(r.dep_date); if (!c || r.price < c.price) best.set(r.dep_date, r); });
+  const top = [...best.values()].sort((a, b) => a.price - b.price).slice(0, 5);
+  $("top-title").textContent = `${md(topWeek)}~${md(plus(topWeek, 6))} 출발 라오스 TOP ${top.length}`;
+  $("top-sub").textContent = "출발일마다 가장 싼 표 하나씩, 싼 순서예요.";
+  top.forEach((r, i) => flightRow(tb, r, i + 1, top[0].price));
+}
+
+/* ---------- Supabase 함수 부르기 (tts·photos·city_photos·ai_photos·instagram, japan/index.html 과 같은 곳) ---------- */
+const bearer = async () => { const { data: { session } } = await sb.auth.getSession(); return "Bearer " + ((session && session.access_token) || SUPABASE_ANON_KEY); };
+async function fn(name, body, what) {
+  let res;
+  try {
+    res = await fetch(SUPABASE_URL + "/functions/v1/" + name, {
+      method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: await bearer() }, body: JSON.stringify(body) });
+  } catch { throw new Error(what + " 서버에 연결할 수 없어요"); }
+  if (res.status === 404) throw new Error(`${what} 함수(${name})가 아직 배포되지 않았어요`);
+  return res;
+}
+async function fnJson(name, body, what) {
+  const res = await fn(name, body, what), j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error || what + " 오류 " + res.status);
+  return j;
+}
+
+/* ---------- 유튜브·인스타그램 업로드 기록 (Supabase 표, japan/index.html 과 같음) ---------- */
+const NO_TABLE = (e) => e && (e.code === "PGRST205" || e.code === "42P01" || /does not exist|Could not find the table/i.test(e.message || ""));
+function logBackend(table, label) {
+  return {
+    how: "phone",
+    load: async () => {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) return { uploads: [], note: "" };
+      const since = new Date(); since.setDate(since.getDate() - 1100);
+      const { data, error } = await sb.from(table).select("*").gte("ret_date", ymd(since)).order("uploaded_at").limit(2000);
+      if (error) return { uploads: [], note: NO_TABLE(error) ? `${label} 표시는 이 폰 기록만 (Supabase에 ${table} 표가 아직 없어요)` : `${label} 기록을 못 불러왔어요: ` + error.message };
+      return { uploads: data || [], note: "" };
+    },
+    save: async (e) => {
+      const { error } = await sb.from(table).upsert(e, { onConflict: "video_id", ignoreDuplicates: true });
+      if (error) throw new Error(NO_TABLE(error) ? `Supabase에 ${table} 표가 없어요` : error.message);
+    },
+  };
+}
+UPLOADS.onChange(() => { if (rows.length) render(); });
+UPLOADS.use(logBackend("shorts_uploads", "업로드"));
+REELS.onChange(() => { if (rows.length) render(); });
+REELS.use(logBackend("reels_uploads", "인스타"));
+document.addEventListener("visibilitychange", () => { if (!document.hidden && rows.length) { UPLOADS.refresh(); REELS.refresh(); } });
+// 인스타그램 릴스: 일본 영상과 같은 계정 (라오스 영상도 한국어 영상이라 "kr" 계정). 영상을 reels 버킷에 잠깐 올리고 함수가 게시해요
+window.IG.use({
+  accounts: () => fnJson("instagram", { action: "accounts" }, "인스타그램"),
+  post: async (blob, { lang, caption }, show) => {
+    const path = crypto.randomUUID().replaceAll("-", "") + ".mp4";
+    show("영상을 인스타그램이 받아 갈 곳에 올리는 중...");
+    const { error } = await sb.storage.from("reels").upload(path, blob, { contentType: "video/mp4", upsert: false });
+    if (error) throw new Error(/not found/i.test(error.message) ? "Supabase 저장소에 reels 버킷이 없어요 (README '인스타그램 릴스' SQL)"
+      : /too large|exceeded/i.test(error.message) ? `영상(${(blob.size / 1e6).toFixed(0)}MB)이 Supabase 저장소 한도보다 커요` : "영상을 올리지 못했어요: " + error.message);
+    const { id } = await fnJson("instagram", { action: "start", lang, path, caption }, "인스타그램");
+    for (let s = 10; s <= 600; s += 10) { // 10초마다 최대 10분
+      await new Promise((ok) => setTimeout(ok, 10000));
+      show(`인스타그램이 영상을 처리하는 중... ${s}초 (창을 닫지 마세요)`);
+      const c = await fnJson("instagram", { action: "check", lang, id, path }, "인스타그램");
+      if (c.done) return c;
+    }
+    throw new Error("10분이 지나도 인스타그램 처리가 끝나지 않았어요. 잠시 뒤 인스타그램 앱에서 확인해 주세요");
+  },
+});
+
+/* ---------- 영상 만들기 (ui/shorts.js, 유튜브는 기존 한국어 채널) ---------- */
+// 나레이션: 1) Supabase 함수 "tts"  2) 안 되면 PC 로컬 서버(flight_ui.py)
+const TTS_URL = "http://127.0.0.1:8765/api/tts";
+async function localTts(text, voice) {
+  let res;
+  try { res = await fetch(TTS_URL + "?" + new URLSearchParams({ text, voice: voice || "" })); }
+  catch { throw new Error("PC 나레이션 서버도 꺼져 있어요"); }
+  return SHORTS.readTts(res);
+}
+let cloudTtsDown = false;
+async function tts(text, voice) {
+  if (cloudTtsDown) return localTts(text, voice);
+  try {
+    const res = await fn("tts", { text, voice: voice || "" }, "클라우드 음성");
+    if (!res.ok) { let m = ""; try { m = (await res.json()).error; } catch {} throw new Error("클라우드 음성 오류 " + res.status + (m ? ": " + m : "")); }
+    return SHORTS.readTts(res);
+  } catch (e) {
+    cloudTtsDown = true; setTimeout(() => (cloudTtsDown = false), 60000);
+    try { return await localTts(text, voice); } catch (e2) { throw new Error(e.message + " / " + e2.message); }
+  }
+}
+async function photos(q) { return (await fnJson("photos", { q }, "클라우드 사진")).photos || []; } // 모자란 사진은 Pexels
+const cityCall = (body) => fnJson("city_photos", body, "배경 사진");
+const cityPhotos = (arr) => cityCall({ action: "list", arr }).then((j) => ({ ...j, city: NAMES[arr] || arr }));
+async function aiPhotos(arr) { return (await fnJson("ai_photos", { arr }, "AI 그림")).photos || []; }
+function makeShort(r) {
+  return window.ytMake({
+    dep: r.dep, arr: r.arr, dn: "인천", an: NAMES[r.arr] || r.arr, nights: r.nights, dep_date: r.dep_date, ret_date: r.ret_date,
+    dwk: wd(r.dep_date), rwk: wd(r.ret_date), price: r.price, out_flight: r.out_flight, in_flight: r.in_flight, scanned_at: r.scanned_at, ok: false,
+    peers: SHORTS.peersOf(rows, r), // 같은 노선 다른 날짜 가격 (영상의 가격 비교 장면)
+  }, { history: async () => [], tts, photos, cityPhotos, aiPhotos });
+}
+
+/* ---------- 배경 사진 (Supabase 함수 city_photos, 라오스 도시만) ---------- */
+let cpArr = store.get("cpArr", ""), cpCounts = {};
+function cpChips() {
+  const box = $("cp-laos"); box.textContent = "";
+  Object.keys(NAMES).forEach((a) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.dataset.arr = a;
+    b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(a === cpArr));
+    const n = cpCounts[a];
+    b.textContent = n === undefined ? NAMES[a] : `${NAMES[a]} ${n}장`;
+    if (n === 0) b.classList.add("none");
+    b.addEventListener("click", () => cpShow(a));
+    box.append(b);
+  });
+}
+async function cpRefresh() {
+  $("cp-count").textContent = "도시별 장수 불러오는 중...";
+  try {
+    const { cities } = await cityCall({ action: "counts" });
+    cpCounts = Object.fromEntries((cities || []).filter((c) => c.arr in NAMES).map((c) => [c.arr, c.count]));
+    $("cp-count").textContent = Object.values(cpCounts).some((n) => !n) ? "빨간색은 사진이 없는 도시" : "";
+  } catch (e) { $("cp-count").textContent = e.message; }
+  cpChips();
+}
+async function cpShow(arr, keepMsg) {
+  cpArr = arr; store.set("cpArr", arr);
+  document.querySelectorAll("#cp-laos .chip").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.arr === arr)));
+  const grid = $("cp-grid"), head = $("cp-head");
+  $("cp-city-box").hidden = false; if (!keepMsg) $("cp-msg").textContent = "";
+  head.textContent = `${NAMES[arr]}(${arr}) 사진 불러오는 중...`; grid.textContent = "";
+  try {
+    const list = (await cityCall({ action: "browse", arr })).photos || [];
+    if (cpArr !== arr) return;
+    head.textContent = `${NAMES[arr]}(${arr}) · ${list.length}장`;
+    if (!list.length) { grid.textContent = "아직 저장된 사진이 없어요. 아래에서 올려 주세요."; return; }
+    list.forEach((p, i) => {
+      const a = document.createElement("a"); a.href = p.url; a.target = "_blank"; a.rel = "noopener"; a.title = "크게 보기";
+      const img = document.createElement("img"); img.src = p.url; img.loading = "lazy"; img.alt = `${NAMES[arr]} 배경 사진 ${i + 1}`;
+      a.append(img); grid.append(a);
+    });
+  } catch (e) { if (cpArr === arr) head.textContent = `${NAMES[arr]}(${arr}) 사진을 불러오지 못했어요: ${e.message}`; }
+}
+async function cpUpload() {
+  const arr = cpArr, files = [...$("cp-file").files], msg = $("cp-msg");
+  if (!arr) { msg.textContent = "도시를 먼저 골라 주세요."; return; }
+  if (!files.length) { msg.textContent = "올릴 사진을 먼저 골라 주세요."; return; }
+  $("cp-up").disabled = true; let ok = 0;
+  try {
+    for (const f of files) {
+      if (f.size > 10 * 1024 * 1024) { msg.textContent = `${f.name}: 10MB보다 커서 건너뛰었어요`; continue; }
+      msg.textContent = `${NAMES[arr]}(${arr})에 올리는 중... ${ok + 1}/${files.length}`;
+      const ext = (f.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
+      const t = await cityCall({ action: "upload", arr, ext });
+      const up = await sb.storage.from("city-photos").uploadToSignedUrl(t.path, t.token, f, { contentType: f.type || "image/jpeg" });
+      if (up.error) throw new Error(up.error.message);
+      ok++;
+    }
+    msg.textContent = `${NAMES[arr]}(${arr})에 ${ok}장 올렸어요. 다음 영상부터 번갈아 써요.`;
+    $("cp-file").value = "";
+  } catch (e) { msg.textContent = `${ok}장 올리고 멈췄어요: ${e.message}`; }
+  finally { $("cp-up").disabled = false; cpRefresh(); cpShow(arr, true); }
+}
+$("cp-up").addEventListener("click", cpUpload);
+
+/* ---------- 메뉴 ---------- */
+function show(tab) {
+  store.set("tab", tab);
+  document.querySelectorAll(".tabs [role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === tab)));
+  $("search-view").hidden = tab !== "search"; $("top-view").hidden = tab !== "top"; $("photo-view").hidden = tab !== "photos";
+  if (tab === "top") topRender();
+  if (tab === "photos") { cpChips(); cpRefresh(); if (cpArr in NAMES) cpShow(cpArr); }
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll(".tabs [role=tab]").forEach((t) => t.addEventListener("click", () => show(t.dataset.tab)));
+
+/* ---------- 로그인 (japan/index.html 과 같은 계정) ---------- */
+async function boot() {
+  const { data: { session } } = await sb.auth.getSession();
+  $("login").hidden = !!session; $("app").hidden = !session;
+  if (!session) return;
+  show(["search", "top", "photos"].includes(store.get("tab")) ? store.get("tab") : "search");
+  load();
+}
+$("login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const { error } = await sb.auth.signInWithPassword({ email: $("email").value, password: $("pw").value });
+  if (error) { $("lmsg").textContent = "로그인 실패: " + error.message; return; }
+  $("lmsg").textContent = ""; boot();
+});
+$("logout").addEventListener("click", async () => { await sb.auth.signOut(); boot(); });
+
+chips($("chips-nights"), NIGHTS.map((n) => [String(n), `${n}박`]), "off_nights");
 $("from").value = store.get("from", ""); $("to").value = store.get("to", "");
 $("max").value = store.get("max", "") || "";
 $("best-per-day").checked = store.get("best", true);
@@ -213,8 +523,8 @@ $("sort").value = store.get("sort", "price");
 [["best-per-day", "best"], ["weekend", "weekend"]].forEach(([id, k]) => $(id).addEventListener("change", () => { store.set(k, $(id).checked); render(); }));
 $("sort").addEventListener("change", () => { store.set("sort", $("sort").value); render(); });
 $("clear-dates").addEventListener("click", () => { $("from").value = $("to").value = ""; store.set("from", ""); store.set("to", ""); render(); });
-buildChips();
-load();
+boot();
 </script>
+<footer class="muted" style="margin-top:32px;font-size:13px">flighttiket: 한국에서 떠나는 항공권 가격을 찾아 쇼츠 영상을 만들고 유튜브에 올리는 개인용 프로그램입니다. <a href="../privacy.html">개인정보처리방침</a> · <a href="../terms.html">이용약관</a></footer>
 </body>
 </html>
