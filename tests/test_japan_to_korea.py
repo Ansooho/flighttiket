@@ -168,14 +168,14 @@ class ScreensTests(unittest.TestCase):
         return (ROOT / name).read_text(encoding="utf-8")
 
     def test_both_screens_have_korea_japan_tabs(self):
-        for name in ("index.html", "ui/index.html"):
+        for name in ("japan/index.html", "ui/index.html"):
             html = self.read(name)
             self.assertIn('data-dir="kr"', html, name)
             self.assertIn('data-dir="jp"', html, name)
             self.assertIn("일본 출발 → 한국 도착", html, name)
 
     def test_screens_filter_by_direction(self):
-        self.assertIn("dir, japan: Object.keys(JAPAN)", self.read("index.html"))
+        self.assertIn("dir, japan: Object.keys(JAPAN)", self.read("japan/index.html"))
         self.assertIn("dir, japan: Object.keys(cfg.japan)", self.read("ui/app.js"))
         self.assertIn('direction: dir', self.read("ui/app.js"))  # PC 검색 시작 때 방향을 보냄
 
