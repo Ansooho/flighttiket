@@ -11,6 +11,8 @@
 
     python city_photos.py            # 도시별 사진 장수 보기 (PC 폴더를 보관함에 올리면서)
     python city_photos.py --generate KIX 5   # OpenAI API 로 그 도시 그림을 만들어 보관함에 넣기 (최대 5장, 돈이 들어요)
+    python city_photos.py --generate ALL     # 모든 도착 도시를 5장까지 채우기 (5장 이상인 도시는 건너뜀)
+    python city_photos.py --generate PLAN    # 몇 장 만들지만 보기 (돈 안 들어요)
 """
 
 import hashlib
@@ -38,20 +40,35 @@ SYNCED = HERE / "data" / "city_photos_synced.json"  # PC 폴더에서 이미 올
 _LOCK = threading.Lock()
 
 
+# 같은 도시의 공항은 사진을 같이 써요 (하네다 = 나리타 도쿄, 김포 = 인천 서울)
+SAME_CITY = {"HND": "NRT", "GMP": "ICN"}
+NAMES = {"NRT": "도쿄", "ICN": "서울"}
+
+
 def cities() -> dict:
     """공항 코드 -> 도시 이름 (일본 + 한국)."""
     d = flight_settings.DEFAULTS
     return {**d["japan_airports"], **d["domestic_airports"]}
 
 
+def pool_of(arr: str) -> str:
+    return SAME_CITY.get(arr, arr)
+
+
+def pools() -> dict:
+    """사진 모음 코드 -> 도시 이름 (같은 도시 공항은 하나로)."""
+    return {a: NAMES.get(a, n) for a, n in cities().items() if a not in SAME_CITY}
+
+
 def local_dir(arr: str) -> Path:
-    return FOLDER / f"{arr} {cities().get(arr, '')}".strip()
+    arr = pool_of(arr)
+    return FOLDER / f"{arr} {pools().get(arr, '')}".strip()
 
 
 def make_folders() -> None:
     """배경사진/ 아래에 도시마다 빈 폴더를 만들어 둬요 (사진을 어디에 넣을지 바로 보이게)."""
     try:
-        for arr in cities():
+        for arr in pools():
             local_dir(arr).mkdir(parents=True, exist_ok=True)
     except OSError:
         pass
@@ -174,6 +191,7 @@ def photos(arr: str, want: int = WANT, st=None, use=True, now: float = None) -> 
     arr = str(arr or "").upper()
     if arr not in cities():
         raise ValueError("모르는 공항이에요: " + arr[:5])
+    arr = pool_of(arr)
     st = store() if st is None else st
     now = time.time() if now is None else now
     with _LOCK:
@@ -201,14 +219,14 @@ def photos(arr: str, want: int = WANT, st=None, use=True, now: float = None) -> 
                 used_file.parent.mkdir(parents=True, exist_ok=True)
                 used_file.write_text(json.dumps(all_used, ensure_ascii=False), encoding="utf-8")
             urls = [f"/api/city_photo/{arr}/{urllib.parse.quote(n)}" for n in order]
-    return {"photos": [{"url": u, "by": "", "link": "", "src": "own"} for u in urls], "city": cities()[arr], "count": len(urls)}
+    return {"photos": [{"url": u, "by": "", "link": "", "src": "own"} for u in urls], "city": pools()[arr], "count": len(urls)}
 
 
 def counts(st=None) -> list:
     """[{arr, city, count, folder}] 도시마다 몇 장인지."""
     st = store() if st is None else st
     out = []
-    for arr, city in cities().items():
+    for arr, city in pools().items():
         try:
             n = photos(arr, st=st, use=False)["count"]
         except Exception:
@@ -217,15 +235,30 @@ def counts(st=None) -> list:
     return out
 
 
-GEN_MAX = 5  # 한 번에 만드는 최대 장수 (돈이 드는 일이라 적게)
+GEN_MAX = 5  # 도시마다 채우는 장수 (돈이 드는 일이라 적게)
+GEN_PRICE = 0.034  # 1024x1536 medium 한 장 어림값 (USD)
 
 
-def generate(arr: str, n: int, cfg: dict = None, st=None, gen=None, out=print) -> list:
+def plan(st=None) -> list:
+    """API 로 채울 도시와 장수 [(공항, 도시, 지금 장수, 만들 장수)]. 이미 5장 이상이면 건너뛰어요."""
+    import ai_photos
+    st = store() if st is None else st
+    out = []
+    for arr, city in pools().items():
+        if arr not in ai_photos.SCENES:
+            continue
+        have = photos(arr, st=st, use=False)["count"]
+        out.append((arr, city, have, max(0, GEN_MAX - have)))
+    return out
+
+
+def generate(arr: str, n: int, cfg: dict = None, st=None, gen=None, out=print, workers: int = 4) -> list:
     """OpenAI API 로 그 도시 그림 n 장(최대 5)을 만들어 보관함에 바로 넣어요. 넣은 보관함 이름 목록.
     키는 shorts_config.json 의 openai_api_key (GitHub 서버는 SHORTS_SECRETS 에서). 한 장에 약 $0.03~0.04."""
     import ai_photos
-    arr = str(arr or "").upper()
-    if arr not in ai_photos.SCENES or arr not in cities():
+    from concurrent.futures import ThreadPoolExecutor
+    arr = pool_of(str(arr or "").upper())
+    if arr not in ai_photos.SCENES or arr not in pools():
         raise ValueError("그림을 만들 도시가 아니에요: " + arr[:5])
     n = max(0, min(int(n), GEN_MAX))
     cfg = ai_photos.config() if cfg is None else cfg
@@ -236,24 +269,45 @@ def generate(arr: str, n: int, cfg: dict = None, st=None, gen=None, out=print) -
     if not st:
         raise LookupError("보관함(Supabase) 설정이 없어요 (supabase_config.json)")
     gen = gen or ai_photos.generate
+    if not n:
+        return []
     st.ensure_bucket()
-    done, day = [], time.strftime("%Y%m%d")
-    for i in range(n):
+    scenes, day = ai_photos.SCENES[arr][2], time.strftime("%Y%m%d")
+
+    def one(i):
         try:
-            data = gen(key, ai_photos.prompt(arr, i), cfg)
+            return i, gen(key, ai_photos.prompt(arr, i), cfg), ""
         except Exception as e:
-            out(f"{i + 1}번째 그림 실패: {e}")
-            continue
-        name = f"{arr}/api_{day}_{hashlib.sha1(data).hexdigest()[:10]}.jpg"
-        st.upload(name, data, "image/jpeg")
-        done.append(name)
-        out(f"{i + 1}/{n} 넣었어요: {name} · {ai_photos.SCENES[arr][2][i % len(ai_photos.SCENES[arr][2])]}")
+            return i, None, str(e)[:200]
+    done = []
+    with ThreadPoolExecutor(max_workers=max(1, min(workers, n))) as ex:
+        for i, data, err in ex.map(one, range(n)):
+            if not data:
+                out(f"  {arr} {i + 1}번째 실패: {err}")
+                continue
+            name = f"{arr}/api_{day}_{hashlib.sha1(data).hexdigest()[:10]}.jpg"
+            st.upload(name, data, "image/jpeg")
+            done.append(name)
+            out(f"  {arr} {i + 1}/{n}: {scenes[i % len(scenes)]}")
     return done
+
+
+def generate_all(cfg: dict = None, st=None, gen=None, out=print) -> int:
+    """모든 도착 도시를 5장까지 채워요 (이미 5장 이상인 도시는 건너뛰어요). 만든 장수."""
+    st = store() if st is None else st
+    total = 0
+    for arr, city, have, need in plan(st):
+        if not need:
+            out(f"{arr} {city}: 이미 {have}장이라 건너뛰어요")
+            continue
+        out(f"{arr} {city}: {have}장 → {need}장 만들기")
+        total += len(generate(arr, need, cfg=cfg, st=st, gen=gen, out=out))
+    return total
 
 
 def read_local(arr: str, name: str):
     """보관함이 없을 때 /api/city_photo/<arr>/<name> 의 그림 바이트와 종류. 폴더 밖 파일은 못 읽어요."""
-    if arr not in cities():
+    if arr not in pools():
         return None
     for p in local_files(arr):
         if p.name == name:
@@ -267,12 +321,22 @@ def main() -> int:
         arr = sys.argv[i + 1] if len(sys.argv) > i + 1 else ""
         n = int(sys.argv[i + 2]) if len(sys.argv) > i + 2 and sys.argv[i + 2].isdigit() else GEN_MAX
         try:
-            got = generate(arr, n)
+            if arr.upper() == "ALL":
+                made = generate_all()
+            elif arr.upper() == "PLAN":  # 돈 들지 않게 계획만
+                rows = plan()
+                for a, c, have, need in rows:
+                    print(f"{a} {c}: 지금 {have}장, 만들 것 {need}장")
+                k = sum(r[3] for r in rows)
+                print(f"모두 {k}장, 약 ${GEN_PRICE * k:.2f}")
+                return 0
+            else:
+                made = len(generate(arr, n))
         except (ValueError, LookupError) as e:
             print("::error::" + str(e))
             return 1
-        print(f"{arr.upper()} 에 {len(got)}장을 넣었어요 (약 ${0.034 * len(got):.2f}).")
-        return 0 if got else 1
+        print(f"모두 {made}장을 넣었어요 (약 ${GEN_PRICE * made:.2f}).")
+        return 0
     make_folders()
     for c in counts():
         print(f"{c['arr']} {c['city']}: {c['count']}장")

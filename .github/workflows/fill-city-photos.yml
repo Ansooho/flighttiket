@@ -1,16 +1,16 @@
 # 도시 배경 사진을 OpenAI API 로 만들어 보관함(Supabase city-photos)에 넣어요. 손으로만 돌려요 (Run workflow).
-# 한 번에 최대 5장, 한 장에 약 $0.03~0.04 (OpenAI API 크레딧). 키는 SHORTS_SECRETS 안의 shorts_config.json 에서 써요.
+# 도시마다 최대 5장(ALL 은 5장이 안 된 도시만 채움), 한 장에 약 $0.03~0.04 (OpenAI API 크레딧). 키는 SHORTS_SECRETS 안의 shorts_config.json 에서 써요.
 name: 배경 사진 채우기 (OpenAI)
 
 on:
   workflow_dispatch:
     inputs:
       arr:
-        description: "도착 공항 코드 (예: KIX 오사카, FUK 후쿠오카, NRT 도쿄)"
+        description: "도착 공항 코드 (예: KIX 오사카). ALL 은 모든 도시를 5장까지, PLAN 은 몇 장 만들지만 보기"
         type: string
-        default: KIX
+        default: PLAN
       count:
-        description: "만들 장수 (최대 5)"
+        description: "만들 장수 (공항 하나일 때, 최대 5)"
         type: choice
         options: ["5", "4", "3", "2", "1"]
         default: "5"
@@ -25,7 +25,7 @@ concurrency:
 jobs:
   fill:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
     env:
       TZ: Asia/Seoul
       PYTHONIOENCODING: utf-8
