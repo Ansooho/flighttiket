@@ -111,11 +111,20 @@ def push_account(session, lang: str, acc: dict) -> str:
 
 # ---------- 설명글 ----------
 
+AD_MARKS = ("유료 광고 포함", "【PR】")  # 광고 표기 줄의 시작 (ui/shorts.js 의 hotelOf, AD_MARKS 와 같게)
+
+
 def caption_of(meta: dict) -> str:
     """유튜브 제목·설명으로 릴스 설명글을 만든다 (#Shorts 는 빼고, 해시태그 30개·2,200자까지)."""
     sn = (meta or {}).get("snippet") or {}
     strip = lambda s: re.sub(r"\s*#Shorts\b", "", str(s or ""), flags=re.I).strip()  # noqa: E731
-    text = "\n\n".join(t for t in (strip(sn.get("title")), strip(sn.get("description"))) if t)
+    title, desc = strip(sn.get("title")), strip(sn.get("description"))
+    # 숙소 제휴 링크가 든 설명은 첫 줄이 광고 표기예요 (ui/shorts.js 의 hotelOf). 릴스에서도 맨 앞에 보이게 제목보다 먼저.
+    if desc.startswith(AD_MARKS):
+        ad, _, desc = desc.partition("\n")
+        text = "\n\n".join(t for t in (ad.strip(), title, desc.strip()) if t)
+    else:
+        text = "\n\n".join(t for t in (title, desc) if t)
     n = 0
 
     def tag(m):

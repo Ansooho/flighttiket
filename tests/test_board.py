@@ -22,6 +22,14 @@ class BoardSharedTest(unittest.TestCase):
         import flight_ui
         self.assertEqual(flight_ui.STATIC_FILES["/board.js"][0], "board.js")
 
+    def test_every_screen_loads_affiliate_settings(self):
+        """숙소 제휴 링크 설정(ui/affiliate.js)을 PC 화면, 폰 대시보드, 매일 자동 업로드 화면이 모두 읽어요."""
+        self.assertIn('<script src="/affiliate.js"></script>', self.read("ui/index.html"))
+        self.assertIn('<script src="/affiliate.js"></script>', self.read("ui/auto.html"))
+        self.assertIn('<script src="ui/affiliate.js"></script>', self.read("index.html"))
+        import flight_ui
+        self.assertEqual(flight_ui.STATIC_FILES["/affiliate.js"][0], "affiliate.js")
+
     def test_same_conditions(self):
         pc, phone = self.read("ui/index.html"), self.read("index.html")
         for el in ("chips-dep", "chips-arr", "chips-nights", "days-ahead", "days", "only-period",

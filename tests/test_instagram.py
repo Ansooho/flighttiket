@@ -104,6 +104,12 @@ class InstagramTest(unittest.TestCase):
         self.assertEqual(len([w for w in c.split() if w.startswith("#")]), 30)
         self.assertLessEqual(len(ig.caption_of({"snippet": {"title": "가" * 3000}})), 2200)
 
+    def test_caption_puts_ad_mark_first(self):
+        meta = {"snippet": {"title": "인천→오사카 왕복 198,000원 #Shorts", "description": "유료 광고 포함 · 아래 숙소 링크로 예약하시면 채널이 수수료를 받아요.\n\n인천(ICN) ↔ 오사카(KIX)"}}
+        c = ig.caption_of(meta)
+        self.assertTrue(c.startswith("유료 광고 포함"), c)
+        self.assertIn("\n\n인천→오사카 왕복 198,000원\n\n인천(ICN)", c)
+
     def test_only_korean(self):
         self.assertIsNotNone(ig.account("kr"))
         self.assertIsNone(ig.account("jp"))

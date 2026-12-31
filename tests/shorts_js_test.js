@@ -450,6 +450,18 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   assert.strictEqual(T._meta(row).status.containsSyntheticMedia, undefined); // AI 그림을 쓴 영상만 합성 콘텐츠로 알려요
   assert.strictEqual(T._meta({ ...row, ai: true }).status.containsSyntheticMedia, true);
   assert.strictEqual(T._meta({ ...jrow, ai: true }).status.containsSyntheticMedia, true);
+  { // 숙소 제휴 링크: 설정이 없으면 설명란 그대로, 있으면 맨 위에 광고 표기 + 항공권 링크 아래 숙소 한 줄 (항공권 링크는 그대로)
+    assert(!T._meta(row).snippet.description.includes("광고"));
+    window.BOARD.hotelLink = (arr, ci, co, city, lang) => (arr === "KIX" || arr === "ICN" ? { url: `https://example.com/${arr}?in=${ci}`, name: lang === "ja" ? "Agoda" : "아고다" } : null);
+    const kd = T._meta(row).snippet.description.split("\n");
+    assert(kd[0].startsWith("유료 광고 포함"), kd[0]);
+    const ni = kd.findIndex((l) => l.startsWith("네이버 항공권에서 확인: https://flight.naver.com/x"));
+    assert(ni > 0 && kd[ni + 1] === "오사카 숙소 찾기 (아고다): https://example.com/KIX?in=2027-01-15", kd.join("|"));
+    const jd = T._meta(jrow).snippet.description;
+    assert(jd.startsWith("【PR】") && jd.includes("のホテルを探す（Agoda）: https://example.com/ICN") && !/[가-힣]/.test(jd), jd);
+    assert(!T._meta({ ...row, arr: "FUK", an: "후쿠오카" }).snippet.description.includes("광고")); // 링크 없는 도시는 그대로
+    delete window.BOARD.hotelLink;
+  }
   const km = T._meta(row).snippet; assert.strictEqual(km.defaultLanguage, "ko"); assert(km.title.startsWith("인천→오사카 왕복 198,000원"), km.title);
   // 싼 이유가 있으면 제목 맨 앞에, 없으면 맨 뒤에
   assert(T._meta({ ...row, tagline: "평균보다 24% 저렴", lead: true }).snippet.title.startsWith("평균보다 24% 저렴! 인천→오사카 왕복 198,000원"));

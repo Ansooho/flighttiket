@@ -56,4 +56,19 @@ assert.strictEqual(B.linkOf({ dep: "ICN", arr: "FUK", dep_date: "2027-01-17", re
   "https://flight.naver.com/flights/international/ICN:airport-FUK:airport-20270117/FUK:airport-ICN:airport-20270119?adult=1&isDirect=true&fareType=Y");
 assert.strictEqual(B.manwon(150000), "15만원");
 assert.strictEqual(B.manwon(155000), "15만 5,000원");
+// 도착 도시 숙소 제휴 링크 (ui/affiliate.js). 설정이 비어 있으면 없음, 하네다=도쿄·김포=서울 링크, https 만, 날짜 넣는 모양
+assert.strictEqual(B.hotelLink("KIX", "2027-01-15", "2027-01-18", "오사카", "ko"), null); // window.AFFILIATE 없음
+const AF = { hotel: { name: { ko: "아고다", ja: "Agoda" }, links: { KIX: "https://example.com/osaka?cid=1", NRT: "https://example.com/tokyo", ICN: "https://example.com/seoul", FUK: "http://example.com/x" }, template: "" } };
+assert.deepStrictEqual(B.hotelLink("KIX", "2027-01-15", "2027-01-18", "오사카", "ko", AF), { url: "https://example.com/osaka?cid=1", name: "아고다" });
+assert.strictEqual(B.hotelLink("HND", "", "", "도쿄", "ko", AF).url, "https://example.com/tokyo");
+assert.deepStrictEqual(B.hotelLink("GMP", "", "", "ソウル", "ja", AF), { url: "https://example.com/seoul", name: "Agoda" });
+assert.strictEqual(B.hotelLink("FUK", "", "", "후쿠오카", "ko", AF), null); // http 는 안 써요
+assert.strictEqual(B.hotelLink("OKA", "", "", "오키나와", "ko", AF), null); // 링크 없는 도시
+const AT2 = { hotel: { name: "Trip.com", links: { KIX: "https://example.com/osaka" }, template: "https://example.com/h?city={city}&in={checkin}&out={checkout}&a={arr}" } };
+assert.strictEqual(B.hotelLink("OKA", "2027-01-15", "2027-01-18", "오키나와", "ko", AT2).url, "https://example.com/h?city=%EC%98%A4%ED%82%A4%EB%82%98%EC%99%80&in=2027-01-15&out=2027-01-18&a=OKA");
+assert.strictEqual(B.hotelLink("KIX", "2027-01-15", "2027-01-18", "오사카", "ko", AT2).url, "https://example.com/osaka"); // 도시 링크가 먼저
+assert.strictEqual(B.hotelLink("KIX", "", "", "", "ja", AT2).name, "Trip.com");
+// 저장소의 ui/affiliate.js 는 처음엔 비어 있어서 숙소 링크가 안 들어가요
+{ const g = {}; new Function("window", require("fs").readFileSync(require("path").join(__dirname, "..", "ui", "affiliate.js"), "utf8"))(g);
+  assert.ok(g.AFFILIATE && g.AFFILIATE.hotel); }
 console.log("ALL OK");

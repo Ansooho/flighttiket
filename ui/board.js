@@ -47,6 +47,23 @@
     return dirOf(r, japan) === "jp" ? skyscannerLink(r.dep, r.arr, r.dep_date, back) : naverLink(r.dep, r.arr, r.dep_date, back);
   }
 
+  // 도착 도시 숙소 제휴 링크 (설정은 ui/affiliate.js). 링크가 없는 도시나 설정이 비어 있으면 null.
+  // 돌려줌: { url, name } (name 은 설명란에 보일 사이트 이름, lang "ko" 또는 "ja")
+  const SAME_CITY = { HND: "NRT", GMP: "ICN" }; // ui/shorts.js 의 CITY 와 같은 규칙
+  function hotelLink(arr, checkin, checkout, city, lang, cfg) {
+    const h = ((cfg || window.AFFILIATE || {}).hotel) || {}, links = h.links || {};
+    const code = String(arr || "").toUpperCase();
+    let url = links[code] || links[SAME_CITY[code]] || "";
+    if (!url && h.template) {
+      const put = { checkin, checkout, arr: code, city };
+      url = String(h.template).replace(/\{(checkin|checkout|arr|city)\}/g, (_, k) => encodeURIComponent(put[k] || ""));
+    }
+    url = String(url || "").trim();
+    if (!/^https:\/\/[^\s]+$/.test(url)) return null;
+    const names = h.name || {}, name = String((typeof names === "string" ? names : names[lang] || names.ko) || "").trim();
+    return { url, name };
+  }
+
   // o: { dir, japan(일본 공항 코드), hideDep, hideArr, nights, weekendMax, weekdayMax, today, onlyPeriod, daysAhead, days, onlyToday, bestPerDay }
   // 돌려줌: { all(조건에 맞는 표, r._ok = 금액 기준 이하), total(날짜별 최저가로 줄이기 전 수), hidden, range }
   function filter(rows, o) {
@@ -93,5 +110,5 @@
       : (range ? `${scope}기간에 검색된 가격이 없어요.` : "아직 검색된 가격이 없어요.");
   }
 
-  window.BOARD = { NIGHTS, DIRS, dirOf, naverLink, skyscannerLink, linkOf, manwon, md, addDays, periodRange, isWeekend, filter, shown, summary };
+  window.BOARD = { NIGHTS, DIRS, dirOf, naverLink, skyscannerLink, linkOf, hotelLink, manwon, md, addDays, periodRange, isWeekend, filter, shown, summary };
 })();
