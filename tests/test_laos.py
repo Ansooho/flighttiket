@@ -132,3 +132,76 @@ class CountryTabsTest(unittest.TestCase):
         root = (ROOT / "index.html").read_text(encoding="utf-8")
         self.assertIn("location.replace(", root)
         self.assertIn('href="privacy.html"', root)  # 구글 로그인 검토용 첫 화면 링크는 그대로
+
+
+class PcLaosScreenTest(unittest.TestCase):
+    """PC 검색 화면: / 는 나라 고르기, /japan 은 예전 화면, /laos 는 라오스 화면 (flight_ui.py)."""
+
+    def setUp(self):
+        import flight_ui
+        self.ui = flight_ui
+
+    def test_routes(self):
+        f = self.ui.STATIC_FILES
+        self.assertEqual(f["/"][0], "home.html")
+        self.assertEqual(f["/japan"][0], "index.html")
+        self.assertEqual(f["/laos"][0], "laos.html")
+        home = (ROOT / "ui" / "home.html").read_text(encoding="utf-8")
+        self.assertIn('href="/japan"', home)
+        self.assertIn('href="/laos"', home)
+        laos = (ROOT / "ui" / "laos.html").read_text(encoding="utf-8")
+        for tab in ("search", "top", "photos"):
+            self.assertIn(f'data-tab="{tab}"', laos)
+        for ref in ("/board.js", "/laos.js", "/style.css"):
+            self.assertIn(ref, f)
+        self.assertNotIn("laos", (ROOT / "ui" / "index.html").read_text(encoding="utf-8").split("</nav>")[0].replace("aria-label", ""))
+
+    def test_laos_command(self):
+        cmd = self.ui.laos_command({"airports": ["VTE", "XXX"], "nights": [4, 3], "from_day": 3, "days": 30, "max_calls": 50})
+        self.assertIn("laos_flights.py", cmd[2])
+        self.assertEqual(cmd[cmd.index("--airports") + 1], "VTE")
+        self.assertEqual(cmd[cmd.index("--nights") + 1], "3,4")
+        with self.assertRaises(ValueError):
+            self.ui.laos_command({"airports": [], "nights": [3]})
+        with self.assertRaises(ValueError):
+            self.ui.laos_command({"airports": ["VTE"], "nights": [3], "max_calls": 9999})
+
+    def test_results_merge_newer_wins(self):
+        d = (date.today() + timedelta(days=10)).isoformat()
+        web = {"updated_at": "w", "rows": [{"dep": "ICN", "arr": "VTE", "nights": 4, "dep_date": d, "price": 500000, "scanned_at": "2027-01-01T03:00:00"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            local = Path(tmp) / "l.json"
+            local.write_text(json.dumps({"updated_at": "p", "rows": [
+                {"dep": "ICN", "arr": "VTE", "nights": 4, "dep_date": d, "price": 480000, "scanned_at": "2027-01-01T09:00:00"}]}), encoding="utf-8")
+
+            class Resp:
+                def __enter__(self): return self
+                def __exit__(self, *a): return False
+                def read(self): return json.dumps(web).encode("utf-8")
+
+            with mock.patch.object(self.ui, "LAOS_FILE", local), \
+                    mock.patch.object(self.ui.urllib.request, "urlopen", return_value=Resp()):
+                out = self.ui.laos_results()
+        self.assertEqual(len(out["rows"]), 1)
+        self.assertEqual(out["rows"][0]["price"], 480000)
+        self.assertTrue(out["rows"][0]["pc"])
+
+    def test_photo_cities_split_by_country(self):
+        import city_photos
+        with mock.patch.object(city_photos, "photos", return_value={"count": 0}):
+            laos = [c["arr"] for c in city_photos.counts(st=False, country="laos")]
+            japan = [c["arr"] for c in city_photos.counts(st=False)]
+        self.assertEqual(laos, ["VTE", "LPQ", "PKZ"])
+        self.assertNotIn("VTE", japan)
+        self.assertIn("KIX", japan)
+
+    def test_auto_search_waits_for_laos_search(self):
+        import daily_search
+
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return json.dumps({"running": False, "laos_running": True}).encode("utf-8")
+
+        with mock.patch.object(daily_search.urllib.request, "urlopen", return_value=Resp()):
+            self.assertTrue(daily_search.ui_search_running())

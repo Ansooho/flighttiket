@@ -52,6 +52,7 @@ import top_shorts  # noqa: E402  주간 TOP 5 영상 화면
 import instagram_upload  # noqa: E402  쇼츠를 인스타그램 릴스로도 올리기
 import ai_photos  # noqa: E402  쇼츠 배경을 OpenAI 그림으로 (기본은 꺼짐, shorts_config.json 의 openai_generate)
 import city_photos  # noqa: E402  직접 넣어 둔 도시별 배경 사진
+import laos_flights  # noqa: E402  인천 -> 라오스 직항 검색 (라오스 화면)
 
 
 # ------------------------------------------------------------------------------
@@ -148,6 +149,59 @@ class Runner:
 
 
 RUNNER = Runner()
+LAOS_RUNNER = Runner()  # 라오스 화면의 [검색 시작] (laos_flights.py)
+LAOS_FILE = BASE / "data" / "laos_prices.json"  # PC 에서 검색한 라오스 결과
+LAOS_WEB = "https://raw.githubusercontent.com/Ansooho/flighttiket/laos-data/laos/prices.json"  # GitHub 매일 검색 결과
+
+
+def any_search_running() -> bool:
+    """네이버에 검색을 보내는 일이 하나라도 돌고 있는지 (일본 검색, 라오스 검색, 자동 검색, TOP 5 확인)."""
+    return RUNNER.running() or LAOS_RUNNER.running() or daily_search_running() or top_shorts.CHECKER.running()
+
+
+def laos_results() -> dict:
+    """라오스 결과: GitHub 매일 검색 결과와 PC 에서 검색한 결과를 합쳐요 (같은 표면 나중에 검색한 쪽)."""
+    def read(doc):
+        return {f"{r['dep']}|{r['arr']}|{r['nights']}|{r['dep_date']}": r for r in (doc or {}).get("rows", []) if isinstance(r, dict) and r.get("dep_date")}
+    web, web_at, web_err = {}, "", ""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(LAOS_WEB, headers={"User-Agent": "flighttiket"}), timeout=8) as resp:
+            doc = json.loads(resp.read().decode("utf-8"))
+        web, web_at = read(doc), doc.get("updated_at", "")
+    except Exception as e:
+        web_err = type(e).__name__
+    local, local_at = {}, ""
+    try:
+        doc = json.loads(LAOS_FILE.read_text(encoding="utf-8"))
+        local, local_at = read(doc), doc.get("updated_at", "")
+    except (OSError, ValueError):
+        pass
+    rows = dict(web)
+    for k, r in local.items():
+        if k not in rows or (r.get("scanned_at") or "") >= (rows[k].get("scanned_at") or ""):
+            rows[k] = {**r, "pc": True}
+    today = date.today().isoformat()
+    return {"rows": sorted((r for r in rows.values() if r["dep_date"] >= today), key=lambda r: (r["dep_date"], r["arr"], r["nights"])),
+            "airports": laos_flights.LAOS_AIRPORTS, "web_at": web_at, "web_error": web_err, "pc_at": local_at}
+
+
+def laos_command(body: dict) -> list:
+    """라오스 화면 [검색 시작] 명령. 공항·숙박·기간·최대 검색 수만 받아요."""
+    arrs = [a for a in body.get("airports", []) if a in laos_flights.LAOS_AIRPORTS]
+    if not arrs:
+        raise ValueError("도착 공항을 하나 이상 고르세요.")
+    nights = sorted({_int(n, 1, 9, "숙박일수") for n in body.get("nights", [])})
+    if not nights:
+        raise ValueError("숙박일수를 하나 이상 고르세요.")
+    from_day = _int(body.get("from_day", 3), 0, 330, "검색 시작일")
+    days = _int(body.get("days", 30), 1, 200, "검색 기간")
+    max_calls = _int(body.get("max_calls", 100), 1, 600, "최대 검색 수")
+    cmd = [sys.executable, "-u", str(BASE / "laos_flights.py"), "--out", str(LAOS_FILE),
+           "--airports", ",".join(arrs), "--nights", ",".join(map(str, nights)),
+           "--from-day", str(from_day), "--days", str(days), "--max-calls", str(max_calls)]
+    if body.get("refresh"):
+        cmd.append("--refresh")
+    return cmd
 
 
 # ------------------------------------------------------------------------------
@@ -646,7 +700,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, config())
         if path == "/api/status":
             m = re.search(r"since=(\d+)", query)
-            return self._json(200, RUNNER.status(int(m.group(1)) if m else 0))
+            return self._json(200, {**RUNNER.status(int(m.group(1)) if m else 0), "laos_running": LAOS_RUNNER.running()})
         if path == "/api/results":
             pull_db()
             return self._json(200, read_results())
@@ -675,7 +729,8 @@ class Handler(BaseHTTPRequestHandler):
                 print("[사진] Pexels 실패:", e)
                 return self._json(502, {"error": str(e)[:200]}, cors)
         if path == "/api/city_photos/counts":  # 도시별 배경 사진 장수
-            return self._json(200, {"cities": city_photos.counts()}, cors)
+            qs = urllib.parse.parse_qs(query)
+            return self._json(200, {"cities": city_photos.counts(country=(qs.get("country") or ["japan"])[0])}, cors)
         if path == "/api/city_photos":  # 그 도시 배경 사진 (오래 안 쓴 것부터). peek=1 이면 쓴 것으로 적지 않아요
             qs = urllib.parse.parse_qs(query)
             try:
@@ -717,6 +772,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/instagram":  # 영상 창에 어느 인스타그램 계정으로 올리는지 보여 줘요 (토큰은 내보내지 않음)
             acc = {d: instagram_upload.account(d) for d in ("kr", "jp")}
             return self._json(200, {d: ({"username": a.get("username") or a["ig_id"]} if a else None) for d, a in acc.items()})
+        if path == "/api/laos":  # 라오스 결과 (GitHub 매일 검색 + PC 검색)
+            return self._json(200, laos_results())
+        if path == "/api/laos/status":
+            m = re.search(r"since=(\d+)", query)
+            return self._json(200, LAOS_RUNNER.status(int(m.group(1)) if m else 0))
         if path == "/api/top":  # 주간 TOP 5 화면 (ui/top.js, top_shorts.py)
             q = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
             pull_db()
@@ -740,7 +800,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": "요청 형식이 올바르지 않습니다."})
 
         if self.path == "/api/top/check":  # TOP 5 에 드는 표를 지금 가격으로 다시 확인 (같은 결과 파일을 쓰니 검색과 동시에는 안 해요)
-            if RUNNER.running() or daily_search_running():
+            if RUNNER.running() or LAOS_RUNNER.running() or daily_search_running():
                 return self._json(409, {"error": "지금 항공권 검색이 돌고 있어요. 끝난 뒤 다시 눌러 주세요."})
             try:
                 search.SSL_VERIFY = not body.get("insecure_ssl")
@@ -777,6 +837,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/start":
             if top_shorts.CHECKER.running():
                 return self._json(409, {"error": "TOP 5 가격을 확인하고 있어요. 끝난 뒤 다시 눌러 주세요."})
+            if LAOS_RUNNER.running():
+                return self._json(409, {"error": "라오스 검색이 돌고 있어요. 끝난 뒤 다시 눌러 주세요."})
             if daily_search_running():
                 return self._json(409, {"error": "하루 한 번 자동 검색이 돌고 있어요. 끝난 뒤 다시 눌러 주세요 (기록: data/daily_search.log)."})
             try:
@@ -789,6 +851,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         if self.path == "/api/stop":
             return self._json(200, {"ok": RUNNER.stop()})
+        if self.path == "/api/laos/start":  # 라오스 화면 [검색 시작]
+            if any_search_running():
+                return self._json(409, {"error": "다른 항공권 검색이 돌고 있어요. 끝난 뒤 다시 눌러 주세요."})
+            try:
+                LAOS_RUNNER.start(laos_command(body))
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            except RuntimeError as e:
+                return self._json(409, {"error": str(e)})
+            return self._json(200, {"ok": True})
+        if self.path == "/api/laos/stop":
+            return self._json(200, {"ok": LAOS_RUNNER.stop()})
         if self.path == "/api/shorts_uploads":  # 검색 화면에서 유튜브에 올리면 기록 (ui/shorts.js 의 UPLOADS)
             try:
                 return self._json(200, shorts_log.record({**body, "how": "pc"}))
@@ -801,6 +875,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"error": str(e)})
         if self.path == "/api/shutdown":  # [프로그램 끄기] 버튼, stop_flight_ui.vbs
             RUNNER.stop()
+            LAOS_RUNNER.stop()
             self._json(200, {"ok": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
@@ -842,7 +917,12 @@ UI_DIR = BASE / "ui"
 # 주소 -> (ui 폴더 안 파일 이름, Content-Type).
 # 여기 적힌 파일만 내보냅니다. 다른 주소로 PC의 다른 파일을 읽을 수 없게 하려는 것입니다.
 STATIC_FILES = {
-    "/": ("index.html", "text/html; charset=utf-8"),
+    "/": ("home.html", "text/html; charset=utf-8"),  # 나라 고르기
+    "/japan": ("index.html", "text/html; charset=utf-8"),  # 일본 (한국 출발 / 일본 출발 / TOP 5 / 배경 사진)
+    "/japan/": ("index.html", "text/html; charset=utf-8"),
+    "/laos": ("laos.html", "text/html; charset=utf-8"),  # 라오스 (한국 출발 -> 라오스 / TOP 5 / 배경 사진)
+    "/laos/": ("laos.html", "text/html; charset=utf-8"),
+    "/laos.js": ("laos.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/shorts.js": ("shorts.js", "text/javascript; charset=utf-8"),
@@ -864,7 +944,7 @@ def main():
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.daemon_threads = True
     url = f"http://localhost:{PORT}"  # 구글 로그인(유튜브 업로드)은 localhost 주소에서만 허용돼요
-    print(f"일본 항공권 검색 화면: {url}  (끄려면 화면의 [프로그램 끄기] 또는 이 창에서 Ctrl+C)")
+    print(f"항공권 검색 화면(나라 고르기): {url}  (끄려면 화면의 [프로그램 끄기] 또는 이 창에서 Ctrl+C)")
     if not os.environ.get("FLIGHT_UI_NO_BROWSER"):
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
@@ -872,6 +952,7 @@ def main():
     except KeyboardInterrupt:
         print("\n종료합니다.")
         RUNNER.stop()
+        LAOS_RUNNER.stop()
     finally:
         server.server_close()
 

@@ -223,7 +223,7 @@
   /* ---------- 프로그램 끄기 (창 없이 켠 경우 끄는 방법) ---------- */
   async function quitProgram() {
     let running = false;
-    try { running = !!(await api("/api/status?since=999999999")).running; } catch {}
+    try { const st = await api("/api/status?since=999999999"); running = !!(st.running || st.laos_running); } catch {}
     const msg = running
       ? "지금 검색이 진행 중이에요. 프로그램을 끄면 검색도 멈춥니다. 끌까요?"
       : "검색 프로그램을 끌까요?";

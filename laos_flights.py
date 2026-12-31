@@ -139,6 +139,7 @@ def parse_args(argv=None):
     p.add_argument("--days", type=int, default=DAYS_DEFAULT, help="며칠치 출발일 (기본 60)")
     p.add_argument("--max-calls", type=int, default=MAX_CALLS_DEFAULT, help="이번 실행 최대 검색 수 (기본 200)")
     p.add_argument("--quick-seconds", type=float, default=QUICK_SECONDS_DEFAULT, help="건당 대기 초 (0이면 끝까지)")
+    p.add_argument("--refresh", action="store_true", help="최근에 본 것도 다시 검색")
     p.add_argument("--dry-run", action="store_true", help="볼 건수만 보여 주고 끝")
     args = p.parse_args(argv)
     args.airports = [a.strip().upper() for a in args.airports.split(",") if a.strip()]
@@ -152,7 +153,9 @@ def main(argv=None) -> int:
     out = Path(args.out)
     progress = load(out)
     now, today = datetime.now(), date.today()
-    tasks = plan(progress, today, now, args.airports, args.nights, args.from_day, args.days, args.max_calls)
+    # --refresh: 저장된 결과가 아무리 새것이어도 다시 봐요 (plan 에 아주 나중 시각을 줌)
+    when = now + timedelta(days=365) if args.refresh else now
+    tasks = plan(progress, today, when, args.airports, args.nights, args.from_day, args.days, args.max_calls)
     log.info(f"인천 -> 라오스 직항: 저장된 {len(progress)}건, 이번에 {len(tasks)}건 검색")
     if args.dry_run:
         for arr, n, d in tasks[:20]:
@@ -172,6 +175,7 @@ def main(argv=None) -> int:
             break
         nf.search_one_date(session, ORIGIN, arr, n, d, progress, quick_seconds=args.quick_seconds, report=guard.report)
         done += 1
+        print(f"[PROGRESS] {done}/{len(tasks)}", flush=True)  # PC 화면 진행 막대
         if done % 10 == 0:
             save(out, progress, today, datetime.now())  # 중간에 끊겨도 남게
     save(out, progress, today, datetime.now())
