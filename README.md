@@ -27,11 +27,26 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 (출발·도착 공항 코드 소문자, 가는 날·오는 날 YYMMDD)입니다. 스카이스캐너가 공식으로 밝힌 형식은 아니라서, 열리지 않으면 이 모양이 바뀌었는지 먼저 보세요.
 한국 탭은 예전처럼 네이버 항공권 링크입니다.
 
+### 나라별 페이지 (왼쪽 탭)
+
+웹 페이지(GitHub Pages)는 나라마다 주소가 따로 있고, 왼쪽에 나라별 탭이 있어서 눌러 옮겨 다닙니다.
+
+| 탭 | 주소 | 파일 |
+| --- | --- | --- |
+| 일본 | https://ansooho.github.io/flighttiket/japan/ | `japan/index.html` (예전 폰 대시보드, 로그인 필요) |
+| 라오스 | https://ansooho.github.io/flighttiket/laos/ | `laos/index.html` (로그인 없음) |
+
+- 예전 주소 https://ansooho.github.io/flighttiket/ 로 들어오면 마지막에 본 나라 페이지로, 처음이면 일본으로 옮겨 줍니다. 저장해 둔 조회 조건과 로그인은 그대로입니다.
+- **새 나라 더하기(중국, 베트남 등):** `ui/countries.js`의 `COUNTRIES`에 한 줄(`{ id: "vietnam", name: "베트남", flag: "🇻🇳", sub: "직항" }`) 넣고,
+  같은 이름의 폴더(`vietnam/index.html`)를 만든 뒤 `<body>` 맨 위에 `<script src="../ui/countries.js" data-country="vietnam"></script>`를 넣습니다.
+  맨 위 `index.html`의 나라 목록(`ok`)에도 id를 더해 주세요.
+- 일본 페이지 안의 **한국 / 일본** 탭은 그대로입니다(출발 방향을 고르는 탭).
+
 ### 라오스 직항 (인천 → 라오스)
 
 일본과 따로, **인천에서 라오스로 가는 직항 왕복**만 보여 주는 페이지가 있습니다. 로그인 없이 폰·PC 어디서나 열립니다.
 
-- **주소:** https://ansooho.github.io/flighttiket/laos.html (폰 대시보드와 PC 검색 화면 맨 위의 **라오스** 칸을 눌러도 열려요)
+- **주소:** https://ansooho.github.io/flighttiket/laos/ (웹 페이지 왼쪽 **라오스** 탭. PC 검색 화면 맨 위의 **라오스 ↗** 칸을 누르면 새 창으로 열려요. 예전 주소 `laos.html`도 이리로 옮겨 줘요)
 - **도착:** 비엔티안(VTE), 루앙프라방(LPQ), 팍세(PKZ). 직항이 없는 공항은 "직항 없음"으로 보입니다.
 - **직항만:** 일본 검색과 같은 네이버 항공권 직항 검색(`isNonstop`)을 씁니다. 성인 1명, 이코노미, 왕복 총액.
 - **숙박:** 3·4·5박. 라오스 직항은 저녁에 떠나 자정 넘어 돌아오는 편이 많아서, "3박5일" 일정은 가는 날과 오는 편 출발일 차이로 4박에 보입니다.
@@ -79,8 +94,9 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 | `shorts_log.py` | 유튜브에 올린 쇼츠 기록(자동·PC·폰)을 `data/shorts_uploads.json`과 Supabase `shorts_uploads` 표에, 인스타그램 릴스 기록을 `data/reels_uploads.json`과 `reels_uploads` 표에 남기고 합쳐 봅니다(아래 "쇼츠 업로드 기록"). |
 | `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 검색이 끝나면 자동으로 불리고, 직접 실행해 다시 올릴 수도 있습니다. |
 | `ntfy_notify.py`, `ntfy_setup.bat` | 검색이 끝나면 휴대폰으로 조회 완료 알림(ntfy)을 최저가 3건과 함께 보냅니다. 처음 한 번 `ntfy_setup.bat`으로 토픽을 만들고 폰 앱에서 구독하세요. |
-| `laos_flights.py`, `laos.html`, `.github/workflows/laos-search.yml` | 인천 → 라오스 직항만 모으는 검색과 그 페이지, 매일 검색(위 "라오스 직항"). |
-| `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). 위 `ui/index.html`(PC 검색 화면)과는 다른 파일입니다. |
+| `laos_flights.py`, `laos/index.html`, `.github/workflows/laos-search.yml` | 인천 → 라오스 직항만 모으는 검색과 그 페이지, 매일 검색(위 "라오스 직항"). |
+| `japan/index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 일본 대시보드(폰에서도 사용, 주소 `/japan/`). 위 `ui/index.html`(PC 검색 화면)과는 다른 파일입니다. |
+| `ui/countries.js`, `index.html` | 웹 페이지 왼쪽의 나라별 탭(일본, 라오스 ...)과, 맨 위 주소로 들어오면 마지막에 본 나라로 보내 주는 첫 화면(아래 "나라별 페이지"). |
 | `supabase/functions/tts` | 폰 대시보드용 나레이션 음성을 만드는 Supabase Edge Function. |
 | `supabase/functions/photos` | 폰 대시보드용 쇼츠 배경 사진(Pexels)을 찾는 Supabase Edge Function. |
 | `supabase/functions/ai_photos` | 폰 대시보드용 쇼츠 배경 AI 그림(OpenAI)을 만들어 Storage에 모아 두는 Supabase Edge Function. |
@@ -780,7 +796,7 @@ window.AFFILIATE = {
 
 ### 테이블 `price_history`
 
-`db_sync.py`가 행을 넣고, `flight_ui.py`(secret 키)와 `index.html`(로그인한 사용자)이 읽습니다.
+`db_sync.py`가 행을 넣고, `flight_ui.py`(secret 키)와 `japan/index.html`(로그인한 사용자)이 읽습니다.
 
 | 열 | 들어가는 값 | 짐작한 타입 |
 | --- | --- | --- |
@@ -810,17 +826,17 @@ alter table public.price_history add column partial boolean not null default fal
 ```
 
 Postgres 뷰는 만들 때의 열 목록을 고정하므로, `latest_prices`에서도 `partial`을 보려면 뷰를 다시 만들어야 합니다.
-지금 대시보드(`index.html`)는 이 열을 아직 보여 주지 않습니다.
+지금 대시보드(`japan/index.html`)는 이 열을 아직 보여 주지 않습니다.
 
 ### 뷰 `latest_prices`
 
-`index.html`이 `select("*")`로 읽고 `price`가 null이 아닌 것, 출발일이 오늘 이후인 것을 1000줄씩 나눠 모두 받은 뒤, PC 검색 화면과 같은 조회 조건(`ui/board.js`)으로 걸러 보여 줍니다. 폰에서 고른 조건은 그 브라우저에 저장됩니다.
+`japan/index.html`이 `select("*")`로 읽고 `price`가 null이 아닌 것, 출발일이 오늘 이후인 것을 1000줄씩 나눠 모두 받은 뒤, PC 검색 화면과 같은 조회 조건(`ui/board.js`)으로 걸러 보여 줍니다. 폰에서 고른 조건은 그 브라우저에 저장됩니다.
 화면이 쓰는 열은 `dep, arr, nights, dep_date, price, out_flight, in_flight, scanned_at`입니다.
 이름으로 보아 `price_history`에서 (dep, arr, nights, dep_date)마다 가장 최근 `scanned_at` 행만 고른 뷰로 짐작됩니다.
 
 ### 보안(RLS)
 
-`index.html`에는 publishable 키가 들어 있어 누구나 볼 수 있습니다. 그래서 데이터는 RLS로 지켜야 합니다.
+`japan/index.html`에는 publishable 키가 들어 있어 누구나 볼 수 있습니다. 그래서 데이터는 RLS로 지켜야 합니다.
 
 - `price_history`에 RLS를 켜고, **로그인한 사용자(authenticated)에게 읽기(select)만** 허용하세요. anon에게는 아무 권한도 주지 마세요.
 - 쓰기는 secret 키를 쓰는 `db_sync.py`만 합니다. secret 키는 RLS를 건너뛰므로 insert 정책은 필요 없습니다.
@@ -846,7 +862,7 @@ alter view public.latest_prices set (security_invoker = true);
 - 키(`ELEVENLABS_API_KEY`, `PEXELS_API_KEY`)는 함수 Secrets에 넣습니다. 위 '쇼츠 음성·사진 키'를 보세요. `tts`는 키가 없으면 기본 음성을 만듭니다.
 - `tts`는 영상 창에서 고른 목소리(`voice`)를 받습니다. 이 기능이 들어간 뒤로는 `tts` 함수를 한 번 다시 배포해 주세요.
 - `supabase/functions/` 아래가 바뀌어 main에 푸시되면 GitHub Actions가 세 함수를 자동으로 배포합니다. 저장소 **Settings > Secrets and variables > Actions**에 `SUPABASE_ACCESS_TOKEN`(Supabase 계정의 개인 액세스 토큰)을 넣어 두어야 합니다. Actions 탭에서 손으로 다시 실행할 수도 있습니다.
-- 배포 대상 프로젝트 ID는 `.github/workflows/deploy-tts.yml`에 적혀 있습니다. 다른 Supabase 프로젝트를 쓰면 그 값과 `index.html`의 `SUPABASE_URL`, `SUPABASE_ANON_KEY`(publishable 키)를 함께 바꾸세요.
+- 배포 대상 프로젝트 ID는 `.github/workflows/deploy-tts.yml`에 적혀 있습니다. 다른 Supabase 프로젝트를 쓰면 그 값과 `japan/index.html`의 `SUPABASE_URL`, `SUPABASE_ANON_KEY`(publishable 키)를 함께 바꾸세요.
 
 ## 테스트
 

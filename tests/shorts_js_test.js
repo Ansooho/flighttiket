@@ -52,7 +52,7 @@ assert.deepStrictEqual(S._info({ ...row, arr: "XXX", peers: [] }, null).scenes, 
 // 검색하는 일본 공항(settings.example.json)은 모두 도시 이야기 다섯 가지와 일본어 이름이 있고, 폰 대시보드에도 있어요
 {
   const root = require("path").join(__dirname, ".."), cities = JSON.parse(fs.readFileSync(root + "/settings.example.json", "utf8")).japan_airports;
-  const dash = fs.readFileSync(root + "/index.html", "utf8");
+  const dash = fs.readFileSync(root + "/japan/index.html", "utf8");
   assert.strictEqual(Object.keys(cities).length, 19);
   for (const [arr, name] of Object.entries(cities)) {
     const an = name.split("(")[0];
