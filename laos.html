@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>라오스 직항 항공권 최저가</title>
+<style>
+:root { color-scheme: light dark; --line: #8885; --ok: #ffc933; }
+[hidden] { display: none !important; }
+body { font: 15px/1.5 system-ui, "Malgun Gothic", sans-serif; margin: 0 auto; padding: 16px; max-width: 980px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+select, input, button { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
+input[type=number] { width: 120px; }
+button { cursor: pointer; }
+.wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+td.p { text-align: right; font-weight: 800; white-space: nowrap; }
+tr.best td:first-child { box-shadow: inset 4px 0 var(--ok); }
+small, .muted { color: #8a94a6; }
+fieldset { border: 0; padding: 0; margin: 0 0 10px; }
+legend { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 4px 10px; border-radius: 999px; font-size: 13px; }
+.chip[aria-checked="true"] { background: CanvasText; color: Canvas; border-color: CanvasText; }
+.chip small { color: inherit; opacity: .7; }
+.cards { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+.card { flex: 1 1 150px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.card b { display: block; font-size: 18px; }
+.card.none b { font-size: 14px; font-weight: 600; color: #8a94a6; }
+a.nv { display: block; font-size: 12px; margin-top: 2px; }
+.tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); margin-left: 4px; white-space: nowrap; }
+.err { color: #e5533d; }
+</style>
+</head>
+<body>
+<h1>라오스 직항 항공권 최저가</h1>
+<p class="muted" style="margin:0 0 8px">인천 출발 · <b>직항만</b> · 성인 1명 왕복 총액 · 네이버 항공권 가격</p>
+
+<div class="cards" id="cards"></div>
+
+<fieldset><legend>도착 공항</legend><div class="chips" id="chips-arr" role="group" aria-label="도착 공항"></div></fieldset>
+<fieldset><legend>숙박 <small class="muted">가는 날과 오는 편 출발일 차이 (밤늦게 돌아오는 편이 많아 "3박5일"이면 4박으로 보여요)</small></legend>
+  <div class="chips" id="chips-nights" role="group" aria-label="숙박"></div></fieldset>
+<fieldset><legend>출발일</legend>
+  <div class="bar">
+    <label><input id="from" type="date"> 부터</label>
+    <label><input id="to" type="date"> 까지</label>
+    <button type="button" id="clear-dates">기간 지우기</button>
+  </div>
+</fieldset>
+<div class="bar">
+  <label>최대 <input id="max" type="number" inputmode="numeric" min="0" step="50000" placeholder="제한 없음"> 원</label>
+  <label title="같은 공항·같은 출발일은 숙박 중 가장 싼 표 하나만"><input id="best-per-day" type="checkbox" checked> 날짜별 최저가만</label>
+  <label title="주말(금·토·일)에 출발하는 표만"><input id="weekend" type="checkbox"> 주말 출발만</label>
+  <select id="sort" aria-label="정렬"><option value="price">가격 낮은 순</option><option value="date">출발일 빠른 순</option></select>
+</div>
+<p class="muted" id="info">불러오는 중...</p>
+<div class="wrap">
+  <table>
+    <thead><tr><th>출발일</th><th>구간 · 편</th><th>숙박</th><th style="text-align:right">가격</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</div>
+<p class="muted" style="font-size:13px;margin-top:16px">
+  가격은 매일 새벽 GitHub 서버가 네이버 항공권에서 직항만 골라 검색해 모아요. 앞으로 약 두 달 치 출발일을 며칠에 걸쳐 돌아가며 새로 고쳐요.
+  실제 가격과 남은 좌석은 "네이버에서 보기"로 꼭 다시 확인하세요.
+</p>
+
+<script src="ui/board.js"></script>
+<script>
+// 데이터: laos_flights.py 가 만들고 .github/workflows/laos-search.yml 이 laos-data 브랜치에 올린 파일
+const DATA_URL = "https://raw.githubusercontent.com/Ansooho/flighttiket/laos-data/laos/prices.json";
+const NAMES = { VTE: "비엔티안", LPQ: "루앙프라방", PKZ: "팍세" };
+const NIGHTS = [3, 4, 5];
+const WD = ["일", "월", "화", "수", "목", "금", "토"];
+const BOARD = window.BOARD;
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = JSON.parse(localStorage.getItem("laos_" + k)); return v ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("laos_" + k, JSON.stringify(v)); } catch {} },
+};
+const won = (n) => n.toLocaleString("ko-KR") + "원";
+const md = (iso) => iso.slice(5).replace("-", "/");
+const wd = (iso) => WD[new Date(iso + "T00:00:00Z").getUTCDay()];
+let doc = null, rows = [];
+
+function chips(box, items, offKey) {
+  box.textContent = "";
+  const off = store.get(offKey, []);
+  items.forEach(([value, label]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.dataset.value = value; b.setAttribute("role", "checkbox");
+    b.textContent = label[0];
+    if (label[1]) { const sm = document.createElement("small"); sm.textContent = " · " + label[1]; b.append(sm); }
+    b.setAttribute("aria-checked", off.includes(value) ? "false" : "true");
+    b.addEventListener("click", () => {
+      b.setAttribute("aria-checked", b.getAttribute("aria-checked") === "true" ? "false" : "true");
+      store.set(offKey, [...box.querySelectorAll('[aria-checked="false"]')].map((x) => x.dataset.value));
+      render();
+    });
+    box.append(b);
+  });
+}
+const on = (box) => [...box.querySelectorAll('[aria-checked="true"]')].map((b) => b.dataset.value);
+
+function buildChips() {
+  const names = (doc && doc.airports) || NAMES;
+  const priced = (a) => rows.filter((r) => r.arr === a && r.price).length;
+  chips($("chips-arr"), Object.keys(names).map((a) => [a, [`${names[a]} ${a}`, rows.some((r) => r.arr === a) && !priced(a) ? "직항 없음" : ""]]), "off_arr");
+  chips($("chips-nights"), NIGHTS.map((n) => [String(n), [`${n}박`]]), "off_nights");
+}
+
+function fill(c, top, big, bottom) {
+  const a = document.createElement("small"), b = document.createElement("b");
+  a.textContent = top; b.textContent = big; c.append(a, b);
+  if (bottom) { const d = document.createElement("small"); d.textContent = bottom; c.append(d); }
+}
+// 공항별 가장 싼 직항 (지금 고른 숙박·기간 기준)
+function cards(list) {
+  const names = (doc && doc.airports) || NAMES, box = $("cards");
+  box.textContent = "";
+  Object.keys(names).forEach((a) => {
+    const mine = list.filter((r) => r.arr === a), c = document.createElement("div");
+    c.className = "card";
+    if (!mine.length) {
+      const seen = rows.some((r) => r.arr === a);
+      c.classList.add("none");
+      fill(c, `${names[a]} ${a}`, seen ? "직항 없음" : "아직 검색 전", "");
+    } else {
+      const m = mine.reduce((x, r) => (r.price < x.price ? r : x));
+      fill(c, `${names[a]} ${a} 최저가`, won(m.price), `${md(m.dep_date)}(${wd(m.dep_date)}) 출발 · ${m.nights}박`);
+    }
+    box.append(c);
+  });
+}
+
+function render() {
+  const arrs = on($("chips-arr")), nights = on($("chips-nights")).map(Number);
+  const from = $("from").value, to = $("to").value, max = Number($("max").value) || 0;
+  let list = rows.filter((r) => r.price && arrs.includes(r.arr) && nights.includes(r.nights) &&
+    (!from || r.dep_date >= from) && (!to || r.dep_date <= to) &&
+    (!$("weekend").checked || [5, 6, 0].includes(new Date(r.dep_date + "T00:00:00Z").getUTCDay())));
+  cards(list.filter((r) => !max || r.price <= max));
+  if ($("best-per-day").checked) {
+    const best = new Map();
+    list.forEach((r) => {
+      const k = r.arr + "|" + r.dep_date, cur = best.get(k);
+      if (!cur || r.price < cur.price || (r.price === cur.price && r.nights < cur.nights)) best.set(k, r);
+    });
+    list = [...best.values()];
+  }
+  if (max) list = list.filter((r) => r.price <= max);
+  if ($("sort").value === "date") list.sort((a, b) => a.dep_date.localeCompare(b.dep_date) || a.price - b.price);
+  else list.sort((a, b) => a.price - b.price || a.dep_date.localeCompare(b.dep_date));
+  const cheapest = list.length ? Math.min(...list.map((r) => r.price)) : 0;
+
+  const priced = rows.filter((r) => r.price).length;
+  const upd = doc ? doc.updated_at.replace("T", " ").slice(0, 16) : "";
+  $("info").textContent = !rows.length
+    ? "아직 검색 결과가 없어요. GitHub 서버가 매일 새벽에 검색해서 채워요."
+    : `표시 ${list.length}건 · 직항 가격 있는 표 ${priced}건 / 검색한 ${rows.length}건 · 마지막 검색 ${upd}`;
+
+  const tb = $("rows");
+  tb.textContent = "";
+  list.forEach((r) => {
+    const tr = tb.insertRow();
+    if (r.price === cheapest) tr.className = "best";
+    tr.insertCell().textContent = `${md(r.dep_date)} (${wd(r.dep_date)})`;
+    const c2 = tr.insertCell();
+    c2.textContent = `인천 → ${NAMES[r.arr] || r.arr}`;
+    const sm = document.createElement("small");
+    sm.textContent = ` ${r.out_flight || "-"} / ${r.in_flight || "-"}`;
+    c2.append(sm);
+    const lk = document.createElement("a");
+    lk.className = "nv"; lk.target = "_blank"; lk.rel = "noopener";
+    lk.href = BOARD.naverLink(r.dep, r.arr, r.dep_date, r.ret_date); lk.textContent = "네이버에서 보기 ↗";
+    c2.append(lk);
+    tr.insertCell().textContent = `${r.nights}박 · ${md(r.ret_date)}(${wd(r.ret_date)}) 출발 귀국편`;
+    const p = tr.insertCell(); p.className = "p"; p.textContent = won(r.price);
+    if (r.partial) { const t = document.createElement("span"); t.className = "tag"; t.textContent = "빠른 확인"; t.title = "15초만 받고 끊은 값이라 더 싼 표가 있을 수 있어요"; p.append(document.createElement("br"), t); }
+    const age = (Date.now() - new Date(r.scanned_at)) / 864e5;
+    if (age >= 1) { const t = document.createElement("small"); t.textContent = ` ${Math.floor(age)}일 전 가격`; p.append(document.createElement("br"), t); }
+  });
+}
+
+async function load() {
+  try {
+    const res = await fetch(DATA_URL + "?t=" + Date.now(), { cache: "no-store" });
+    if (res.status === 404) { doc = null; rows = []; }
+    else if (!res.ok) throw new Error("HTTP " + res.status);
+    else {
+      doc = await res.json();
+      const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); // 한국 날짜
+      rows = (doc.rows || []).filter((r) => r.dep_date >= today);
+    }
+  } catch (e) {
+    $("info").textContent = ""; const s = document.createElement("span"); s.className = "err";
+    s.textContent = "가격을 불러오지 못했어요: " + e.message; $("info").append(s);
+    buildChips(); return;
+  }
+  buildChips(); render();
+}
+
+$("from").value = store.get("from", ""); $("to").value = store.get("to", "");
+$("max").value = store.get("max", "") || "";
+$("best-per-day").checked = store.get("best", true);
+$("weekend").checked = store.get("weekend", false);
+$("sort").value = store.get("sort", "price");
+[["from", "from"], ["to", "to"], ["max", "max"]].forEach(([id, k]) => $(id).addEventListener("input", () => { store.set(k, $(id).value); render(); }));
+[["best-per-day", "best"], ["weekend", "weekend"]].forEach(([id, k]) => $(id).addEventListener("change", () => { store.set(k, $(id).checked); render(); }));
+$("sort").addEventListener("change", () => { store.set("sort", $("sort").value); render(); });
+$("clear-dates").addEventListener("click", () => { $("from").value = $("to").value = ""; store.set("from", ""); store.set("to", ""); render(); });
+buildChips();
+load();
+</script>
+</body>
+</html>

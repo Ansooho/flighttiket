@@ -1,0 +1,81 @@
+# 매일 GitHub 서버에서 인천 -> 라오스(비엔티안·루앙프라방·팍세) 직항 왕복을 검색해
+# laos-data 브랜치의 laos/prices.json 에 올립니다. 라오스 직항 페이지(laos.html)가 이 파일을 읽어요.
+# 비밀값은 필요 없어요 (GitHub 이 주는 기본 토큰으로 laos-data 브랜치에만 씀).
+# 지금 한 번 돌리기: Actions > "라오스 직항 검색" > Run workflow
+name: 라오스 직항 검색
+
+on:
+  schedule:
+    - cron: "40 18 * * *"  # 한국 시간 새벽 3시 40분 (새벽 1시 17분 일본 검색과 겹치지 않게)
+  workflow_dispatch:
+
+permissions:
+  contents: write  # laos-data 브랜치에 결과를 올리려고
+
+concurrency:
+  group: laos-search
+  cancel-in-progress: false
+
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TZ: Asia/Seoul
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -q requests pandas
+
+      - name: 지난 결과 받기
+        run: |
+          mkdir -p laos
+          if git fetch -q --depth 1 origin laos-data; then
+            git show FETCH_HEAD:laos/prices.json > laos/prices.json || rm -f laos/prices.json
+          else
+            echo "laos-data 브랜치가 아직 없어서 처음부터 검색해요."
+          fi
+
+      - name: 인천 -> 라오스 직항 검색
+        run: timeout 100m python -u laos_flights.py --out laos/prices.json
+
+      # 검색이 중간에 멈춰도 그때까지 찾은 것은 올립니다.
+      - name: laos-data 브랜치에 올리기
+        if: always() && hashFiles('laos/prices.json') != ''
+        run: |
+          set -e
+          cp laos/prices.json "$RUNNER_TEMP/prices.json"
+          cd "$RUNNER_TEMP"
+          rm -rf pub && mkdir -p pub/laos && cd pub
+          git init -q -b laos-data
+          cp "$RUNNER_TEMP/prices.json" laos/prices.json
+          git add laos/prices.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "라오스 직항 가격 $(date '+%Y-%m-%d %H:%M')"
+          # 기록이 쌓이지 않게 커밋 하나로 덮어씀 (가격 파일만 있는 브랜치)
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" laos-data
+
+      - name: 결과 표
+        if: always() && hashFiles('laos/prices.json') != ''
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          d = json.load(open("laos/prices.json", encoding="utf-8"))
+          rows = d["rows"]
+          priced = sorted((r for r in rows if r["price"]), key=lambda r: r["price"])
+          print(f"### 인천 → 라오스 직항 ({d['updated_at']})")
+          print(f"검색해 둔 {len(rows)}건 중 직항 가격 {len(priced)}건")
+          for arr, name in d["airports"].items():
+              n = sum(1 for r in priced if r["arr"] == arr)
+              print(f"- {name}({arr}): 직항 가격 {n}건")
+          print()
+          print("| 출발일 | 도착 | 숙박 | 가격 | 편 |")
+          print("|---|---|---|---|---|")
+          for r in priced[:10]:
+              print(f"| {r['dep_date']} | {r['arr']} | {r['nights']}박 | {r['price']:,}원 | {r['out_flight']} / {r['in_flight']} |")
+          PY
