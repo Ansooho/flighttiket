@@ -49,18 +49,42 @@
 
   // 도착 도시 숙소 제휴 링크 (설정은 ui/affiliate.js). 링크가 없는 도시나 설정이 비어 있으면 null.
   // 돌려줌: { url, name } (name 은 설명란에 보일 사이트 이름, lang "ko" 또는 "ja")
+  // 고르는 순서: 1) links 에 그 도시 링크 2) agoda 링크 하나로 도시별 아고다 링크 만들기 3) template
   const SAME_CITY = { HND: "NRT", GMP: "ICN" }; // ui/shorts.js 의 CITY 와 같은 규칙
+  // 도착 공항 -> 아고다 도시 페이지 (www.agoda.com/<언어>/<여기>.html). 2026-12-31 에 검색 결과로 페이지가 있는 걸 확인했어요.
+  // 청주는 아고다에 도시 페이지가 없어서 충청북도 지역 페이지를 써요.
+  const AGODA_CITY = {
+    FUK: "city/fukuoka-jp", KIX: "city/osaka-jp", NRT: "city/tokyo-jp", CTS: "city/sapporo-jp", OKA: "city/okinawa-main-island-jp",
+    NGO: "city/nagoya-jp", OIT: "city/oita-jp", KMJ: "city/kumamoto-jp", UKB: "city/kobe-jp", HIJ: "city/hiroshima-jp",
+    FSZ: "city/shizuoka-jp", MYJ: "city/matsuyama-jp", TAK: "city/takamatsu-jp", KOJ: "city/kagoshima-jp", KKJ: "city/kitakyushu-jp",
+    SDJ: "city/sendai-jp", HSG: "city/saga-jp", YGJ: "city/yonago-jp",
+    ICN: "city/seoul-kr", PUS: "city/busan-kr", TAE: "city/daegu-kr", CJJ: "region/chungcheongbuk-province-kr",
+  };
+  // 제휴 링크 하나(CJ 딥링크처럼 아고다 주소가 url= 에 든 링크)에서 아고다 주소만 그 도시 페이지로 바꿔요.
+  // url= 이 없는 링크는 도시를 바꿀 방법을 몰라서 쓰지 않아요 (null).
+  function agodaLink(sample, code, lang) {
+    const path = AGODA_CITY[code] || AGODA_CITY[SAME_CITY[code]];
+    if (!path || !sample) return null;
+    let u;
+    try { u = new URL(String(sample).trim()); } catch { return null; }
+    if (u.protocol !== "https:" || !u.searchParams.has("url")) return null;
+    u.searchParams.set("url", `https://www.agoda.com/${lang === "ja" ? "ja-jp" : "ko-kr"}/${path}.html`);
+    return u.toString();
+  }
   function hotelLink(arr, checkin, checkout, city, lang, cfg) {
     const h = ((cfg || window.AFFILIATE || {}).hotel) || {}, links = h.links || {};
     const code = String(arr || "").toUpperCase();
-    let url = links[code] || links[SAME_CITY[code]] || "";
+    let url = links[code] || links[SAME_CITY[code]] || "", agoda = false;
+    if (!url && h.agoda) { url = agodaLink(h.agoda, code, lang) || ""; agoda = !!url; }
     if (!url && h.template) {
       const put = { checkin, checkout, arr: code, city };
       url = String(h.template).replace(/\{(checkin|checkout|arr|city)\}/g, (_, k) => encodeURIComponent(put[k] || ""));
     }
     url = String(url || "").trim();
     if (!/^https:\/\/[^\s]+$/.test(url)) return null;
-    const names = h.name || {}, name = String((typeof names === "string" ? names : names[lang] || names.ko) || "").trim();
+    const names = h.name || {};
+    let name = String((typeof names === "string" ? names : names[lang] || names.ko) || "").trim();
+    if (!name && agoda) name = lang === "ja" ? "Agoda" : "아고다";
     return { url, name };
   }
 
@@ -110,5 +134,5 @@
       : (range ? `${scope}기간에 검색된 가격이 없어요.` : "아직 검색된 가격이 없어요.");
   }
 
-  window.BOARD = { NIGHTS, DIRS, dirOf, naverLink, skyscannerLink, linkOf, hotelLink, manwon, md, addDays, periodRange, isWeekend, filter, shown, summary };
+  window.BOARD = { NIGHTS, DIRS, dirOf, naverLink, skyscannerLink, linkOf, hotelLink, agodaLink, AGODA_CITY, manwon, md, addDays, periodRange, isWeekend, filter, shown, summary };
 })();

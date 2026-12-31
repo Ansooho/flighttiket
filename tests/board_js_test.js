@@ -68,6 +68,26 @@ const AT2 = { hotel: { name: "Trip.com", links: { KIX: "https://example.com/osak
 assert.strictEqual(B.hotelLink("OKA", "2027-01-15", "2027-01-18", "오키나와", "ko", AT2).url, "https://example.com/h?city=%EC%98%A4%ED%82%A4%EB%82%98%EC%99%80&in=2027-01-15&out=2027-01-18&a=OKA");
 assert.strictEqual(B.hotelLink("KIX", "2027-01-15", "2027-01-18", "오사카", "ko", AT2).url, "https://example.com/osaka"); // 도시 링크가 먼저
 assert.strictEqual(B.hotelLink("KIX", "", "", "", "ja", AT2).name, "Trip.com");
+// 아고다(CJ) 링크 하나로 도시별 링크: url= 의 아고다 주소만 도시 페이지로, 다른 값은 그대로
+const CJ = "https://www.anrdoezrs.net/click-1234567-15734567?url=https%3A%2F%2Fwww.agoda.com%2Fko-kr%2F&sid=shorts";
+const AG = { hotel: { agoda: CJ, name: { ko: "", ja: "" }, links: { OKA: "https://example.com/okinawa" }, template: "" } };
+let h = B.hotelLink("KIX", "2027-01-15", "2027-01-18", "오사카", "ko", AG), hu = new URL(h.url);
+assert.strictEqual(h.name, "아고다");
+assert.strictEqual(hu.origin + hu.pathname, "https://www.anrdoezrs.net/click-1234567-15734567");
+assert.strictEqual(hu.searchParams.get("url"), "https://www.agoda.com/ko-kr/city/osaka-jp.html");
+assert.strictEqual(hu.searchParams.get("sid"), "shorts");
+h = B.hotelLink("GMP", "", "", "ソウル", "ja", AG);
+assert.strictEqual(new URL(h.url).searchParams.get("url"), "https://www.agoda.com/ja-jp/city/seoul-kr.html"); assert.strictEqual(h.name, "Agoda");
+assert.strictEqual(new URL(B.hotelLink("HND", "", "", "", "ko", AG).url).searchParams.get("url"), "https://www.agoda.com/ko-kr/city/tokyo-jp.html");
+assert.strictEqual(B.hotelLink("OKA", "", "", "", "ko", AG).url, "https://example.com/okinawa"); // 도시별 링크가 먼저
+assert.strictEqual(B.hotelLink("XXX", "", "", "", "ko", AG), null); // 모르는 공항
+assert.strictEqual(B.agodaLink("https://www.agoda.com/?cid=1", "KIX", "ko"), null); // url= 이 없으면 도시를 못 바꿔요
+assert.strictEqual(B.agodaLink("http://www.anrdoezrs.net/click-1-2?url=x", "KIX", "ko"), null);
+assert.strictEqual(B.agodaLink("엉터리", "KIX", "ko"), null);
+// 검색하는 모든 도착 공항(settings.example.json 의 일본 공항 + 한국 공항)에 아고다 페이지가 있어요
+{ const st = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "..", "settings.example.json"), "utf8"));
+  for (const a of [...Object.keys(st.japan_airports), ...Object.keys(st.domestic_airports)])
+    assert.ok(B.agodaLink(CJ, a, "ko"), "아고다 도시 없음: " + a); }
 // 저장소의 ui/affiliate.js 는 처음엔 비어 있어서 숙소 링크가 안 들어가요
 { const g = {}; new Function("window", require("fs").readFileSync(require("path").join(__dirname, "..", "ui", "affiliate.js"), "utf8"))(g);
   assert.ok(g.AFFILIATE && g.AFFILIATE.hotel); }
