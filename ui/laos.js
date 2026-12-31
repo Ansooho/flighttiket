@@ -4,8 +4,9 @@
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const WD = ["일", "월", "화", "수", "목", "금", "토"];
-  const NIGHTS = [3, 4, 5, 6];
-  const DEF = { airports: ["VTE"], nights: [3, 4, 5], from_day: 3, days: 30, max_calls: 100 };
+  const NIGHTS = [4, 5, 6, 7]; // laos_flights.py 의 NIGHTS_DEFAULT 와 같아요 (4박 ~ 7박)
+  const DEF = { airports: ["VTE"], nights: [4, 5, 6, 7], from_day: 3, days: 30, max_calls: 100 };
+  const FORM_KEY = "form2"; // 숙박이 3·4·5박이던 예전 저장값("form")은 쓰지 않아요
   const store = {
     get(k, d) { try { const v = JSON.parse(localStorage.getItem("laos." + k)); return v ?? d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem("laos." + k, JSON.stringify(v)); } catch {} },
@@ -38,9 +39,11 @@
     return { airports: picked($("chips-arr")), nights: picked($("chips-nights")).map(Number),
       from_day: Number($("from-day").value), days: Number($("days").value), max_calls: Number($("max-calls").value), refresh: $("refresh").checked };
   }
-  function persist() { const f = form(); delete f.refresh; store.set("form", f); render(); }
+  function persist() { const f = form(); delete f.refresh; store.set(FORM_KEY, f); render(); }
   function buildForm() {
-    const f = Object.assign({}, DEF, store.get("form", {}));
+    const f = Object.assign({}, DEF, store.get(FORM_KEY, {}));
+    f.nights = (f.nights || []).filter((n) => NIGHTS.includes(Number(n)));
+    if (!f.nights.length) f.nights = DEF.nights;
     const priced = (a) => data.rows.some((r) => r.arr === a && r.price), seen = (a) => data.rows.some((r) => r.arr === a);
     chips($("chips-arr"), Object.keys(data.airports).map((a) => [a, `${name(a)} ${a}${seen(a) && !priced(a) ? " · 직항 없음" : ""}`]), f.airports, persist);
     chips($("chips-nights"), NIGHTS.map((n) => [String(n), `${n}박`]), f.nights.map(String), persist);
@@ -78,6 +81,8 @@
     const b = el("button", "f-open", "동영상 만들기"); b.type = "button";
     const up = window.UPLOADS.badge(r);
     if (up) { e.classList.add("up"); rt.append(up); if (window.UPLOADS.find(r).same) { b.textContent = "다시 만들기"; b.classList.add("f-again"); } }
+    const ig = window.REELS.badge(r); // 인스타그램 릴스로도 올렸으면 "📷 인스타 올림" (일본 화면과 같아요)
+    if (ig) rt.append(ig);
     b.addEventListener("click", () => { if (window.UPLOADS.confirmAgain(r)) makeShort(r); });
     e.append(rt, st, pr, b);
     return e;
@@ -129,8 +134,25 @@
     price: r.price, out_flight: r.out_flight, in_flight: r.in_flight, scanned_at: r.scanned_at, ok: false,
     peers: window.SHORTS.peersOf(data.rows, r), // 같은 노선 다른 날짜 가격 (영상의 가격 비교 장면)
   }, videoHooks);
-  window.UPLOADS.onChange(() => { render(); if (!$("top-view").hidden) topRender(); const n = window.UPLOADS.note(), u = $("up-note"); u.textContent = n; u.hidden = !n; });
+  const upNote = () => { const n = [window.UPLOADS.note(), window.REELS.note()].filter(Boolean).join(" · "), u = $("up-note"); u.textContent = n; u.hidden = !n; };
+  window.UPLOADS.onChange(() => { render(); if (!$("top-view").hidden) topRender(); upNote(); });
   window.UPLOADS.use({ how: "pc", load: () => api("/api/shorts_uploads"), save: (e) => api("/api/shorts_uploads", e) });
+  // 인스타그램 릴스: 일본 화면(ui/app.js)과 같은 계정으로, 이 PC 의 flight_ui.py 가 올려요 (라오스 영상도 한국어 영상이라 "kr" 계정)
+  window.REELS.onChange(() => { render(); upNote(); });
+  window.REELS.use({ how: "pc", load: () => api("/api/reels_uploads"), save: (e) => api("/api/reels_uploads", e) });
+  window.IG.use({
+    accounts: () => api("/api/instagram"),
+    post: async (blob, { lang, caption }) => {
+      let res;
+      try {
+        res = await fetch("/api/instagram?" + new URLSearchParams({ lang }), {
+          method: "POST", headers: { "Content-Type": (blob.type || "video/mp4").split(";")[0], "X-Caption": encodeURIComponent(caption) }, body: blob });
+      } catch { throw new Error("검색 화면 서버에 연결할 수 없어요. start_flight_ui.bat 으로 다시 켜 주세요"); }
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || "인스타그램 업로드 오류 " + res.status);
+      return j;
+    },
+  });
 
   /* ---------- 검색 실행 ---------- */
   const LAOS_RUN = { running: false, since: 0, timer: null };

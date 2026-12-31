@@ -340,7 +340,7 @@ window.SHORTS = (() => {
       TOP_LIST[TOP_FMT[I.fmt].list](c, r, I, A, s, { now: I.order[at], since });
     },
     topquiz: (c, r, I, A, s, dur) => { // 1위 맞히기: 보기 세 개, 마지막 3초는 카운트다운
-      T(c, I.ja ? "一番 安いのは どれ？" : "제일 싼 곳은 어디?", W / 2, 460, 84, "#fff", { ...A(0), w: 900, sh: "#000c" });
+      T(c, I.ja ? "一番 安いのは どれ？" : "제일 저렴한 곳은 어디?", W / 2, 460, 84, "#fff", { ...A(0), w: 900, sh: "#000c" });
       I.quiz.forEach((i, k) => {
         const y = 660 + k * 190, p = (s - 0.3 - k * 0.35) / 0.4, e = ease(p); if (e <= 0) return;
         c.save(); c.globalAlpha *= clamp(p * 3); c.translate((k % 2 ? 1 : -1) * (1 - e) * 600, 0);
@@ -1092,39 +1092,39 @@ window.SHORTS = (() => {
     { // 다른 날짜 평균
       const val = mean(ps), save = val - r.price, k = pct(save, val);
       out.avg = { kind: "bars", good: worth(save, val), val, save, pct: k, lab: L("다른 날짜 평균", "他の日の 平均"),
-        badge: L("다른 날짜와 가격 비교", "他の日程と 価格比較"), title: L("이 가격, 싼 걸까?", "この価格、安いの？"),
-        sticker: L(`▼ ${m(save)} (${k}%) 싸요`, `▼ ${m(save)}（${k}%）お得`), claim: L(`다른 날짜 평균보다 ${m(save)} 싸요`, `他の日の平均より ${m(save)} お得`),
+        badge: L("다른 날짜와 가격 비교", "他の日程と 価格比較"), title: L("이 가격, 저렴한 걸까?", "この価格、安いの？"),
+        sticker: L(`▼ ${m(save)} (${k}%) 저렴해요`, `▼ ${m(save)}（${k}%）お得`), claim: L(`다른 날짜 평균보다 ${m(save)} 저렴해요`, `他の日の平均より ${m(save)} お得`),
         tagline: L(`평균보다 ${k}% 저렴`, `平均より${k}%お得`),
-        hooks: [L(`${an} 왕복 ${pr}, 다른 날짜 평균보다 ${k}퍼센트 싸요!`, `${an}往復 ${pr}！ 他の日の 平均より ${k}パーセント 安い！`), L(`${an} 왕복이 ${pr}? 이 가격, 진짜 싼 걸까요?`, `${an}往復が、 ${pr}？ この価格、 本当に 安いの？`)],
-        says: [L(`다른 날짜 ${n}개는 평균 ${say(val)}인데, 이 날짜는 ${say(save)} 더 싸요. 둘이 가면 ${say(save * 2)} 차이예요!`, `他の ${n}件の 日程は 平均 ${say(val)}。 この日程は ${say(save)} お得です。 2人なら ${say(save * 2)}の 差！`),
+        hooks: [L(`${an} 왕복 ${pr}, 다른 날짜 평균보다 ${k}퍼센트 저렴해요!`, `${an}往復 ${pr}！ 他の日の 平均より ${k}パーセント 安い！`), L(`${an} 왕복이 ${pr}? 이 가격, 진짜 저렴한 걸까요?`, `${an}往復が、 ${pr}？ この価格、 本当に 安いの？`)],
+        says: [L(`다른 날짜 ${n}개는 평균 ${say(val)}인데, 이 날짜는 ${say(save)} 더 저렴해요. 둘이 가면 ${say(save * 2)} 차이예요!`, `他の ${n}件の 日程は 平均 ${say(val)}。 この日程は ${say(save)} お得です。 2人なら ${say(save * 2)}の 差！`),
           L(`다른 날에 가면 평균 ${say(val)}. 이 날짜로 가면 ${say(save)}을 아낄 수 있어요.`, `他の日なら 平均 ${say(val)}。 この日程なら ${say(save)} 節約できます。`)],
-        desc: L(`같은 노선 다른 날짜 ${n}개 평균 ${m(val)}보다 ${m(save)}(${k}%) 싸요`, `同じ路線の他の日程${n}件の平均 ${m(val)} より ${m(save)}（${k}%）お得`) };
+        desc: L(`같은 노선 다른 날짜 ${n}개 평균 ${m(val)}보다 ${m(save)}(${k}%) 저렴해요`, `同じ路線の他の日程${n}件の平均 ${m(val)} より ${m(save)}（${k}%）お得`) };
     }
     { // 날짜별 가격 순위
       const rank = 1 + ps.filter((v) => v.p < r.price).length, best = rank === 1, good = rank <= Math.ceil(total * 0.3), gap = Math.abs(low.p - r.price);
-      const nth = L(`${total}개 날짜 중 ${rank}번째로 싸요`, `${total}件中 ${rank}番目に 安い`), top = L(`검색한 ${total}개 날짜 중 최저가`, `検索した ${total}件で 最安値`);
-      const cheapest = L(`제일 싼 날은 ${day(low.d)}, ${say(low.p)}이에요.`, `一番 安いのは ${day(low.d)}の ${say(low.p)}です。`);
+      const nth = L(`${total}개 날짜 중 ${rank}번째로 저렴해요`, `${total}件中 ${rank}番目に 安い`), top = L(`검색한 ${total}개 날짜 중 최저가`, `検索した ${total}件で 最安値`);
+      const cheapest = L(`제일 저렴한 날은 ${day(low.d)}, ${say(low.p)}이에요.`, `一番 安いのは ${day(low.d)}の ${say(low.p)}です。`);
       const lo = Math.min(low.p, r.price), hi = Math.max(r.price, ...ps.map((v) => v.p));
       out.rank = { kind: "chart", good, all, rank, best, range: L(`최저 ${m(lo)} ~ 최고 ${m(hi)}`, `最安 ${m(lo)} 〜 最高 ${m(hi)}`),
-        badge: L("날짜별 가격 비교", "日付別の 価格比較"), title: L("언제 가야 쌀까?", "いつ 行くのが 安い？"),
+        badge: L("날짜별 가격 비교", "日付別の 価格比較"), title: L("언제 가야 저렴할까?", "いつ 行くのが 安い？"),
         sticker: best ? L(`${total}개 날짜 중 최저가!`, `${total}件の 日程で 最安値！`) : good ? nth : L(`최저가와 ${m(gap)} 차이`, `最安値との 差 ${m(gap)}`), claim: best ? top : good ? nth : "",
         tagline: best ? L(`${total}개 날짜 중 최저가`, `${total}日程で最安値`) : L("날짜별 가격 비교", "日付別の価格比較"),
-        hooks: best ? [L(`${an} 왕복 ${pr}! ${total}개 날짜 중에 제일 싸요!`, `${an}往復 ${pr}！ ${total}件の 日程で 一番 安い！`), L(`${total}개 날짜를 비교해서 찾은 ${an} 최저가! 왕복 ${pr}!`, `${total}件の 日程を 比べて 見つけた 最安値！ ${an}往復 ${pr}！`)]
-          : [good ? L(`${an} 왕복 ${pr}! ${total}개 날짜 중에 ${rank}번째로 싸요!`, `${an}往復 ${pr}！ ${total}件中 ${rank}番目に 安い！`) : L(`${an} 왕복 ${pr}! 다른 날짜와 비교해 봤어요.`, `${an}往復 ${pr}！ 他の日程と 比べてみました。`), L(`${an}, 언제 가야 쌀까요? 이 날짜는 왕복 ${pr}!`, `${an}、 いつ 行くのが 安い？ この日程は 往復 ${pr}！`)],
-        says: best ? [L(`${total}개 날짜를 늘어놓고 보면 이 날짜가 제일 싸요.`, `${total}件の 日程を 並べてみると、 この日程が 一番 安いです。`) + (gap ? L(` 그다음으로 싼 ${day(low.d)}보다도 ${say(gap)} 싸요.`, ` 次に 安い ${day(low.d)}より ${say(gap)} お得です。`) : "")]
-          : good ? [L(`${total}개 날짜 중에 ${rank}번째로 싼 가격이에요. ${cheapest}`, `${total}件の 日程の中で ${rank}番目に 安い 価格です。 ${cheapest}`)]
+        hooks: best ? [L(`${an} 왕복 ${pr}! ${total}개 날짜 중에 제일 저렴해요!`, `${an}往復 ${pr}！ ${total}件の 日程で 一番 安い！`), L(`${total}개 날짜를 비교해서 찾은 ${an} 최저가! 왕복 ${pr}!`, `${total}件の 日程を 比べて 見つけた 最安値！ ${an}往復 ${pr}！`)]
+          : [good ? L(`${an} 왕복 ${pr}! ${total}개 날짜 중에 ${rank}번째로 저렴해요!`, `${an}往復 ${pr}！ ${total}件中 ${rank}番目に 安い！`) : L(`${an} 왕복 ${pr}! 다른 날짜와 비교해 봤어요.`, `${an}往復 ${pr}！ 他の日程と 比べてみました。`), L(`${an}, 언제 가야 저렴할까요? 이 날짜는 왕복 ${pr}!`, `${an}、 いつ 行くのが 安い？ この日程は 往復 ${pr}！`)],
+        says: best ? [L(`${total}개 날짜를 늘어놓고 보면 이 날짜가 제일 저렴해요.`, `${total}件の 日程を 並べてみると、 この日程が 一番 安いです。`) + (gap ? L(` 그다음으로 저렴한 ${day(low.d)}보다도 ${say(gap)} 저렴해요.`, ` 次に 安い ${day(low.d)}より ${say(gap)} お得です。`) : "")]
+          : good ? [L(`${total}개 날짜 중에 ${rank}번째로 저렴한 가격이에요. ${cheapest}`, `${total}件の 日程の中で ${rank}番目に 安い 価格です。 ${cheapest}`)]
             : [L(`${cheapest} 이 날짜는 그보다 ${say(gap)} 비싸니, 날짜를 옮길 수 있으면 같이 비교해 보세요.`, `${cheapest} この日程は それより ${say(gap)} 高いので、 日程を 変えられるなら 比べてみてください。`)],
-        desc: best ? L(`검색한 ${total}개 날짜 중 최저가`, `検索した${total}件の日程で最安値`) : L(`검색한 ${total}개 날짜 중 ${rank}번째로 싼 가격 (최저가 ${md(low.d)} 출발 ${m(low.p)})`, `検索した${total}件の日程で${rank}番目に安い価格（最安 ${md(low.d)}発 ${m(low.p)}）`) };
+        desc: best ? L(`검색한 ${total}개 날짜 중 최저가`, `検索した${total}件の日程で最安値`) : L(`검색한 ${total}개 날짜 중 ${rank}번째로 저렴한 가격 (최저가 ${md(low.d)} 출발 ${m(low.p)})`, `検索した${total}件の日程で${rank}番目に安い価格（最安 ${md(low.d)}発 ${m(low.p)}）`) };
     }
     { // 가장 비싼 날
       const hi = ps.reduce((a, b) => (b.p > a.p ? b : a)), save = hi.p - r.price;
       out.high = { kind: "bars", good: under && worth(save, hi.p), val: hi.p, save, pct: pct(save, hi.p), lab: L(`${x.day(hi.d)} 출발`, `${x.day(hi.d)}発`),
         badge: L("날짜만 바꿔도 이 차이", "日程だけで この差"), title: L("비싼 날엔 얼마?", "高い日は いくら？"),
-        sticker: L(`▼ ${m(save)} 차이`, `▼ ${m(save)}の 差`), claim: L(`가장 비싼 날보다 ${m(save)} 싸요`, `一番 高い日より ${m(save)} お得`), tagline: L(`비싼 날보다 ${m(save)}↓`, `高い日より${m(save)}お得`),
+        sticker: L(`▼ ${m(save)} 차이`, `▼ ${m(save)}の 差`), claim: L(`가장 비싼 날보다 ${m(save)} 저렴해요`, `一番 高い日より ${m(save)} お得`), tagline: L(`비싼 날보다 ${m(save)}↓`, `高い日より${m(save)}お得`),
         hooks: [L(`${an} 왕복 ${pr}! 날짜만 바꿔도 ${say(save)} 차이가 나요!`, `${an}往復 ${pr}！ 日程を 変えるだけで ${say(save)}の 差！`), L(`같은 ${an}인데 ${say(save)}이나 차이가 나요! 이 날짜는 왕복 ${pr}!`, `同じ ${an}行きで ${say(save)}の 差！ この日程は 往復 ${pr}！`)],
         says: [L(`제일 비싼 ${day(hi.d)}에 떠나면 ${say(hi.p)}. 이 날짜를 고르면 ${say(save)}을 아껴요.`, `一番 高い ${day(hi.d)}発は ${say(hi.p)}。 この日程なら ${say(save)} 節約できます。`),
           L(`같은 노선인데 ${day(hi.d)}엔 ${say(hi.p)}이에요. 이 날짜보다 ${say(save)} 더 비싸요.`, `同じ路線でも ${day(hi.d)}発は ${say(hi.p)}。 この日程より ${say(save)} 高いです。`)],
-        desc: L(`가장 비싼 ${md(hi.d)} 출발 ${m(hi.p)}보다 ${m(save)} 싸요`, `一番高い ${md(hi.d)}発 ${m(hi.p)} より ${m(save)} お得`) };
+        desc: L(`가장 비싼 ${md(hi.d)} 출발 ${m(hi.p)}보다 ${m(save)} 저렴해요`, `一番高い ${md(hi.d)}発 ${m(hi.p)} より ${m(save)} お得`) };
     }
     { // 출발일이 3일 안쪽으로 가까운 날짜
       const near = ps.filter((v) => dayGap(v.d, r.dep_date) <= 3).sort((a, b) => dayGap(a.d, r.dep_date) - dayGap(b.d, r.dep_date)).slice(0, 4), low = near.length ? near.reduce(by) : null, save = low ? low.p - r.price : 0;
@@ -1132,24 +1132,24 @@ window.SHORTS = (() => {
         const hi = Math.max(...near.map((v) => v.p)), span = low.p === hi ? say(hi) : L(`${say(low.p)}에서 ${say(hi)}`, `${say(low.p)}から ${say(hi)}`);
         out.close = { kind: "rows", good: worth(save, low.p), save, all: all.filter((v) => v.me || near.some((q) => q.d === v.d)),
           badge: L("가까운 날짜와 가격 비교", "近い日程と 価格比較"), title: L("며칠 차이로 이 가격", "数日の差で この価格"),
-          sticker: L(`가까운 날짜보다 ${m(save)} 이상 싸요`, `近い日程より ${m(save)}以上 お得`), claim: L(`가까운 날짜보다 ${m(save)} 이상 싸요`, `近い日程より ${m(save)}以上 お得`), tagline: L("가까운 날짜보다 저렴", "近い日程より安い"),
+          sticker: L(`가까운 날짜보다 ${m(save)} 이상 저렴해요`, `近い日程より ${m(save)}以上 お得`), claim: L(`가까운 날짜보다 ${m(save)} 이상 저렴해요`, `近い日程より ${m(save)}以上 お得`), tagline: L("가까운 날짜보다 저렴", "近い日程より安い"),
           hooks: [L(`${an} 왕복 ${pr}! 가까운 날짜는 더 비싸요!`, `${an}往復 ${pr}！ 近い日程は もっと 高いです！`), L(`며칠 차이로 ${an} 왕복이 ${pr}!`, `数日の差で ${an}往復が ${pr}！`)],
-          says: [L(`가까운 날짜는 ${span}이에요. 이 날짜가 적어도 ${say(save)} 더 싸요.`, `近い日程は ${span}です。 この日程が 少なくとも ${say(save)} お得です。`),
+          says: [L(`가까운 날짜는 ${span}이에요. 이 날짜가 적어도 ${say(save)} 더 저렴해요.`, `近い日程は ${span}です。 この日程が 少なくとも ${say(save)} お得です。`),
             L(`날짜를 며칠만 옮겨도 ${span}이 돼요. 이 날짜를 놓치지 마세요!`, `数日 ずらすと ${span}に なります。 この日程を お見逃しなく！`)],
-          desc: L(`3일 안쪽 다른 날짜보다 ${m(save)} 이상 싸요`, `前後3日以内の日程より ${m(save)}以上お得`) };
+          desc: L(`3일 안쪽 다른 날짜보다 ${m(save)} 이상 저렴해요`, `前後3日以内の日程より ${m(save)}以上お得`) };
       }
     }
     { // 금·토·일 출발 평균 (이 표도 금·토·일 출발이면 다른 금·토·일과 비교)
       const g = ps.filter((v) => offDay(v.d)), mine = offDay(r.dep_date), val = g.length ? mean(g) : 0, save = val - r.price;
       if (g.length >= 2) out.week = { kind: "bars", good: under && worth(save, val), val, save, pct: pct(save, val), lab: mine ? L("다른 금·토·일 평균", "他の 金土日 平均") : L("금·토·일 출발 평균", "金土日発の 平均"),
-        badge: mine ? L("주말 출발 가격 비교", "週末発の 価格比較") : L("주말·평일 가격 비교", "週末と平日の 価格比較"), title: mine ? L("주말 출발인데 이 가격", "週末発で この価格") : L("평일에 가면 얼마나 쌀까?", "平日発なら いくら 安い？"),
-        sticker: L(`▼ ${m(save)} 싸요`, `▼ ${m(save)} お得`), claim: mine ? L(`다른 주말 출발보다 평균 ${m(save)} 싸요`, `他の週末発より 平均 ${m(save)} お得`) : L(`주말 출발보다 평균 ${m(save)} 싸요`, `週末発より 平均 ${m(save)} お得`),
-        tagline: mine ? L("주말 출발 특가", "週末発セール") : L("주말보다 싼 평일 출발", "週末より安い平日発"),
-        hooks: mine ? [L(`주말에 떠나는 ${an} 왕복이 ${pr}!`, `週末発の ${an}往復が ${pr}！`), L(`${an} 왕복 ${pr}! 다른 주말보다 ${say(save)} 싸요!`, `${an}往復 ${pr}！ 他の 週末より ${say(save)} お得！`)]
-          : [L(`${an}, 평일에 떠나면 왕복 ${pr}!`, `${an}、 平日発なら 往復 ${pr}！`), L(`${an} 왕복 ${pr}! 주말 출발보다 ${say(save)} 싸요!`, `${an}往復 ${pr}！ 週末発より ${say(save)} お得！`)],
-        says: [mine ? L(`다른 금토일 출발은 평균 ${say(val)}이에요. 똑같이 주말에 떠나는데 ${say(save)} 더 싸요.`, `他の 金土日発は 平均 ${say(val)}。 同じ 週末発でも ${say(save)} お得です。`)
-          : L(`금토일에 떠나면 평균 ${say(val)}이에요. 평일에 떠나는 이 날짜는 ${say(save)} 더 싸요.`, `金土日発は 平均 ${say(val)}。 平日発の この日程は ${say(save)} お得です。`)],
-        desc: L(`${mine ? "다른 " : ""}금·토·일 출발 평균 ${m(val)}보다 ${m(save)} 싸요`, `${mine ? "他の" : ""}金土日発の平均 ${m(val)} より ${m(save)} お得`) };
+        badge: mine ? L("주말 출발 가격 비교", "週末発の 価格比較") : L("주말·평일 가격 비교", "週末と平日の 価格比較"), title: mine ? L("주말 출발인데 이 가격", "週末発で この価格") : L("평일에 가면 얼마나 저렴할까?", "平日発なら いくら 安い？"),
+        sticker: L(`▼ ${m(save)} 저렴해요`, `▼ ${m(save)} お得`), claim: mine ? L(`다른 주말 출발보다 평균 ${m(save)} 저렴해요`, `他の週末発より 平均 ${m(save)} お得`) : L(`주말 출발보다 평균 ${m(save)} 저렴해요`, `週末発より 平均 ${m(save)} お得`),
+        tagline: mine ? L("주말 출발 특가", "週末発セール") : L("주말보다 저렴한 평일 출발", "週末より安い平日発"),
+        hooks: mine ? [L(`주말에 떠나는 ${an} 왕복이 ${pr}!`, `週末発の ${an}往復が ${pr}！`), L(`${an} 왕복 ${pr}! 다른 주말보다 ${say(save)} 저렴해요!`, `${an}往復 ${pr}！ 他の 週末より ${say(save)} お得！`)]
+          : [L(`${an}, 평일에 떠나면 왕복 ${pr}!`, `${an}、 平日発なら 往復 ${pr}！`), L(`${an} 왕복 ${pr}! 주말 출발보다 ${say(save)} 저렴해요!`, `${an}往復 ${pr}！ 週末発より ${say(save)} お得！`)],
+        says: [mine ? L(`다른 금토일 출발은 평균 ${say(val)}이에요. 똑같이 주말에 떠나는데 ${say(save)} 더 저렴해요.`, `他の 金土日発は 平均 ${say(val)}。 同じ 週末発でも ${say(save)} お得です。`)
+          : L(`금토일에 떠나면 평균 ${say(val)}이에요. 평일에 떠나는 이 날짜는 ${say(save)} 더 저렴해요.`, `金土日発は 平均 ${say(val)}。 平日発の この日程は ${say(save)} お得です。`)],
+        desc: L(`${mine ? "다른 " : ""}금·토·일 출발 평균 ${m(val)}보다 ${m(save)} 저렴해요`, `${mine ? "他の" : ""}金土日発の平均 ${m(val)} より ${m(save)} お得`) };
     }
     for (const [k, v] of Object.entries(out)) { v.key = k; v.sub = sub; }
     return out;
@@ -1180,7 +1180,7 @@ window.SHORTS = (() => {
     return { ...I, top: true, fmt: M.fmt, open: !!F.open, order, quiz, say: M.say, titleNo: M.title, noteY: F.low || 0, look: { pal: M.pal, oy: F.low ? 0 : M.oy, big: false, cut: M.cut, bgm: M.bgm },
       rank: (k) => `${k}${ja ? "位" : "위"}`, diff, gap: (x) => (diff(x) > 0 ? `+${dm(x)}` : ja ? "同じ価格" : "같은 가격"),
       topCity: (x) => ({ d: ja ? `${city(x.dep) || x.dn}発` : `${x.dn} 출발`, t: city(x.arr) || x.an }), topic: "top", from, tagline: "", labels: null, spots: null,
-      claim: second && diff(second) > 0 ? (ja ? `2位より ${dm(second)} 安い` : `2위보다 ${dm(second)} 더 싸요`) : "",
+      claim: second && diff(second) > 0 ? (ja ? `2位より ${dm(second)} 安い` : `2위보다 ${dm(second)} 더 저렴해요`) : "",
       badge: ja ? `${P} 出発・最安値ランキング` : `${P} 출발 최저가 순위`,
       period: P, topHead: ja ? `${P} ${from}韓国行き 往復` : `${P} ${from}일본 왕복`, topTitle: ja ? `${P} ${from}韓国行き TOP ${n}` : `${P} ${from}일본행 TOP ${n}`,
       topWhen: ja ? `${span}発を 比較・${when} 検索` : `${span} 출발 비교 · ${when} 검색`, when, span,
@@ -1228,12 +1228,12 @@ window.SHORTS = (() => {
     const say = (x) => (one ? x.an : `${x.dn}에서 ${x.an}`), man = (v) => (v >= 10000 ? `${Math.floor(v / 10000)}만 원대` : pSpeech(v)), pr = pSpeech(r.price), go = `${+mm}월 ${+dd}일 출발`;
     const gap = (x) => { const d = I.diff(x); return d <= 0 ? "" : d < 1000 ? "천 원도 안 되는" : `약 ${pSpeech(Math.round(d / 1000) * 1000)}`; }; // 말로는 천 원 단위로, 화면에는 정확한 차이
     const hook = {
-      list: [`${P}일본 왕복, 싼 순서대로 톱 ${n}!`, `${P}제일 싼 일본은 어디?`, `${P}일본 왕복, ${n}위부터 볼게요!`],
+      list: [`${P}일본 왕복, 저렴한 순서대로 톱 ${n}!`, `${P}제일 저렴한 일본은 어디?`, `${P}일본 왕복, ${n}위부터 볼게요!`],
       cards: [`${P}일본 왕복, ${n}위부터 한 장씩 열어 볼게요!`, `${P}일본 왕복 톱 ${n}! 1위 가격은 ${pr}이에요!`],
       bars: [`${P}일본 왕복, 가격 차이가 얼마나 날까요?`, `왕복 ${pr}부터! ${P}일본 가격을 막대로 비교해 볼게요!`],
-      quiz: [`퀴즈! ${P}왕복 ${pr}, 어디일까요?`, `왕복 ${pr}! ${P}제일 싼 일본을 맞혀 보세요!`],
-      first: [`${P}일본행 1위는 ${say(r)}! ${go}, 왕복 ${pr}!`, `1위부터 공개할게요! ${P}제일 싼 곳은 ${say(r)}, ${go} 왕복 ${pr}!`],
-      board: [`안내 말씀 드립니다! ${P}일본행, 싼 순서대로 톱 ${n}!`, `${P}일본행 최저가를 안내합니다!`],
+      quiz: [`퀴즈! ${P}왕복 ${pr}, 어디일까요?`, `왕복 ${pr}! ${P}제일 저렴한 일본을 맞혀 보세요!`],
+      first: [`${P}일본행 1위는 ${say(r)}! ${go}, 왕복 ${pr}!`, `1위부터 공개할게요! ${P}제일 저렴한 곳은 ${say(r)}, ${go} 왕복 ${pr}!`],
+      board: [`안내 말씀 드립니다! ${P}일본행, 저렴한 순서대로 톱 ${n}!`, `${P}일본행 최저가를 안내합니다!`],
     };
     const talk = {
       hook: pick(hook[I.fmt]),
@@ -1242,9 +1242,9 @@ window.SHORTS = (() => {
         if (I.open) return at + (!gap(x) ? "1위와 같은 가격이에요." : I.diff(x) < 1000 ? `1위와 ${gap(x)} 차이예요.` : !j ? `1위보다 ${gap(x)} 비싸요.` : j === list.length - 1 ? `${gap(x)} 차이예요.` : j % 2 ? `${gap(x)} 차이가 나고요.` : `${gap(x)} 더 비싸요.`);
         return at + (!j ? `${man(x.price)}예요.` : prev ? `${j % 2 ? "똑같이" : "여기도"} ${man(x.price)}고요.` : j === list.length - 1 ? `${man(x.price)}까지 떨어져요.` : `${man(x.price)}로 내려가요.`);
       }).join(" "),
-      topquiz: `${opts.map((x) => x.an).join(", ")}. 셋 중에 제일 싼 곳은 어디일까요?`,
+      topquiz: `${opts.map((x) => x.an).join(", ")}. 셋 중에 제일 저렴한 곳은 어디일까요?`,
       topone: I.fmt === "quiz" ? `정답은 ${say(r)}! ${+mm}월 ${+dd}일에 떠나면 왕복 ${pr}이에요!`
-        : I.say % 2 && g2 >= 1000 ? `1위는 ${say(r)}! 2위보다 ${gap(second)} 더 싸게, 왕복 ${pr}에 다녀올 수 있어요! ${go}이에요.` : `1위는 ${say(r)}! ${+mm}월 ${+dd}일에 떠나면 왕복 ${pr}이에요!`,
+        : I.say % 2 && g2 >= 1000 ? `1위는 ${say(r)}! 2위보다 ${gap(second)} 더 저렴하게, 왕복 ${pr}에 다녀올 수 있어요! ${go}이에요.` : `1위는 ${say(r)}! ${+mm}월 ${+dd}일에 떠나면 왕복 ${pr}이에요!`,
       end: pick(["다른 주 순위도 올라와요. 구독하고, 가고 싶은 노선은 댓글로 남겨 주세요!", "가격은 바뀔 수 있으니 네이버 항공권에서 확인하세요. 구독하면 다음 순위도 알려 드려요!",
         "여러분이라면 어디로 갈래요? 댓글로 알려 주시고, 구독하고 다음 순위도 받아 보세요!"]),
       recap: pick(["순위표는 저장해 두고 여행 계획할 때 보세요. 구독하면 다음 순위도 알려 드려요!", `톱 ${n}, 한눈에 정리했어요. 가고 싶은 곳은 댓글로 남겨 주세요!`]),
@@ -1854,7 +1854,7 @@ window.SHORTS = (() => {
       else extra.push("사진: Pexels" + aiNote);
       if (I.top) extra.push(I.topTitle);
       else if (!I.cmp.length) extra.push("같은 노선의 다른 날짜 가격이 3개보다 적어서 가격 비교를 못 넣었어요");
-      else if (!I.cmp[0].good) extra.push("이 표는 다른 날짜보다 싼 편이 아니라서 순위를 그대로 보여 줘요");
+      else if (!I.cmp[0].good) extra.push("이 표는 다른 날짜보다 저렴한 편이 아니라서 순위를 그대로 보여 줘요");
       const coverBlob = await coverJpeg(row, I, media);
       const ca = vEl("vcover"); if (ca) { if (cvUrl) URL.revokeObjectURL(cvUrl); cvUrl = coverBlob ? URL.createObjectURL(coverBlob) : null; ca.hidden = !cvUrl; if (cvUrl) { ca.href = cvUrl; ca.download = dl.download.replace(/\.(mp4|webm)$/, "_cover.jpg"); } }
       st.textContent = (warn.length ? warn.join("\n") + "\n" : "") + `완성! (${ext.toUpperCase()}, ${TOT.toFixed(0)}초) · 주제: ${I.top ? `최저가 순위 (${TOP_FMT[I.fmt].name})` : ANGLES[I.topic] || TOPICS[I.topic].name} · ` + extra.join(" · ");
@@ -2236,12 +2236,12 @@ window.REELS = uploadLog({
       const I = SHORTS._info(r, null), ja = I.ja, n = r.top.length, yen = I.unit === "円", B = window.BOARD;
       const at = `${I.period} ${I.from.trim()}`.trim(), p = I.m(r.price); // 제목도 세 가지를 돌려 써요
       const title = (ja ? [`${at}${I.from ? "" : " "}韓国行き 往復最安値 TOP${n} ✈ ${p}～`, `韓国行き 往復 ${p}～ ✈ ${at} 最安値 TOP${n}`, `${at} 一番安い韓国行きは？ 往復 ${p}～ TOP${n} ✈`]
-        : [`${at} 일본 왕복 최저가 TOP ${n} ✈ ${p}부터`, `일본 왕복 ${p}부터! ${at} 최저가 TOP ${n} ✈`, `${at} 제일 싼 일본은 어디? 왕복 ${p}부터 TOP ${n} ✈`])[I.titleNo] + " #Shorts";
+        : [`${at} 일본 왕복 최저가 TOP ${n} ✈ ${p}부터`, `일본 왕복 ${p}부터! ${at} 최저가 TOP ${n} ✈`, `${at} 제일 저렴한 일본은 어디? 왕복 ${p}부터 TOP ${n} ✈`])[I.titleNo] + " #Shorts";
       const H = hotelOf(r, ja, I.an); // 숙소 링크는 1위 도시
       const description = [
         ...H.ad, ...(r.descExtra || []), "",
         ja ? `出発日 ${I.span.replaceAll(" ", "")} の便を ${I.when} に検索して比べた価格です（他の日程は含みません）。直行便・大人1名・エコノミー・往復総額。価格は韓国ウォンで集計した時点のもので、変わることがあります。`
-          : `${I.span} 출발을 ${I.when}에 검색해서 비교한 가격이에요. 다른 날짜는 더 쌀 수 있어요. 직항 · 성인 1명 · 일반석 · 왕복 총액 기준이며 바뀔 수 있어요.`,
+          : `${I.span} 출발을 ${I.when}에 검색해서 비교한 가격이에요. 다른 날짜는 더 저렴할 수 있어요. 직항 · 성인 1명 · 일반석 · 왕복 총액 기준이며 바뀔 수 있어요.`,
         ...(ja && yen ? [`円の金額は ${r.jpy.date || "?"} の為替レート（${r.jpy.src}、Frankfurter API）で換算した目安です。`] : []),
         (ja ? "1位をスカイスキャナーで確認: " + B.skyscannerLink(r.dep, r.arr, r.dep_date, r.ret_date) : "1위 네이버 항공권에서 확인: " + B.naverLink(r.dep, r.arr, r.dep_date, r.ret_date)), ...H.line,
         ...(r.credits ? ["", r.credits] : []), "", ja ? "#Shorts #韓国旅行 #格安航空券" : "#Shorts #일본여행 #항공권특가",

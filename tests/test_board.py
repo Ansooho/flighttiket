@@ -28,6 +28,7 @@ class BoardSharedTest(unittest.TestCase):
         self.assertIn('<script src="/affiliate.js"></script>', self.read("ui/auto.html"))
         self.assertIn('<script src="/affiliate.js"></script>', self.read("ui/laos.html"))
         self.assertIn('<script src="../ui/affiliate.js"></script>', self.read("japan/index.html"))
+        self.assertIn('<script src="../ui/affiliate.js"></script>', self.read("laos/index.html"))
         import flight_ui
         self.assertEqual(flight_ui.STATIC_FILES["/affiliate.js"][0], "affiliate.js")
 

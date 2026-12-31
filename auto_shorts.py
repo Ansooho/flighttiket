@@ -3,8 +3,12 @@
 """
 새벽 자동 검색이 끝나면, 그날 찾은 최저가로 쇼츠를 만들어 유튜브에 바로 올리고 휴대폰(ntfy)으로 알려 줍니다.
 
-- 하루 두 개: 일본행(한국 출발 -> 일본) 최저가 1개, 한국행(일본 출발 -> 한국, 일본어 영상) 최저가 1개.
-  고르는 표는 그날 자동 검색이 본 날짜(오늘부터 30일 뒤)의 결과 가운데 방향별로 가장 싼 왕복 하나입니다.
+- 하루 세 개: 일본행(한국 출발 -> 일본) 최저가 1개, 한국행(일본 출발 -> 한국, 일본어 영상) 최저가 1개,
+  라오스행(인천 -> 비엔티안, 한국어 영상) 최저가 1개.
+  일본행·한국행은 그날 자동 검색이 본 날짜(오늘부터 30일 뒤)의 결과 가운데 방향별로 가장 싼 왕복 하나입니다.
+  라오스행은 라오스 매일 검색(laos-search.yml, 새벽 3시 40분)과 PC 라오스 검색 결과 가운데, 최근 이틀 안에 찾은
+  3일 뒤 이후 출발 표 중 가장 싼 왕복 하나예요. 저장된 가격은 그새 바뀌었을 수 있어서, 영상을 만들기 전에 네이버에서
+  그 표를 한 번 더 찾아보고 지금 가격으로 만들어요 (settings.json 의 auto_shorts.laos 로 끌 수 있어요).
 - 영상은 PC 검색 화면의 "동영상 만들기"와 똑같이 ui/shorts.js 로 만듭니다. 화면 없이 도는 크롬(또는 엣지)을
   잠깐 띄워 이 파일이 연 작은 로컬 서버(127.0.0.1)의 화면을 열고, 완성된 영상을 받아 옵니다.
   나레이션·사진은 검색 화면과 같은 방식(flight_ui.py 의 /api/tts, /api/photos)으로 만듭니다.
@@ -12,9 +16,9 @@
   한국어 영상(일본행)은 youtube_setup.bat, 일본어 영상(한국행)은 youtube_setup_jp.bat 으로 처음 한 번 구글 로그인을 하면
   youtube_token.json / youtube_token_jp.json 에 그 채널의 업로드 권한(갱신 토큰)이 저장되고, 그 뒤로는 매일 알아서 올립니다.
   일본어 채널 로그인이 없거나 한국어와 같은 채널이면 일본어 영상은 올리지 않고 알려 줘요(한국어 채널에 섞이지 않게).
-- 한국어 영상은 인스타그램 릴스에도 올립니다 (instagram_upload.py, 처음 한 번 instagram_setup.bat). 일본어 영상은 아직 안 올려요.
+- 한국어 영상(일본행·라오스행)은 인스타그램 릴스에도 올립니다 (instagram_upload.py, 처음 한 번 instagram_setup.bat). 일본어 영상은 아직 안 올려요.
 - 다 올리면(또는 실패하면) ntfy 로 영상 링크(또는 이유)를 보냅니다.
-- 설정: settings.json 의 auto_shorts (enabled, privacy, voice, presenter, browser, instagram). 기본은 켜짐, 공개.
+- 설정: settings.json 의 auto_shorts (enabled, privacy, voice, presenter, browser, instagram, no_photo, laos). 기본은 켜짐, 공개.
 - 만든 영상은 data/auto_shorts/ 에 남습니다(업로드에 실패하면 이 파일을 직접 올릴 수 있어요).
 - PC 가 꺼져 있어도 GitHub 서버가 대신 만들어 올릴 수 있어요 (.github/workflows/daily-shorts.yml, cloud_secrets.py).
   Supabase 의 업로드 기록을 같이 봐서, 먼저 올린 쪽이 있으면 다른 쪽은 그날 올리지 않아요.
@@ -60,8 +64,8 @@ STATE_FILE = DATA_DIR / "auto_shorts_state.json"
 CLIENT_FILE = HERE / "youtube_client.json"   # 구글 클라우드에서 받은 "데스크톱 앱" OAuth 클라이언트 (git 에 안 올라감)
 TOKEN_FILE = HERE / "youtube_token.json"     # 로그인 뒤 저장되는 업로드 권한: 한국어 영상(일본행) 채널 (git 에 안 올라감)
 TOKEN_FILE_JP = HERE / "youtube_token_jp.json"  # 일본어 영상(한국행) 채널 업로드 권한 (git 에 안 올라감)
-SETUP_BAT = {"kr": "youtube_setup.bat", "jp": "youtube_setup_jp.bat"}
-LANG_NAMES = {"kr": "한국어", "jp": "일본어"}
+SETUP_BAT = {"kr": "youtube_setup.bat", "jp": "youtube_setup_jp.bat", "la": "youtube_setup.bat"}
+LANG_NAMES = {"kr": "한국어", "jp": "일본어", "la": "한국어"}
 UI_DIR = HERE / "ui"
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]
@@ -71,12 +75,15 @@ API = "https://www.googleapis.com/youtube/v3"
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
 THUMB_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?uploadType=media&videoId="
 
-DIR_NAMES = {"kr": "일본행", "jp": "한국행"}  # kr = 한국 출발 -> 일본, jp = 일본 출발 -> 한국
+DIR_NAMES = {"kr": "일본행", "jp": "한국행", "la": "라오스행"}  # kr = 한국 출발 -> 일본, jp = 일본 출발 -> 한국, la = 인천 -> 라오스(비엔티안)
+LAOS_FRESH_DAYS = 2  # 라오스행은 이만큼 안에 찾은 가격만 (매일 검색이 날짜를 돌아가며 보니까 하루 지난 것도 써요)
+LAOS_FROM_DAY = 3    # 라오스행은 오늘부터 3일 뒤 출발부터 (laos_flights.py 의 검색 기간과 같아요)
+LAOS_RECHECKS = 4    # 라오스행 표를 네이버에서 다시 찾아보는 최대 횟수 (가격이 바뀌면 다음으로 싼 표를 봐요)
 
 
 def token_file(direction: str) -> Path:
     """방향별 업로드 권한 파일. 한국어(kr)는 예전 그대로 youtube_token.json, 일본어(jp)는 youtube_token_jp.json."""
-    return TOKEN_FILE_JP if direction == "jp" else TOKEN_FILE
+    return TOKEN_FILE_JP if direction == "jp" else TOKEN_FILE  # 라오스행(la)은 한국어 채널
 
 
 def channel_of(tok: dict) -> dict:
@@ -142,10 +149,16 @@ def done_today(state: dict, today: date, direction: str):
     return (state.get("done") or {}).get(direction)
 
 
+def upload_dir(u: dict, direction_of) -> str:
+    """올린 기록의 방향. 라오스 도착이면 "la", 아니면 출발 공항으로 "kr"/"jp" (인천 출발 라오스행을 일본행으로 세지 않게)."""
+    import laos_flights
+    return "la" if u.get("arr") in laos_flights.LAOS_AIRPORTS else direction_of(u["dep"])
+
+
 def uploaded_today(uploads: list, today: date, direction: str, direction_of):
     """공유 기록(Supabase)에 오늘 이 방향을 자동으로 올린 것이 있으면 그 기록. PC 와 GitHub 이 같은 날 둘 다 올리지 않게."""
     for u in uploads:
-        if u.get("how") != "auto" or direction_of(u["dep"]) != direction:
+        if u.get("how") != "auto" or upload_dir(u, direction_of) != direction:
             continue
         try:
             at = datetime.fromisoformat(u["uploaded_at"].replace("Z", "+00:00"))
@@ -195,6 +208,75 @@ def pick_fares(rows: list, day: date, today: date, direction_of, directions=("kr
         pool = full or cands
         out[d] = min(pool, key=lambda r: (r["price"], r["nights"], r["dep"], r["arr"])) if pool else None
     return out
+
+
+def laos_fare_rows(doc: dict) -> list:
+    """라오스 결과(flight_ui.laos_results(): GitHub 매일 검색 + PC 검색) -> fare_rows 와 같은 모양. 가격 없는 표는 빼요."""
+    out = []
+    for r in (doc or {}).get("rows", []):
+        try:
+            if isinstance(r.get("price"), int) and r["price"] > 0:
+                out.append({"dep": r["dep"], "arr": r["arr"], "nights": int(r["nights"]), "dep_date": date.fromisoformat(r["dep_date"]),
+                            "price": r["price"], "out_flight": r.get("out_flight") or "", "in_flight": r.get("in_flight") or "",
+                            "scanned_at": r.get("scanned_at") or "", "partial": bool(r.get("partial"))})
+        except (KeyError, ValueError, TypeError, AttributeError):
+            continue
+    return out
+
+
+def pick_laos(rows: list, today: date, skip=None):
+    """라오스행 하나: 최근 LAOS_FRESH_DAYS 일 안에 찾은, LAOS_FROM_DAY 일 뒤 이후 출발 표 중 가장 싼 왕복.
+    끝까지 받은 값이 있으면 그것만, 같은 가격으로 이미 올린 표(skip)는 빼요."""
+    since = (today - timedelta(days=LAOS_FRESH_DAYS - 1)).isoformat()
+    import laos_flights
+    cands = [r for r in rows if r["dep_date"] >= today + timedelta(days=LAOS_FROM_DAY) and r["scanned_at"][:10] >= since
+             and r["nights"] in laos_flights.NIGHTS_DEFAULT and not (skip and skip(r))]  # 숙박은 4~7박만
+    pool = [r for r in cands if not r["partial"]] or cands
+    return min(pool, key=lambda r: (r["price"], r["dep_date"], r["nights"])) if pool else None
+
+
+def fare_key(r: dict) -> tuple:
+    return (r["dep"], r["arr"], r["nights"], r["dep_date"])
+
+
+def recheck_fare(search, r: dict, session=None):
+    """그 표를 네이버에서 지금 다시 찾아봐요 (끝까지 받기). {"price", "out_flight", "in_flight"} 또는 표가 없어졌으면 None.
+    저장된 가격은 몇 시간 사이에 없어질 수 있어요 (2026-12-31: 1/6 비엔티안 29.9만원 표가 오후에 사라져 100만원이 됨)."""
+    s = session or search.create_session()
+    back = r["dep_date"] + timedelta(days=r["nights"])
+    payload = search.build_payload(r["dep"], r["arr"], r["dep_date"], back)
+    events, _raw, _partial = search.call_naver_flight_api(s, payload, search.build_referer(r["dep"], r["arr"], r["dep_date"], back), 0)
+    best = search.extract_best_fare(events)
+    return best if best and isinstance(best.get("price"), (int, float)) and best["price"] > 0 else None
+
+
+def pick_laos_checked(rows: list, today: date, recheck, skip=None, say=lambda m: None, tries: int = LAOS_RECHECKS):
+    """pick_laos 로 고른 표를 recheck(row) 로 지금 가격을 확인해요. 가격이 바뀌었으면 rows 를 고치고 다시 골라요.
+    돌려줌: (확인한 표 또는 None, 이유 문자열). recheck 가 실패하면 그 표는 쓰지 않아요."""
+    checked = {}
+    for _ in range(tries):
+        r = pick_laos(rows, today, skip=skip)
+        if not r:
+            break
+        if fare_key(r) in checked:
+            return r, ""
+        best = recheck(r)
+        now = datetime.now().isoformat(timespec="seconds")
+        i = rows.index(r)
+        if not best:
+            say(f"  {r['dep_date']} {r['nights']}박 {r['price']:,}원 표가 지금 네이버에 없어서 다음 표를 봐요.")
+            rows.pop(i)
+            continue
+        fresh = {**r, "price": int(best["price"]), "out_flight": best.get("out_flight") or r["out_flight"],
+                 "in_flight": best.get("in_flight") or r["in_flight"], "scanned_at": now, "partial": False}
+        if fresh["price"] != r["price"]:
+            say(f"  {r['dep_date']} {r['nights']}박 가격이 바뀌었어요: {r['price']:,}원 -> {fresh['price']:,}원")
+        rows[i] = fresh
+        checked[fare_key(fresh)] = fresh
+    left = [x for x in checked.values() if x in rows and not (skip and skip(x))]
+    if left:
+        return min(left, key=lambda x: (x["price"], x["dep_date"], x["nights"])), ""
+    return None, "저장된 비엔티안 표를 지금 네이버에서 찾지 못해서"
 
 
 def already_uploaded(uploads: list, r: dict):
@@ -765,12 +847,24 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
         return 2
     picks = pick_fares(rows, day, today, search.direction_of, directions, skip=lambda r: already_uploaded(uploads, r))
     state = load_json(STATE_FILE, {})
+    laos_rows = []
+    if cfg.get("laos", True):  # 라오스행 (인천 -> 비엔티안). GitHub 매일 검색 결과 + PC 라오스 검색 결과
+        try:
+            laos_rows = laos_fare_rows(flight_ui.laos_results())
+        except Exception as e:
+            say(f"[{DIR_NAMES['la']}] 라오스 가격을 읽지 못했어요: {e}")
+        directions = [*directions, "la"]
 
     jobs = []
     for d in directions:
         seen = None if force or dry_run or not upload_on else uploaded_today(uploads, today, d, search.direction_of)
         if seen:
             say(f"[{DIR_NAMES[d]}] 오늘 이미 자동으로 올렸어요: {short_url(seen['video_id'])} (다시 하려면 --force)")
+            continue
+        if d == "la":
+            job = laos_job(search, laos_rows, uploads, state, today, force, dry_run)
+            if job:
+                jobs.append(job)
             continue
         r = picks.get(d)
         if not r and pick_fares(rows, day, today, search.direction_of, [d]).get(d):
@@ -795,12 +889,14 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
 
     # 언어별 채널: 한국어(일본행)는 youtube_token.json, 일본어(한국행)는 youtube_token_jp.json
     toks = {d: load_json(token_file(d), {}) for d in ("kr", "jp")}
+    toks["la"] = toks["kr"]  # 라오스행도 한국어 채널
     # 인스타그램 릴스: 한국어 영상만, instagram_setup.bat 을 한 번 했을 때 (settings.json 의 auto_shorts.instagram 으로 끌 수 있어요)
     ig = None
     if upload_on and cfg.get("instagram", True):
         import instagram_upload as ig
     ig_ready = {d: bool(ig and ig.account(d)) for d in ("kr", "jp")}
-    if ig and not ig_ready["kr"] and any(d == "kr" for d, _ in jobs):
+    ig_ready["la"] = ig_ready["kr"]  # 라오스행도 한국어 인스타그램 계정
+    if ig and not ig_ready["kr"] and any(d in ("kr", "la") for d, _ in jobs):
         say(f"[{DIR_NAMES['kr']}] 인스타그램 계정이 아직 없어서 릴스는 올리지 않아요 ({ig.SETUP_BAT} 를 한 번 실행하면 올려요).")
     if upload_on:
         ready = []
@@ -843,7 +939,9 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                 err = str(res.get("error") or "")
                 if "배경 사진이 없어서" in err:  # settings.json 의 auto_shorts.no_photo = "skip"
                     say(f"[{name}] 건너뜀: {err}")
-                    notify(f"쇼츠 건너뜀 · {name}", f"{what}\n{err}\n(PC 의 배경사진 폴더나 폰 대시보드의 '배경 사진'에서 넣을 수 있어요)", tags=["camera"], priority=4)
+                    where = ("PC 검색 화면의 라오스 > 배경 사진(폴더 열기)에서" if d == "la"
+                             else "PC 의 배경사진 폴더나 폰 대시보드의 '배경 사진'에서")
+                    notify(f"쇼츠 건너뜀 · {name}", f"{what}\n{err}\n({where} 넣을 수 있어요)", tags=["camera"], priority=4)
                     continue
                 say(f"[{name}] 영상 만들기 실패: {err}")
                 notify(f"쇼츠 만들기 실패 · {name}", f"{what}\n{err}", tags=["warning"], priority=4)
@@ -917,6 +1015,48 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
         srv.shutdown()
         srv.server_close()
     return code
+
+
+def laos_job(search, laos_rows: list, uploads: list, state: dict, today: date, force: bool, dry_run: bool):
+    """라오스행 쇼츠 하나 ("la", row) 또는 None. 고른 표는 네이버에서 지금 가격을 다시 확인해요 (dry_run 이면 저장된 값만)."""
+    import laos_flights
+    d, name = "la", DIR_NAMES["la"]
+    prev = done_today(state, today, d)
+    if prev and not force and not dry_run:
+        say(f"[{name}] 오늘 이미 올렸어요: {short_url(prev.get('id', ''))} (다시 하려면 --force)")
+        return None
+    skip = lambda r: already_uploaded(uploads, r)  # noqa: E731
+    if not pick_laos(laos_rows, today, skip=skip):
+        if pick_laos(laos_rows, today):
+            say(f"[{name}] 최근 이틀 안에 찾은 비엔티안 표가 모두 같은 가격으로 이미 올린 것이라 쇼츠를 만들지 않아요.")
+            return None
+        why = "최근 이틀 안에 찾은 비엔티안 직항 가격이 없어서"
+        say(f"[{name}] {why} 쇼츠를 만들지 않아요.")
+        if not dry_run:
+            notify(f"쇼츠 건너뜀 · {name}", f"{why} 라오스 영상을 만들지 않았어요.", tags=["warning"])
+        return None
+    if dry_run:
+        r, why = pick_laos(laos_rows, today, skip=skip), ""
+    else:
+        say(f"[{name}] 고른 표의 지금 가격을 네이버에서 다시 확인해요...")
+        def recheck(row):
+            try:
+                return recheck_fare(search, row)
+            except Exception as e:  # 확인 못 한 표는 쓰지 않아요 (틀린 가격으로 올리지 않게)
+                say(f"  다시 확인 실패 ({row['dep_date']} {row['nights']}박): {e}")
+                return None
+        r, why = pick_laos_checked(laos_rows, today, recheck, skip=skip, say=say)
+    if not r:
+        why = why or "지금 네이버에 있는 비엔티안 직항 표를 찾지 못해서"
+        say(f"[{name}] {why} 쇼츠를 만들지 않아요.")
+        notify(f"쇼츠 건너뜀 · {name}", f"{why} 라오스 영상을 만들지 않았어요.", tags=["warning"])
+        return None
+    names = {"ICN": "인천", **laos_flights.LAOS_AIRPORTS}
+    row = video_row(r, laos_rows, today, lambda c: names.get(c, c), search.WEEKEND_MAX_PRICE, search.WEEKDAY_MAX_PRICE)
+    row["ok"] = False  # 금액 기준은 일본 노선용이라 라오스에는 안 써요
+    row["made"] = made_before(uploads, row["arr"])
+    say(f"[{name}] {describe(row)}" + ("" if dry_run else " (방금 네이버에서 확인한 가격)"))
+    return d, row
 
 
 def post_reel(session, ig, name: str, what: str, res: dict, caption: str, out: Path, row: dict = None) -> bool:

@@ -379,7 +379,10 @@ class RunTests(unittest.TestCase):
         self.token_jp.write_text(json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": "rj",
                                              "channel": {"id": "UCjp", "title": "格安航空券"}}), encoding="utf-8")
         self.alerts, self.renders = [], []
+        self.laos, self.rechecked = [], []  # 라오스 결과 (flight_ui.laos_results) 와 네이버 다시 확인한 표
+        self.live_prices = {}               # (출발일, 박) -> 지금 가격 (없으면 저장된 값 그대로, None 이면 표가 없어짐)
         settings = json.loads(json.dumps(flight_settings.DEFAULTS))
+        settings["auto_shorts"]["laos"] = False  # 라오스행은 LaosRunTests 에서 따로 봐요
 
         def fake_render(srv, exe, row, voice, privacy, timeout=0, presenter="auto", no_photo="pexels"):
             self.renders.append((row, voice, privacy))
@@ -393,6 +396,8 @@ class RunTests(unittest.TestCase):
             mock.patch.object(au.flight_settings, "load_settings", lambda: settings),
             mock.patch.object(flight_ui.search, "load_progress", lambda: json.loads(json.dumps(PROGRESS))),
             mock.patch.object(au, "find_browser", lambda s: "/fake/chrome"),
+            mock.patch.object(flight_ui, "laos_results", lambda: {"rows": json.loads(json.dumps(self.laos))}),
+            mock.patch.object(au, "recheck_fare", lambda search, r, session=None: self.live(r)),
             mock.patch.object(au, "render", fake_render),
             mock.patch.object(au, "notify", lambda title, msg, click=None, tags=None, priority=3: self.alerts.append((title, msg, click))),
             mock.patch.object(au, "check_status", lambda s, at, vid: {"uploadStatus": "processed", "privacyStatus": "public"}),
@@ -407,6 +412,13 @@ class RunTests(unittest.TestCase):
             self.addCleanup(p.stop)
         self.settings = settings
         self.reels = []
+
+    def live(self, r):
+        self.rechecked.append((r["dep_date"].isoformat(), r["nights"]))
+        k = (r["dep_date"].isoformat(), r["nights"])
+        if k in self.live_prices and self.live_prices[k] is None:
+            return None
+        return {"price": self.live_prices.get(k, r["price"]), "out_flight": "7C2401 20:35-00:25+1", "in_flight": "7C2402 01:25-08:05"}
 
     def instagram(self, fail=None):
         """인스타그램 계정을 넣고, 올리기는 가짜로 (부른 것을 self.reels 에)."""
@@ -566,6 +578,76 @@ class RunTests(unittest.TestCase):
         self.assertIn("youtube_setup.bat", self.alerts[0][1])
         self.assertIn("youtube_setup_jp.bat", self.alerts[1][1])
 
+    def laos_on(self):
+        """라오스행 켜기 + 라오스 결과 넷 (그중 쓸 수 있는 건 1/6, 2/2 둘)."""
+        self.settings["auto_shorts"]["laos"] = True
+        row = lambda d, n, p, at: {"dep": "ICN", "arr": "VTE", "nights": n, "dep_date": d, "price": p,  # noqa: E731
+                                   "out_flight": "TW131 19:35-23:15", "in_flight": "TW132 00:15-06:50", "scanned_at": at}
+        self.laos = [row("2027-01-06", 4, 299000, "2026-12-17T03:50:00"),
+                     row("2027-02-02", 5, 328240, "2026-12-16T03:50:00"),
+                     row("2026-12-18", 3, 100000, "2026-12-17T03:50:00"),   # 너무 가까운 날 (3일 뒤부터)
+                     row("2027-03-01", 3, 200000, "2026-12-10T03:50:00"),   # 오래된 가격
+                     {**row("2027-02-03", 4, None, "2026-12-17T03:50:00")}]  # 가격 없음
+
+    def three(self):
+        token = Resp(200, {"access_token": "AT"})
+        calls = []
+        for i in (1, 2, 3):
+            calls += [token, Resp(200, {}, {"Location": f"https://up/{i}"}), Resp(200, {"id": f"VID{i}"}), Resp(404)]
+        return FakeSession(calls)
+
+    def test_laos_uses_rechecked_price_and_korean_channel(self):
+        self.laos_on()
+        self.live_prices = {("2027-01-06", 4): 1001100}  # 29.9만원 표가 없어져 100만원이 됨 -> 다음으로 싼 2/2
+        s = self.three()
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=s), 0)
+        self.assertEqual([r[0]["dep"] + "-" + r[0]["arr"] for r in self.renders], ["GMP-NRT", "FUK-ICN", "ICN-VTE"])
+        self.assertEqual(self.rechecked, [("2027-01-06", 4), ("2027-02-02", 5)])
+        la = self.renders[2][0]
+        self.assertEqual((la["dn"], la["an"], la["dep_date"], la["ret_date"], la["price"], la["ok"]),
+                         ("인천", "비엔티안", "2027-02-02", "2027-02-07", 328240, False))
+        self.assertEqual(la["out_flight"], "7C2401 20:35-00:25+1")  # 방금 확인한 편
+        self.assertEqual([p["dep_date"] for p in la["peers"]], ["2027-01-06", "2026-12-18", "2027-03-01"])
+        self.assertEqual(next(p["price"] for p in la["peers"] if p["dep_date"] == "2027-01-06"), 1001100)
+        refreshes = [c[2]["data"]["refresh_token"] for c in s.calls if c[1] == au.TOKEN_URL]
+        self.assertEqual(refreshes, ["r", "rj", "r"])  # 라오스행은 한국어 채널
+        self.assertEqual(self.alerts[2][0], "쇼츠 올렸어요 · 라오스행")
+        self.assertIn("인천→비엔티안 5박6일 2/2(화) 출발 328,240원", self.alerts[2][1])
+        self.assertEqual(au.load_json(au.STATE_FILE, {})["done"]["la"]["id"], "VID3")
+        ups = au.shorts_log.all_uploads()["uploads"]
+        self.assertEqual([(u["dep"], u["arr"], u["price"]) for u in ups][2], ("ICN", "VTE", 328240))
+        # 같은 날 다시 불리면 셋 다 올리지 않아요 (라오스행이 일본행 자리를 차지하지도 않고)
+        self.renders.clear()
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([])), 0)
+        self.assertEqual(self.renders, [])
+
+    def test_laos_reel_goes_to_korean_instagram(self):
+        self.laos_on()
+        self.instagram()
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=self.three()), 0)
+        self.assertEqual([r[0] for r in self.reels], ["kr", "kr"])  # 일본행 + 라오스행 (일본어 영상은 아직 안 올려요)
+
+    def test_laos_skips_when_fares_are_gone(self):
+        self.laos_on()
+        self.live_prices = {("2027-01-06", 4): None, ("2027-02-02", 5): None}
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=self.youtube()), 0)
+        self.assertEqual([r[0]["arr"] for r in self.renders], ["NRT", "ICN"])
+        skip = [a for a in self.alerts if a[0] == "쇼츠 건너뜀 · 라오스행"]
+        self.assertEqual(len(skip), 1)
+        self.assertIn("지금 네이버에서 찾지 못해서", skip[0][1])
+
+    def test_laos_dry_run_does_not_call_naver(self):
+        self.laos_on()
+        self.assertEqual(au.run(day=DAY, today=TODAY, dry_run=True), 0)
+        self.assertEqual((self.rechecked, self.renders), ([], []))
+
+    def test_laos_can_be_turned_off(self):
+        self.laos_on()
+        self.settings["auto_shorts"]["laos"] = False
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=self.youtube()), 0)
+        self.assertEqual([r[0]["arr"] for r in self.renders], ["NRT", "ICN"])
+        self.assertEqual(self.rechecked, [])
+
     def test_each_language_goes_to_its_own_channel(self):
         s = self.youtube()
         self.assertEqual(au.run(day=DAY, today=TODAY, session=s), 0)
@@ -648,13 +730,13 @@ class SettingsTests(unittest.TestCase):
 
     def test_defaults_public_and_on(self):
         a = flight_settings.load_settings(Path("/no/such/settings.json"))["auto_shorts"]
-        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True, "no_photo": "skip"})
+        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True, "no_photo": "skip", "laos": True})
 
     def test_override_and_bad_values(self):
         a = self.load({"auto_shorts": {"privacy": "unlisted", "voice": "edge:ko-KR-InJoonNeural", "enabled": False}})
         self.assertEqual((a["privacy"], a["voice"], a["enabled"]), ("unlisted", "edge:ko-KR-InJoonNeural", False))
         a = self.load({"_warn": 1, "auto_shorts": {"privacy": "everyone", "voice": "<script>", "presenter": "robot", "enabled": "yes", "instagram": "yes", "no_photo": "maybe", "x": 1}})
-        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True, "no_photo": "skip"})
+        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True, "no_photo": "skip", "laos": True})
 
     def test_example_file_matches(self):
         ex = json.loads((ROOT / "settings.example.json").read_text(encoding="utf-8"))
@@ -705,3 +787,55 @@ class PageSyntaxTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LaosPickTests(unittest.TestCase):
+    """라오스행 고르기 (auto_shorts.pick_laos, pick_laos_checked, upload_dir)."""
+
+    def rows(self):
+        return au.laos_fare_rows({"rows": [
+            {"dep": "ICN", "arr": "VTE", "nights": 4, "dep_date": "2027-01-06", "price": 299000, "scanned_at": "2026-12-17T03:50"},
+            {"dep": "ICN", "arr": "VTE", "nights": 3, "dep_date": "2027-01-07", "price": 250000, "scanned_at": "2026-12-17T03:50", "partial": True},
+            {"dep": "ICN", "arr": "VTE", "nights": 5, "dep_date": "2027-02-02", "price": 328240, "scanned_at": "2026-12-16T09:00"},
+            {"dep": "ICN", "arr": "VTE", "nights": 5, "dep_date": "bad", "price": 1, "scanned_at": "x"},
+            {"dep": "ICN", "arr": "VTE", "nights": 5, "dep_date": "2027-02-03", "price": None, "scanned_at": "2026-12-17"},
+        ]})
+
+    def test_rows_and_pick(self):
+        rows = self.rows()
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(au.pick_laos(rows, TODAY)["dep_date"], date(2027, 1, 6))  # 끝까지 받은 값 우선
+        self.assertIsNone(au.pick_laos(rows, date(2026, 12, 20)))  # 이틀 지나면 오래된 가격
+        skip = lambda r: r["price"] == 299000  # noqa: E731
+        self.assertEqual(au.pick_laos(rows, TODAY, skip=skip)["price"], 328240)
+
+    def test_only_4_to_7_nights(self):
+        rows = au.laos_fare_rows({"rows": [
+            {"dep": "ICN", "arr": "VTE", "nights": 3, "dep_date": "2027-01-20", "price": 100000, "scanned_at": "2026-12-17T03:50"},
+            {"dep": "ICN", "arr": "VTE", "nights": 7, "dep_date": "2027-01-21", "price": 200000, "scanned_at": "2026-12-17T03:50"}]})
+        self.assertEqual(au.pick_laos(rows, TODAY)["nights"], 7)  # 3박은 더 싸도 빼요
+
+    def test_checked_moves_on_when_price_rises(self):
+        rows = self.rows()
+        live = {date(2027, 1, 6): 1001100, date(2027, 2, 2): 328240}
+        seen = []
+
+        def recheck(r):
+            seen.append(r["dep_date"])
+            return {"price": live[r["dep_date"]], "out_flight": "A", "in_flight": "B"}
+        r, why = au.pick_laos_checked(rows, TODAY, recheck)
+        self.assertEqual((r["price"], why), (328240, ""))
+        self.assertEqual(seen, [date(2027, 1, 6), date(2027, 2, 2)])
+        self.assertEqual(next(x["price"] for x in rows if x["dep_date"] == date(2027, 1, 6)), 1001100)
+
+    def test_checked_gives_up_after_tries(self):
+        rows = self.rows()
+        r, why = au.pick_laos_checked(rows, TODAY, lambda r: None)
+        self.assertIsNone(r)
+        self.assertIn("찾지 못해서", why)
+
+    def test_laos_upload_is_its_own_direction(self):
+        u = {"how": "auto", "dep": "ICN", "arr": "VTE", "uploaded_at": "2026-12-17T12:00:00+09:00"}
+        self.assertEqual(au.upload_dir(u, direction_of), "la")
+        self.assertIsNone(au.uploaded_today([u], TODAY, "kr", direction_of))
+        self.assertIs(au.uploaded_today([u], TODAY, "la", direction_of), u)

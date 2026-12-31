@@ -127,13 +127,28 @@ class CountryTabsTest(unittest.TestCase):
         for cid in ids:
             page = (ROOT / cid / "index.html").read_text(encoding="utf-8")
             self.assertIn(f'<script src="../ui/countries.js" data-country="{cid}"></script>', page)
-            self.assertIn(f'"{cid}"', root)  # 첫 화면이 마지막에 본 나라로 보낼 수 있게
+            self.assertIn(f'href="{cid}/"', root)  # 첫 화면에서 나라를 골라요 (PC 첫 화면과 같은 구조)
+            self.assertIn('href="../"', page)  # 나라 페이지에서 첫 화면으로 ("🏠 나라 바꾸기")
 
     def test_old_addresses_still_work(self):
         self.assertIn('url=laos/', (ROOT / "laos.html").read_text(encoding="utf-8"))
         root = (ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertIn("location.replace(", root)
+        self.assertNotIn("location.replace(", root)  # 이제 첫 화면은 나라 고르기 (다른 나라로 바로 보내지 않아요)
         self.assertIn('href="privacy.html"', root)  # 구글 로그인 검토용 첫 화면 링크는 그대로
+
+    def test_phone_laos_matches_pc_screen(self):
+        """폰 라오스 화면: PC 라오스 화면과 같은 메뉴 셋, 로그인, 영상 만들기·유튜브·인스타 (일본 폰 화면과 같은 Supabase)."""
+        page = (ROOT / "laos" / "index.html").read_text(encoding="utf-8")
+        for tab in ("search", "top", "photos"):
+            self.assertIn(f'data-tab="{tab}"', page)
+        for part in ('<form id="login"', '<dialog id="vd">', '<script src="../ui/shorts.js"></script>', "window.ytMake(",
+                     "window.IG.use(", 'UPLOADS.use(logBackend("shorts_uploads"', 'REELS.use(logBackend("reels_uploads"',
+                     'fnJson("city_photos"', "🏠 나라 바꾸기", "laos-data/laos/prices.json"):
+            self.assertIn(part, page)
+        self.assertNotIn("sb_secret_", page)
+        japan = (ROOT / "japan" / "index.html").read_text(encoding="utf-8")
+        key = 'const SUPABASE_ANON_KEY = "'
+        self.assertEqual(page.split(key)[1].split('"')[0], japan.split(key)[1].split('"')[0])  # 같은 계정·같은 기록
 
 
 class PcLaosScreenTest(unittest.TestCase):
@@ -219,7 +234,14 @@ class LaosShortsTest(unittest.TestCase):
         js = (ROOT / "ui" / "laos.js").read_text(encoding="utf-8")
         self.assertIn("window.ytMake(", js)
         self.assertIn("동영상 만들기", js)
-        self.assertNotIn("IG.use", js)  # 인스타그램은 붙이지 않았어요
+        # 인스타그램 릴스: 일본 화면과 같은 계정, 같은 PC 서버 주소로 올리고 기록해요
+        self.assertIn("window.IG.use(", js)
+        self.assertIn('"/api/instagram?"', js)
+        self.assertIn('window.REELS.use({ how: "pc", load: () => api("/api/reels_uploads")', js)
+        self.assertIn("window.REELS.badge(r)", js)
+        shorts = (ROOT / "ui" / "shorts.js").read_text(encoding="utf-8")
+        ig = shorts[shorts.index("const IG = (() => {"):]
+        self.assertIn('const dirOf = (r) => (SHORTS.toKorea(r) ? "jp" : "kr");', ig[:1500])  # 라오스 영상은 한국어("kr") 인스타 계정
         for page in ("ui/laos.html", "ui/index.html"):
             self.assertIn("🏠 나라 바꾸기", (ROOT / page).read_text(encoding="utf-8"))
 
@@ -230,4 +252,31 @@ class LaosShortsTest(unittest.TestCase):
             self.skipTest("node 가 없어요")
         r = subprocess.run(["node", str(ROOT / "tests" / "laos_shorts_js_test.js"), str(ROOT / "ui" / "shorts.js")],
                            capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
+
+    def test_nights_4_to_7_everywhere(self):
+        """라오스 숙박은 4~7박: 검색 기본값, PC·폰 화면의 숙박 칩이 같아요."""
+        import re
+        self.assertEqual(lf.NIGHTS_DEFAULT, [4, 5, 6, 7])
+        pc = (ROOT / "ui" / "laos.js").read_text(encoding="utf-8")
+        phone = (ROOT / "laos" / "index.html").read_text(encoding="utf-8")
+        for src in (pc, phone):
+            self.assertEqual(re.search(r"const NIGHTS = \[([\d, ]+)\]", src).group(1), "4, 5, 6, 7")
+        self.assertIn("nights: [4, 5, 6, 7]", pc)
+
+    def test_phone_page_runs(self):
+        """폰 라오스 페이지 스크립트를 가짜 브라우저로 돌려서 결과 줄, TOP 5, 동영상 만들기 버튼을 확인해요."""
+        import re
+        import shutil
+        import subprocess
+        import tempfile
+        if not shutil.which("node"):
+            self.skipTest("node 가 없어요")
+        page = (ROOT / "laos" / "index.html").read_text(encoding="utf-8")
+        script = re.findall(r"<script>\n(.*?)</script>", page, re.S)[-1]
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "page.js"
+            f.write_text(script, encoding="utf-8")
+            r = subprocess.run(["node", str(ROOT / "tests" / "phone_laos_js_test.js"), str(ROOT / "ui" / "board.js"),
+                                str(ROOT / "ui" / "shorts.js"), str(f)], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr or r.stdout)

@@ -302,3 +302,16 @@ class ShortsJsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoSsadaWordingTests(unittest.TestCase):
+    """12/31 사용자 요청: 영상 나레이션·화면 글·제목에 '싸다'(싸요·싼·쌀까 등)는 쓰지 않고 '저렴하다'로."""
+
+    def test_video_text_never_says_ssada(self):
+        import re
+        bad = []
+        for i, ln in enumerate((ROOT / "ui" / "shorts.js").read_text(encoding="utf-8").splitlines(), 1):
+            code = ln.split("//", 1)[0] if "//" in ln and not re.search(r"https?://", ln) else ln
+            if re.search(r"(?<!비)(싸[요다게고서]|싼 |쌀까|쌀 수)", code):
+                bad.append(f"{i}: {ln.strip()[:80]}")
+        self.assertEqual(bad, [])
