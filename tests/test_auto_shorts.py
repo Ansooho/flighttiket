@@ -809,6 +809,12 @@ class LaosPickTests(unittest.TestCase):
         skip = lambda r: r["price"] == 299000  # noqa: E731
         self.assertEqual(au.pick_laos(rows, TODAY, skip=skip)["price"], 328240)
 
+    def test_only_4_to_7_nights(self):
+        rows = au.laos_fare_rows({"rows": [
+            {"dep": "ICN", "arr": "VTE", "nights": 3, "dep_date": "2027-01-20", "price": 100000, "scanned_at": "2026-12-17T03:50"},
+            {"dep": "ICN", "arr": "VTE", "nights": 7, "dep_date": "2027-01-21", "price": 200000, "scanned_at": "2026-12-17T03:50"}]})
+        self.assertEqual(au.pick_laos(rows, TODAY)["nights"], 7)  # 3박은 더 싸도 빼요
+
     def test_checked_moves_on_when_price_rises(self):
         rows = self.rows()
         live = {date(2027, 1, 6): 1001100, date(2027, 2, 2): 328240}

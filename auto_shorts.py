@@ -228,8 +228,9 @@ def pick_laos(rows: list, today: date, skip=None):
     """라오스행 하나: 최근 LAOS_FRESH_DAYS 일 안에 찾은, LAOS_FROM_DAY 일 뒤 이후 출발 표 중 가장 싼 왕복.
     끝까지 받은 값이 있으면 그것만, 같은 가격으로 이미 올린 표(skip)는 빼요."""
     since = (today - timedelta(days=LAOS_FRESH_DAYS - 1)).isoformat()
+    import laos_flights
     cands = [r for r in rows if r["dep_date"] >= today + timedelta(days=LAOS_FROM_DAY) and r["scanned_at"][:10] >= since
-             and not (skip and skip(r))]
+             and r["nights"] in laos_flights.NIGHTS_DEFAULT and not (skip and skip(r))]  # 숙박은 4~7박만
     pool = [r for r in cands if not r["partial"]] or cands
     return min(pool, key=lambda r: (r["price"], r["dep_date"], r["nights"])) if pool else None
 
