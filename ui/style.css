@@ -53,6 +53,13 @@ button, input, select { font: inherit; color: inherit; }
   background: var(--panel); color: var(--ink); font-size: 18px; font-weight: 800;
 }
 .dir-tabs button small { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+/* 라오스 직항 페이지로 가는 링크 (탭처럼 보이지만 새 창으로 laos.html 을 엶) */
+.dir-tabs a.tab-link {
+  flex: 0 1 220px; display: grid; gap: 2px; text-align: left; text-decoration: none;
+  padding: 10px 16px; border: 1px dashed var(--line); border-radius: 12px;
+  background: var(--panel); color: var(--ink); font-size: 18px; font-weight: 800;
+}
+.dir-tabs a.tab-link small { font-size: 12.5px; font-weight: 500; color: var(--muted); }
 .dir-tabs button[aria-selected="true"] { background: var(--chip-on-bg); color: var(--chip-on-ink); border-color: var(--chip-on-bg); }
 .dir-tabs button[aria-selected="true"] small { color: inherit; opacity: .8; }
 @media (max-width: 920px) { .dir-tabs { padding: 16px 16px 0; } }

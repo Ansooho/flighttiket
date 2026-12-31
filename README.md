@@ -27,6 +27,23 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 (출발·도착 공항 코드 소문자, 가는 날·오는 날 YYMMDD)입니다. 스카이스캐너가 공식으로 밝힌 형식은 아니라서, 열리지 않으면 이 모양이 바뀌었는지 먼저 보세요.
 한국 탭은 예전처럼 네이버 항공권 링크입니다.
 
+### 라오스 직항 (인천 → 라오스)
+
+일본과 따로, **인천에서 라오스로 가는 직항 왕복**만 보여 주는 페이지가 있습니다. 로그인 없이 폰·PC 어디서나 열립니다.
+
+- **주소:** https://ansooho.github.io/flighttiket/laos.html (폰 대시보드와 PC 검색 화면 맨 위의 **라오스** 칸을 눌러도 열려요)
+- **도착:** 비엔티안(VTE), 루앙프라방(LPQ), 팍세(PKZ). 직항이 없는 공항은 "직항 없음"으로 보입니다.
+- **직항만:** 일본 검색과 같은 네이버 항공권 직항 검색(`isNonstop`)을 씁니다. 성인 1명, 이코노미, 왕복 총액.
+- **숙박:** 3·4·5박. 라오스 직항은 저녁에 떠나 자정 넘어 돌아오는 편이 많아서, "3박5일" 일정은 가는 날과 오는 편 출발일 차이로 4박에 보입니다.
+  표에 오는 편 출발일과 편명·시각이 같이 나옵니다.
+- **검색:** 매일 한국 시간 새벽 3시 40분에 GitHub 서버가 `laos_flights.py`로 검색합니다(`.github/workflows/laos-search.yml`).
+  앞으로 3일~62일 뒤 출발을 하루 최대 200건씩, 아직 안 본 날짜부터 돌아가며 봅니다. 처음 며칠은 기간이 다 채워지지 않고,
+  그 뒤로는 가격 있는 표는 2일마다, 직항이 없던 표는 7일마다 다시 봅니다. 건당 15초만 받아서 "빠른 확인" 값일 수 있어요.
+- **결과 파일:** `laos-data` 브랜치의 `laos/prices.json` 하나에 덮어씁니다(main 브랜치에는 커밋이 쌓이지 않음). 비밀값이나 Supabase는 쓰지 않습니다.
+- **지금 한 번 돌리기:** Actions > "라오스 직항 검색" > Run workflow.
+- PC에서 확인만 해 보려면 `python laos_flights.py --max-calls 10`(결과는 `data/laos_prices.json`). 이 파일은 페이지에 올라가지 않습니다.
+- 일본 쪽 결과표, 쇼츠, 자동 업로드, Supabase 표에는 라오스 가격이 섞이지 않습니다.
+
 > ⚠️ 네이버 항공권 API와 Edge 음성(edge-tts)은 공식 공개 API가 아닙니다.
 > 웹페이지가 내부적으로 쓰는 주소를 그대로 쓰기 때문에 예고 없이 바뀌거나 막힐 수 있고,
 > 너무 자주 부르면 IP가 차단될 수 있습니다. 갑자기 결과가 0건이 되거나 음성이 안 나오면
@@ -61,6 +78,7 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 | `shorts_log.py` | 유튜브에 올린 쇼츠 기록(자동·PC·폰)을 `data/shorts_uploads.json`과 Supabase `shorts_uploads` 표에, 인스타그램 릴스 기록을 `data/reels_uploads.json`과 `reels_uploads` 표에 남기고 합쳐 봅니다(아래 "쇼츠 업로드 기록"). |
 | `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 검색이 끝나면 자동으로 불리고, 직접 실행해 다시 올릴 수도 있습니다. |
 | `ntfy_notify.py`, `ntfy_setup.bat` | 검색이 끝나면 휴대폰으로 조회 완료 알림(ntfy)을 최저가 3건과 함께 보냅니다. 처음 한 번 `ntfy_setup.bat`으로 토픽을 만들고 폰 앱에서 구독하세요. |
+| `laos_flights.py`, `laos.html`, `.github/workflows/laos-search.yml` | 인천 → 라오스 직항만 모으는 검색과 그 페이지, 매일 검색(위 "라오스 직항"). |
 | `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). 위 `ui/index.html`(PC 검색 화면)과는 다른 파일입니다. |
 | `supabase/functions/tts` | 폰 대시보드용 나레이션 음성을 만드는 Supabase Edge Function. |
 | `supabase/functions/photos` | 폰 대시보드용 쇼츠 배경 사진(Pexels)을 찾는 Supabase Edge Function. |
