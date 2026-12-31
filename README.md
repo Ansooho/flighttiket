@@ -34,17 +34,18 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 | 탭 | 주소 | 파일 |
 | --- | --- | --- |
 | 일본 | https://ansooho.github.io/flighttiket/japan/ | `japan/index.html` (예전 폰 대시보드, 로그인 필요) |
-| 라오스 | https://ansooho.github.io/flighttiket/laos/ | `laos/index.html` (로그인 없음) |
+| 라오스 | https://ansooho.github.io/flighttiket/laos/ | `laos/index.html` (일본 페이지와 같은 로그인) |
 
-- 예전 주소 https://ansooho.github.io/flighttiket/ 로 들어오면 마지막에 본 나라 페이지로, 처음이면 일본으로 옮겨 줍니다. 저장해 둔 조회 조건과 로그인은 그대로입니다.
+- 맨 위 주소 https://ansooho.github.io/flighttiket/ 는 PC 검색 화면처럼 **나라 고르기** 첫 화면이에요(일본 / 라오스). 나라 페이지 맨 위의 **🏠 나라 바꾸기**로 돌아와요. 저장해 둔 조회 조건과 로그인은 그대로입니다.
 - **새 나라 더하기(중국, 베트남 등):** `ui/countries.js`의 `COUNTRIES`에 한 줄(`{ id: "vietnam", name: "베트남", flag: "🇻🇳", sub: "직항" }`) 넣고,
   같은 이름의 폴더(`vietnam/index.html`)를 만든 뒤 `<body>` 맨 위에 `<script src="../ui/countries.js" data-country="vietnam"></script>`를 넣습니다.
-  맨 위 `index.html`의 나라 목록(`ok`)에도 id를 더해 주세요.
+  맨 위 `index.html`의 나라 고르기에도 그 나라 링크를 하나 더해 주세요.
 - 일본 페이지 안의 **한국 / 일본** 탭은 그대로입니다(출발 방향을 고르는 탭).
 
 ### 라오스 직항 (인천 → 라오스)
 
-일본과 따로, **인천에서 라오스로 가는 직항 왕복**만 보여 주는 페이지가 있습니다. 로그인 없이 폰·PC 어디서나 열립니다.
+일본과 따로, **인천에서 라오스로 가는 직항 왕복**만 보여 주는 페이지가 있습니다. 폰 페이지는 PC 라오스 화면과 같은 메뉴 셋(**한국 출발** · **TOP 5 영상** · **🖼 배경 사진**)이고,
+일본 페이지와 같은 계정으로 로그인하면 줄마다 **🎬 동영상 만들기**로 쇼츠를 만들어 유튜브(기존 한국어 채널)와 인스타그램 릴스(같은 계정)에 올릴 수 있어요.
 
 - **주소:** https://ansooho.github.io/flighttiket/laos/ (웹 페이지 왼쪽 **라오스** 탭. 예전 주소 `laos.html`도 이리로 옮겨 줘요. PC 검색 화면에서는 첫 화면에서 라오스를 고르면 http://localhost:8765/laos 가 열려요)
 - **도착:** 비엔티안(VTE)만 봅니다(루앙프라방·팍세는 뺐어요).
@@ -97,7 +98,7 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 | `ntfy_notify.py`, `ntfy_setup.bat` | 검색이 끝나면 휴대폰으로 조회 완료 알림(ntfy)을 최저가 3건과 함께 보냅니다. 처음 한 번 `ntfy_setup.bat`으로 토픽을 만들고 폰 앱에서 구독하세요. |
 | `laos_flights.py`, `laos/index.html`, `.github/workflows/laos-search.yml` | 인천 → 라오스 직항만 모으는 검색과 그 페이지, 매일 검색(위 "라오스 직항"). |
 | `japan/index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 일본 대시보드(폰에서도 사용, 주소 `/japan/`). 위 `ui/index.html`(PC 검색 화면)과는 다른 파일입니다. |
-| `ui/countries.js`, `index.html` | 웹 페이지 왼쪽의 나라별 탭(일본, 라오스 ...)과, 맨 위 주소로 들어오면 마지막에 본 나라로 보내 주는 첫 화면(아래 "나라별 페이지"). |
+| `ui/countries.js`, `index.html` | 웹 페이지 왼쪽의 나라별 탭(일본, 라오스 ...)과, 나라를 고르는 첫 화면(아래 "나라별 페이지"). |
 | `supabase/functions/tts` | 폰 대시보드용 나레이션 음성을 만드는 Supabase Edge Function. |
 | `supabase/functions/photos` | 폰 대시보드용 쇼츠 배경 사진(Pexels)을 찾는 Supabase Edge Function. |
 | `supabase/functions/ai_photos` | 폰 대시보드용 쇼츠 배경 AI 그림(OpenAI)을 만들어 Storage에 모아 두는 Supabase Edge Function. |

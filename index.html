@@ -5,24 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>flighttiket 항공권 최저가</title>
 <style>
-:root { color-scheme: light dark; }
+:root { color-scheme: light dark; --line: #8885; }
 body { font: 15px/1.5 system-ui, "Malgun Gothic", sans-serif; margin: 0 auto; padding: 16px; max-width: 980px; }
+h1 { font-size: 22px; margin: 8px 0 4px; }
 .muted { color: #8a94a6; }
+/* 첫 화면: 나라 고르기 (PC 검색 화면의 첫 화면 ui/home.html 과 같은 구조) */
+.pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 18px 0; }
+.pick a { display: grid; gap: 4px; padding: 18px; border: 1px solid var(--line); border-radius: 16px; text-decoration: none; color: inherit; }
+.pick a .flag { font-size: 40px; line-height: 1; }
+.pick a b { font-size: 20px; }
+.pick a small { color: #8a94a6; }
 </style>
-<script>
-// 예전 주소(맨 위)로 들어오면 마지막에 본 나라 페이지로, 처음이면 일본 페이지로 보내요.
-(() => {
-  let last = null;
-  try { last = localStorage.getItem("country_last"); } catch {}
-  const ok = ["japan", "laos"];
-  location.replace((ok.includes(last) ? last : "japan") + "/" + location.search + location.hash);
-})();
-</script>
 </head>
 <body>
 <script src="ui/countries.js" data-root="./"></script>
 <h1>항공권 최저가</h1>
-<p>왼쪽에서 나라를 고르세요. <a href="japan/">일본</a> · <a href="laos/">라오스</a></p>
-<footer class="muted" style="margin-top:32px;font-size:13px">flighttiket: 한국과 일본을 오가는 항공권 가격을 찾아 쇼츠 영상을 만들고 유튜브에 올리는 개인용 프로그램입니다. <a href="privacy.html">개인정보처리방침</a> · <a href="terms.html">이용약관</a></footer>
+<p class="muted" style="margin:0">어느 나라 항공권을 볼까요?</p>
+<div class="pick" id="pick">
+  <a href="japan/"><span class="flag">🇯🇵</span><b>일본</b><small>한국 출발 · 일본 출발 · TOP 5 영상 · 배경 사진</small></a>
+  <a href="laos/"><span class="flag">🇱🇦</span><b>라오스</b><small>한국 출발(인천 → 비엔티안 직항) · TOP 5 영상 · 배경 사진</small></a>
+</div>
+<footer class="muted" style="margin-top:32px;font-size:13px">flighttiket: 한국에서 떠나는 항공권 가격을 찾아 쇼츠 영상을 만들고 유튜브에 올리는 개인용 프로그램입니다. <a href="privacy.html">개인정보처리방침</a> · <a href="terms.html">이용약관</a></footer>
 </body>
 </html>
