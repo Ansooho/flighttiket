@@ -254,6 +254,16 @@ class LaosShortsTest(unittest.TestCase):
                            capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
 
+    def test_nights_4_to_7_everywhere(self):
+        """라오스 숙박은 4~7박: 검색 기본값, PC·폰 화면의 숙박 칩이 같아요."""
+        import re
+        self.assertEqual(lf.NIGHTS_DEFAULT, [4, 5, 6, 7])
+        pc = (ROOT / "ui" / "laos.js").read_text(encoding="utf-8")
+        phone = (ROOT / "laos" / "index.html").read_text(encoding="utf-8")
+        for src in (pc, phone):
+            self.assertEqual(re.search(r"const NIGHTS = \[([\d, ]+)\]", src).group(1), "4, 5, 6, 7")
+        self.assertIn("nights: [4, 5, 6, 7]", pc)
+
     def test_phone_page_runs(self):
         """폰 라오스 페이지 스크립트를 가짜 브라우저로 돌려서 결과 줄, TOP 5, 동영상 만들기 버튼을 확인해요."""
         import re

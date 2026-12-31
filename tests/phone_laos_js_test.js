@@ -21,7 +21,7 @@ global.localStorage = { getItem: () => null, setItem() {} }; global.sessionStora
 global.window = global; global.navigator = {}; global.location = { pathname: "/flighttiket/laos/" }; global.scrollTo = () => {};
 global.crypto = { randomUUID: () => "x" };
 const rows = [{ dep: "ICN", arr: "VTE", nights: 5, dep_date: "2027-02-02", ret_date: "2027-02-07", price: 328240, out_flight: "TW131 19:35-23:15", in_flight: "TW132 00:15-06:50", scanned_at: "2026-12-31T15:59:40" },
-              { dep: "ICN", arr: "VTE", nights: 3, dep_date: "2027-02-08", ret_date: "2027-02-11", price: 368700, out_flight: "7C2401", in_flight: "7C2402", scanned_at: "2026-12-31T15:59:40" }];
+              { dep: "ICN", arr: "VTE", nights: 4, dep_date: "2027-02-08", ret_date: "2027-02-12", price: 368700, out_flight: "7C2401", in_flight: "7C2402", scanned_at: "2026-12-31T15:59:40" }];
 global.fetch = async (url) => ({ ok: true, status: 200, json: async () => ({ updated_at: "2026-12-31T16:00:00", rows }) });
 global.supabase = { createClient: () => ({ auth: { getSession: async () => ({ data: { session: { access_token: "T" } } }), signInWithPassword: async () => ({}), signOut: async () => ({}) },
   from: () => ({ select() { return this; }, gte() { return this; }, order() { return this; }, limit: async () => ({ data: [], error: null }) }), storage: { from: () => ({}) } }) };

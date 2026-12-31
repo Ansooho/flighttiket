@@ -4,8 +4,9 @@
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const WD = ["일", "월", "화", "수", "목", "금", "토"];
-  const NIGHTS = [3, 4, 5, 6];
-  const DEF = { airports: ["VTE"], nights: [3, 4, 5], from_day: 3, days: 30, max_calls: 100 };
+  const NIGHTS = [4, 5, 6, 7]; // laos_flights.py 의 NIGHTS_DEFAULT 와 같아요 (4박 ~ 7박)
+  const DEF = { airports: ["VTE"], nights: [4, 5, 6, 7], from_day: 3, days: 30, max_calls: 100 };
+  const FORM_KEY = "form2"; // 숙박이 3·4·5박이던 예전 저장값("form")은 쓰지 않아요
   const store = {
     get(k, d) { try { const v = JSON.parse(localStorage.getItem("laos." + k)); return v ?? d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem("laos." + k, JSON.stringify(v)); } catch {} },
@@ -38,9 +39,11 @@
     return { airports: picked($("chips-arr")), nights: picked($("chips-nights")).map(Number),
       from_day: Number($("from-day").value), days: Number($("days").value), max_calls: Number($("max-calls").value), refresh: $("refresh").checked };
   }
-  function persist() { const f = form(); delete f.refresh; store.set("form", f); render(); }
+  function persist() { const f = form(); delete f.refresh; store.set(FORM_KEY, f); render(); }
   function buildForm() {
-    const f = Object.assign({}, DEF, store.get("form", {}));
+    const f = Object.assign({}, DEF, store.get(FORM_KEY, {}));
+    f.nights = (f.nights || []).filter((n) => NIGHTS.includes(Number(n)));
+    if (!f.nights.length) f.nights = DEF.nights;
     const priced = (a) => data.rows.some((r) => r.arr === a && r.price), seen = (a) => data.rows.some((r) => r.arr === a);
     chips($("chips-arr"), Object.keys(data.airports).map((a) => [a, `${name(a)} ${a}${seen(a) && !priced(a) ? " · 직항 없음" : ""}`]), f.airports, persist);
     chips($("chips-nights"), NIGHTS.map((n) => [String(n), `${n}박`]), f.nights.map(String), persist);
