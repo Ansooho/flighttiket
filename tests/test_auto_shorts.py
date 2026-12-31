@@ -97,7 +97,7 @@ class PickTests(unittest.TestCase):
         self.assertIsNone(au.done_today(s, TODAY, "jp"))
         self.assertIsNone(au.done_today(s, date(2026, 12, 18), "kr"))
         s2 = au.mark_done(s, date(2026, 12, 18), "jp", {"id": "x"})
-        self.assertEqual(s2, {"date": "2026-12-18", "done": {"jp": {"id": "x"}}})
+        self.assertEqual(s2, {"date": "2026-12-18", "done": {"jp": {"id": "x"}}, "made": {"jp": [{"id": "x"}]}})
 
 
 class BrowserTests(unittest.TestCase):
@@ -383,6 +383,7 @@ class RunTests(unittest.TestCase):
         self.live_prices = {}               # (출발일, 박) -> 지금 가격 (없으면 저장된 값 그대로, None 이면 표가 없어짐)
         settings = json.loads(json.dumps(flight_settings.DEFAULTS))
         settings["auto_shorts"]["laos"] = False  # 라오스행은 LaosRunTests 에서 따로 봐요
+        settings["auto_shorts"]["per_day"] = 1  # 방향마다 하나씩 (여러 개는 ManyPerDayTests 에서)
 
         def fake_render(srv, exe, row, voice, privacy, timeout=0, presenter="auto", no_photo="pexels"):
             self.renders.append((row, voice, privacy))
@@ -621,6 +622,74 @@ class RunTests(unittest.TestCase):
         self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([])), 0)
         self.assertEqual(self.renders, [])
 
+    # ---- 하루 여러 개 (auto_shorts.per_day, 12/31 사용자 요청: 방향마다 5개, 예전에 올린 노선·출발일은 건너뜀) ----
+    def many(self, n):
+        token = Resp(200, {"access_token": "AT"})
+        calls = []
+        for i in range(1, n + 1):
+            calls += [token, Resp(200, {}, {"Location": f"https://up/{i}"}), Resp(200, {"id": f"VID{i}"}), Resp(404)]
+        return FakeSession(calls)
+
+    def test_five_per_direction_one_per_route(self):
+        self.settings["auto_shorts"]["per_day"] = 5
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=self.many(4)), 0)
+        # 일본행은 끝까지 받은 두 노선 (빠른 확인 값인 인천→후쿠오카는 빼요), 한국행도 두 노선. 저렴한 노선부터
+        self.assertEqual([r[0]["dep"] + "-" + r[0]["arr"] for r in self.renders], ["GMP-NRT", "ICN-KIX", "FUK-ICN", "KIX-PUS"])
+        state = au.load_json(au.STATE_FILE, {})
+        self.assertEqual([x["id"] for x in state["made"]["kr"]], ["VID1", "VID2"])
+        self.assertEqual(au.done_count(state, TODAY, "kr"), 2)
+        self.renders.clear()  # 같은 날 다시 불리면 다섯 개가 안 됐어도 고를 표가 이미 올린 것뿐이라 안 만들어요
+        n = len(self.alerts)
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([])), 0)
+        self.assertEqual(self.renders, [])
+        self.assertEqual([a[0] for a in self.alerts[n:]], [])  # 오늘 자동으로 올린 것은 "겹침" 알림을 보내지 않아요
+
+    def test_skips_route_and_day_uploaded_before_and_alerts(self):
+        self.settings["auto_shorts"]["per_day"] = 5
+        self.settings["daily_search"]["directions"] = ["kr"]
+        before = {"video_id": "OLD", "dep": "GMP", "arr": "NRT", "dep_date": "2027-01-16", "ret_date": "2027-01-19", "nights": 3,
+                  "price": 210000, "how": "phone", "uploaded_at": "2026-12-10T02:00:00+00:00"}  # 숙박·가격이 달라도 같은 날짜
+        with self.shared_log([before]):
+            self.assertEqual(au.run(day=DAY, today=TODAY, session=self.many(1)), 0)
+        self.assertEqual([r[0]["arr"] for r in self.renders], ["KIX"])
+        alert = next(a for a in self.alerts if a[0] == "겹쳐서 건너뜀 · 일본행")
+        self.assertIn("김포→도쿄 1/16 출발 170,000원 (12/10 올림)", alert[1])
+
+    def test_counts_what_was_uploaded_today(self):
+        self.settings["auto_shorts"]["per_day"] = 2
+        self.settings["daily_search"]["directions"] = ["kr"]
+        au.save_json(au.STATE_FILE, au.mark_done({}, TODAY, "kr", {"id": "EARLY"}))
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=self.many(1)), 0)
+        self.assertEqual([r[0]["arr"] for r in self.renders], ["NRT"])  # 하나만 더
+
+    def test_laos_several_dates_and_overlap_skipped(self):
+        self.laos_on()
+        self.settings["auto_shorts"]["per_day"] = 5
+        self.settings["daily_search"]["directions"] = ["kr"]
+        self.laos.append({**self.laos[0], "nights": 5, "price": 310000})  # 같은 1/6 출발 다른 숙박: 같은 날짜라 하나만
+        with self.shared_log([]):
+            self.assertEqual(au.run(day=DAY, today=TODAY, session=self.many(4)), 0)
+        la = [r[0] for r in self.renders if r[0]["arr"] == "VTE"]
+        self.assertEqual([(r["dep_date"], r["nights"]) for r in la], [("2027-01-06", 4), ("2027-02-02", 5)])
+        self.renders.clear()
+        au.STATE_FILE.unlink()
+        before = {"video_id": "OLD", "dep": "ICN", "arr": "VTE", "dep_date": "2027-01-06", "ret_date": "2027-01-12", "nights": 6,
+                  "price": 500000, "how": "pc", "uploaded_at": "2026-12-15T02:00:00+00:00"}
+        with self.shared_log([before]):
+            au.run(day=DAY, today=TODAY, session=self.many(3))
+        la = [r[0] for r in self.renders if r[0]["arr"] == "VTE"]
+        self.assertEqual([r["dep_date"] for r in la], ["2027-02-02"])
+        alert = next(a for a in self.alerts if a[0] == "겹쳐서 건너뜀 · 라오스행")
+        self.assertIn("인천→비엔티안 1/6 출발 299,000원 (12/15 올림)", alert[1])
+
+    def test_uploaded_day_ignores_nights_and_price(self):
+        ups = [{"dep": "ICN", "arr": "VTE", "dep_date": "2027-04-01", "nights": 4, "price": 1, "uploaded_at": "2026-12-01T00:00:00"},
+               {"dep": "ICN", "arr": "VTE", "dep_date": "2027-04-01", "nights": 6, "price": 2, "uploaded_at": "2026-12-05T00:00:00"}]
+        r = {"dep": "ICN", "arr": "VTE", "dep_date": date(2027, 4, 1), "nights": 7, "price": 9}
+        self.assertEqual(au.uploaded_day(ups, r)["nights"], 6)  # 가장 최근 것
+        self.assertIsNone(au.uploaded_day(ups, {**r, "dep_date": date(2027, 4, 2)}))
+        self.assertIsNone(au.uploaded_day(ups, {**r, "arr": "LPQ"}))
+
     def test_laos_reel_goes_to_korean_instagram(self):
         self.laos_on()
         self.instagram()
@@ -730,13 +799,13 @@ class SettingsTests(unittest.TestCase):
 
     def test_defaults_public_and_on(self):
         a = flight_settings.load_settings(Path("/no/such/settings.json"))["auto_shorts"]
-        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True, "no_photo": "skip", "laos": True})
+        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True, "no_photo": "skip", "laos": True, "per_day": 5})
 
     def test_override_and_bad_values(self):
         a = self.load({"auto_shorts": {"privacy": "unlisted", "voice": "edge:ko-KR-InJoonNeural", "enabled": False}})
         self.assertEqual((a["privacy"], a["voice"], a["enabled"]), ("unlisted", "edge:ko-KR-InJoonNeural", False))
         a = self.load({"_warn": 1, "auto_shorts": {"privacy": "everyone", "voice": "<script>", "presenter": "robot", "enabled": "yes", "instagram": "yes", "no_photo": "maybe", "x": 1}})
-        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True, "no_photo": "skip", "laos": True})
+        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True, "no_photo": "skip", "laos": True, "per_day": 5})
 
     def test_example_file_matches(self):
         ex = json.loads((ROOT / "settings.example.json").read_text(encoding="utf-8"))

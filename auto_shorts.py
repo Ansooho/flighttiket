@@ -3,11 +3,12 @@
 """
 새벽 자동 검색이 끝나면, 그날 찾은 최저가로 쇼츠를 만들어 유튜브에 바로 올리고 휴대폰(ntfy)으로 알려 줍니다.
 
-- 하루 세 개: 일본행(한국 출발 -> 일본) 최저가 1개, 한국행(일본 출발 -> 한국, 일본어 영상) 최저가 1개,
-  라오스행(인천 -> 비엔티안, 한국어 영상) 최저가 1개.
-  일본행·한국행은 그날 자동 검색이 본 날짜(오늘부터 30일 뒤)의 결과 가운데 방향별로 가장 싼 왕복 하나입니다.
+- 방향마다 하루 5개 (settings.json 의 auto_shorts.per_day, 12/31 사용자 요청): 일본행(한국 출발 -> 일본),
+  한국행(일본 출발 -> 한국, 일본어 영상), 라오스행(인천 -> 비엔티안, 한국어 영상) 각각 저렴한 순서로.
+  일본행·한국행은 그날 자동 검색이 본 날짜(오늘부터 90일 뒤)의 결과에서 노선마다 하나씩, 저렴한 노선부터예요.
   라오스행은 라오스 매일 검색(laos-search.yml, 새벽 3시 40분)과 PC 라오스 검색 결과 가운데, 최근 이틀 안에 찾은
-  3일 뒤 이후 출발 표 중 가장 싼 왕복 하나예요. 저장된 가격은 그새 바뀌었을 수 있어서, 영상을 만들기 전에 네이버에서
+  3일 뒤 이후 출발 표에서 출발일마다 하나씩, 저렴한 날짜부터예요.
+  같은 노선·같은 출발일로 예전에 올린 영상이 있으면(숙박·가격이 달라도) 그 표는 건너뛰고, 건너뛴 것은 알림에 적어요. 저장된 가격은 그새 바뀌었을 수 있어서, 영상을 만들기 전에 네이버에서
   그 표를 한 번 더 찾아보고 지금 가격으로 만들어요 (settings.json 의 auto_shorts.laos 로 끌 수 있어요).
 - 영상은 PC 검색 화면의 "동영상 만들기"와 똑같이 ui/shorts.js 로 만듭니다. 화면 없이 도는 크롬(또는 엣지)을
   잠깐 띄워 이 파일이 연 작은 로컬 서버(127.0.0.1)의 화면을 열고, 완성된 영상을 받아 옵니다.
@@ -18,7 +19,7 @@
   일본어 채널 로그인이 없거나 한국어와 같은 채널이면 일본어 영상은 올리지 않고 알려 줘요(한국어 채널에 섞이지 않게).
 - 한국어 영상(일본행·라오스행)은 인스타그램 릴스에도 올립니다 (instagram_upload.py, 처음 한 번 instagram_setup.bat). 일본어 영상은 아직 안 올려요.
 - 다 올리면(또는 실패하면) ntfy 로 영상 링크(또는 이유)를 보냅니다.
-- 설정: settings.json 의 auto_shorts (enabled, privacy, voice, presenter, browser, instagram, no_photo, laos). 기본은 켜짐, 공개.
+- 설정: settings.json 의 auto_shorts (enabled, privacy, voice, presenter, browser, instagram, no_photo, laos, per_day). 기본은 켜짐, 공개, 방향마다 5개.
 - 만든 영상은 data/auto_shorts/ 에 남습니다(업로드에 실패하면 이 파일을 직접 올릴 수 있어요).
 - PC 가 꺼져 있어도 GitHub 서버가 대신 만들어 올릴 수 있어요 (.github/workflows/daily-shorts.yml, cloud_secrets.py).
   Supabase 의 업로드 기록을 같이 봐서, 먼저 올린 쪽이 있으면 다른 쪽은 그날 올리지 않아요.
@@ -170,10 +171,35 @@ def uploaded_today(uploads: list, today: date, direction: str, direction_of):
 
 
 def mark_done(state: dict, today: date, direction: str, info: dict) -> dict:
+    """오늘 이 방향으로 하나 올렸다고 적어요. done[방향] 은 마지막 것, made[방향] 은 오늘 올린 것 전부."""
     if state.get("date") != today.isoformat():
         state = {"date": today.isoformat(), "done": {}}
     state.setdefault("done", {})[direction] = info
+    state.setdefault("made", {}).setdefault(direction, []).append(info)
     return state
+
+
+def done_count(state: dict, today: date, direction: str) -> int:
+    """오늘 이 방향으로 이 컴퓨터가 올린 수 (예전 모양 기록은 1개로 봐요)."""
+    if state.get("date") != today.isoformat():
+        return 0
+    made = (state.get("made") or {}).get(direction)
+    return len(made) if isinstance(made, list) else (1 if done_today(state, today, direction) else 0)
+
+
+def uploaded_today_all(uploads: list, today: date, direction: str, direction_of) -> list:
+    """공유 기록(Supabase)에 오늘 이 방향을 자동으로 올린 것 전부."""
+    out = []
+    for u in uploads:
+        if u.get("how") != "auto" or upload_dir(u, direction_of) != direction:
+            continue
+        try:
+            at = datetime.fromisoformat(u["uploaded_at"].replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if at.astimezone().date() == today:
+            out.append(u)
+    return out
 
 
 # ------------------------------------------------------------------------------
@@ -208,6 +234,63 @@ def pick_fares(rows: list, day: date, today: date, direction_of, directions=("kr
         pool = full or cands
         out[d] = min(pool, key=lambda r: (r["price"], r["nights"], r["dep"], r["arr"])) if pool else None
     return out
+
+
+def pick_many(rows: list, day: date, today: date, direction_of, direction: str, n: int, skip=None, chosen=()) -> tuple:
+    """오늘 검색한 day 출발 결과에서 노선마다 가장 저렴한 왕복 하나씩, 저렴한 노선부터 n 개.
+    skip(row) 가 기록을 돌려주는 표(같은 노선·같은 출발일로 예전에 올린 것)는 빼요.
+    돌려줌: (고른 표들, 건너뛴 [(표, 그때 올린 기록)] — 안 겹쳤으면 골랐을 것만)."""
+    cands = [r for r in rows if r["dep_date"] == day and direction_of(r["dep"]) == direction and r["scanned_at"][:10] == today.isoformat()]
+    full = [r for r in cands if not r["partial"]]
+    best = {}
+    for r in (full or cands):  # 노선마다 가장 저렴한 숙박 하나
+        k = (r["dep"], r["arr"])
+        if k not in best or (r["price"], r["nights"]) < (best[k]["price"], best[k]["nights"]):
+            best[k] = r
+    picked, skipped = [], []
+    for r in sorted(best.values(), key=lambda r: (r["price"], r["nights"], r["dep"], r["arr"])):
+        if len(picked) >= n:
+            break
+        if (r["dep"], r["arr"], r["dep_date"]) in chosen:
+            continue
+        hit = skip(r) if skip else None
+        if hit:
+            skipped.append((r, hit))
+            continue
+        picked.append(r)
+    return picked, skipped
+
+
+def uploaded_day(uploads: list, r: dict):
+    """같은 노선·같은 출발일로 예전에 올린 가장 최근 기록 (숙박·가격은 상관없이), 없으면 None."""
+    d = r["dep_date"].isoformat() if isinstance(r["dep_date"], date) else str(r["dep_date"])[:10]
+    hits = [u for u in uploads if u.get("dep") == r["dep"] and u.get("arr") == r["arr"] and str(u.get("dep_date", ""))[:10] == d]
+    return max(hits, key=lambda u: str(u.get("uploaded_at", ""))) if hits else None
+
+
+def today_auto(u: dict, today: date, mine=()) -> bool:
+    """오늘 자동 업로드로 올린 기록인지 (PC 와 GitHub 이 같은 날 차례로 돌 때는 '겹침' 알림을 보내지 않아요).
+    mine: 이 컴퓨터가 오늘 올린 영상 ID (상태 파일)."""
+    if u.get("video_id") and u.get("video_id") in mine:
+        return True
+    try:
+        at = datetime.fromisoformat(str(u.get("uploaded_at", "")).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return u.get("how") == "auto" and at.astimezone().date() == today
+
+
+def overlap_text(skipped: list, label=lambda c: c, limit: int = 5) -> str:
+    """건너뛴 표 알림 글: '인천→비엔티안 4/2 출발 412,000원 (12/18 올림)' 줄들. label(공항 코드) -> 이름."""
+    lines = []
+    for r, u in skipped[:limit]:
+        d = r["dep_date"]
+        m, dd = str(u.get("uploaded_at", ""))[5:7], str(u.get("uploaded_at", ""))[8:10]
+        when = f"{int(m)}/{int(dd)}" if m.isdigit() and dd.isdigit() else ""
+        lines.append(f"{label(r['dep']).split('(')[0]}→{label(r['arr']).split('(')[0]} {d.month}/{d.day} 출발 {r['price']:,}원"
+                     + (f" ({when} 올림)" if when else ""))
+    more = len(skipped) - limit
+    return "\n".join(lines) + (f"\n그 밖에 {more}개" if more > 0 else "")
 
 
 def laos_fare_rows(doc: dict) -> list:
@@ -832,7 +915,7 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
     today = today or date.today()
     settings = flight_settings.load_settings()
     cfg = settings["auto_shorts"]
-    day = day or today + timedelta(days=settings["daily_search"]["horizon_days"])
+    day = day or today + timedelta(days=settings["daily_search"]["days_out"])
     directions = settings["daily_search"].get("directions") or ["kr"]
 
     import flight_ui  # 나레이션·사진·가격 이력 (검색 화면 서버와 같은 코드)
@@ -845,8 +928,9 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
         say(msg)
         notify("쇼츠 자동 업로드 멈춤", msg, tags=["warning"], priority=4)
         return 2
-    picks = pick_fares(rows, day, today, search.direction_of, directions, skip=lambda r: already_uploaded(uploads, r))
+    per_day = int(cfg.get("per_day", 5))
     state = load_json(STATE_FILE, {})
+    mine = {x.get("id") for lst in (state.get("made") or {}).values() for x in lst} if state.get("date") == today.isoformat() else set()
     laos_rows = []
     if cfg.get("laos", True):  # 라오스행 (인천 -> 비엔티안). GitHub 매일 검색 결과 + PC 라오스 검색 결과
         try:
@@ -857,33 +941,40 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
 
     jobs = []
     for d in directions:
-        seen = None if force or dry_run or not upload_on else uploaded_today(uploads, today, d, search.direction_of)
-        if seen:
-            say(f"[{DIR_NAMES[d]}] 오늘 이미 자동으로 올렸어요: {short_url(seen['video_id'])} (다시 하려면 --force)")
+        name = DIR_NAMES[d]
+        shared = [] if force or dry_run or not upload_on else uploaded_today_all(uploads, today, d, search.direction_of)
+        have = 0 if force or dry_run or not upload_on else max(len(shared), done_count(state, today, d))
+        need = per_day - have
+        if need <= 0:
+            last = (shared[-1].get("video_id") if shared else (done_today(state, today, d) or {}).get("id", "")) or ""
+            say(f"[{name}] 오늘 몫 {per_day}개를 이미 자동으로 올렸어요: {short_url(last)} (다시 하려면 --force)")
             continue
+        if have:
+            say(f"[{name}] 오늘 {have}개를 이미 올려서 {need}개만 더 만들어요.")
         if d == "la":
-            job = laos_job(search, laos_rows, uploads, state, today, force, dry_run)
-            if job:
-                jobs.append(job)
+            jobs += laos_jobs(search, laos_rows, uploads, today, need, dry_run, mine)
             continue
-        r = picks.get(d)
-        if not r and pick_fares(rows, day, today, search.direction_of, [d]).get(d):
-            say(f"[{DIR_NAMES[d]}] {day} 출발 항공권은 모두 같은 가격으로 이미 올린 것이라 쇼츠를 만들지 않아요.")
-            continue
-        if not r:
-            say(f"[{DIR_NAMES[d]}] {day} 출발 결과가 오늘 검색에 없어서 쇼츠를 만들지 않아요.")
+        picked, skipped = pick_many(rows, day, today, search.direction_of, d, need, skip=lambda r: uploaded_day(uploads, r))
+        skipped = [x for x in skipped if not today_auto(x[1], today, mine)]  # 오늘 자동으로 올린 것은 겹침이 아니에요
+        if skipped:
+            say(f"[{name}] 예전에 같은 노선·출발일로 올린 영상이 있어서 건너뛴 표 {len(skipped)}개:\n" + overlap_text(skipped, search.airport_label))
             if not dry_run:
-                notify(f"쇼츠 건너뜀 · {DIR_NAMES[d]}", f"오늘 검색에 {day:%m/%d} 출발 {DIR_NAMES[d]} 결과가 없어서 영상을 만들지 않았어요.",
+                notify(f"겹쳐서 건너뜀 · {name}", f"예전에 올린 영상과 노선·출발일이 같아서 이 표는 올리지 않았어요.\n"
+                       + overlap_text(skipped, search.airport_label), tags=["repeat"])
+        if not picked:
+            if pick_many(rows, day, today, search.direction_of, d, need)[0]:
+                say(f"[{name}] {day} 출발 항공권은 모두 예전에 올린 노선·날짜라 쇼츠를 만들지 않아요.")
+                continue
+            say(f"[{name}] {day} 출발 결과가 오늘 검색에 없어서 쇼츠를 만들지 않아요.")
+            if not dry_run:
+                notify(f"쇼츠 건너뜀 · {name}", f"오늘 검색에 {day:%m/%d} 출발 {name} 결과가 없어서 영상을 만들지 않았어요.",
                        tags=["warning"])
             continue
-        row = video_row(r, rows, today, search.airport_label, search.WEEKEND_MAX_PRICE, search.WEEKDAY_MAX_PRICE)
-        row["made"] = made_before(uploads, row["arr"])
-        prev = done_today(state, today, d)
-        if prev and not force and not dry_run:
-            say(f"[{DIR_NAMES[d]}] 오늘 이미 올렸어요: {short_url(prev.get('id', ''))} (다시 하려면 --force)")
-            continue
-        say(f"[{DIR_NAMES[d]}] {describe(row)}" + (" (빠른 확인 값)" if r["partial"] else ""))
-        jobs.append((d, row))
+        for r in picked:
+            row = video_row(r, rows, today, search.airport_label, search.WEEKEND_MAX_PRICE, search.WEEKDAY_MAX_PRICE)
+            row["made"] = made_before(uploads, row["arr"]) + sum(1 for _, x in jobs if SAME_CITY.get(x["arr"], x["arr"]) == SAME_CITY.get(row["arr"], row["arr"]))
+            say(f"[{name}] {describe(row)}" + (" (빠른 확인 값)" if r["partial"] else ""))
+            jobs.append((d, row))
     if dry_run or not jobs:
         return 0
 
@@ -1017,46 +1108,72 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
     return code
 
 
-def laos_job(search, laos_rows: list, uploads: list, state: dict, today: date, force: bool, dry_run: bool):
-    """라오스행 쇼츠 하나 ("la", row) 또는 None. 고른 표는 네이버에서 지금 가격을 다시 확인해요 (dry_run 이면 저장된 값만)."""
+def laos_jobs(search, laos_rows: list, uploads: list, today: date, n: int, dry_run: bool, mine=()) -> list:
+    """라오스행 쇼츠 최대 n 개 [("la", row), ...]. 출발일마다 하나씩, 저렴한 날짜부터.
+    같은 출발일로 예전에 올린 영상이 있으면 건너뛰고 알려요. 고른 표는 네이버에서 지금 가격을 다시 확인해요 (dry_run 이면 저장된 값만)."""
     import laos_flights
     d, name = "la", DIR_NAMES["la"]
-    prev = done_today(state, today, d)
-    if prev and not force and not dry_run:
-        say(f"[{name}] 오늘 이미 올렸어요: {short_url(prev.get('id', ''))} (다시 하려면 --force)")
-        return None
-    skip = lambda r: already_uploaded(uploads, r)  # noqa: E731
-    if not pick_laos(laos_rows, today, skip=skip):
-        if pick_laos(laos_rows, today):
-            say(f"[{name}] 최근 이틀 안에 찾은 비엔티안 표가 모두 같은 가격으로 이미 올린 것이라 쇼츠를 만들지 않아요.")
+    names = {"ICN": "인천", **laos_flights.LAOS_AIRPORTS}
+    label = lambda c: names.get(c, c)  # noqa: E731
+    days = set()   # 이번에 고른 출발일 (같은 날짜를 두 번 올리지 않게)
+    skipped = {}   # 출발일 -> (표, 예전 기록): 안 겹쳤으면 골랐을 것
+    def skip(r):
+        if r["dep_date"] in days:
+            return True
+        hit = uploaded_day(uploads, r)
+        if hit:
+            if r["dep_date"] not in skipped or r["price"] < skipped[r["dep_date"]][0]["price"]:
+                skipped[r["dep_date"]] = (r, hit)
+            return True
+        return False
+
+    def recheck(row):
+        try:
+            return recheck_fare(search, row)
+        except Exception as e:  # 확인 못 한 표는 쓰지 않아요 (틀린 가격으로 올리지 않게)
+            say(f"  다시 확인 실패 ({row['dep_date']} {row['nights']}박): {e}")
             return None
+
+    if not pick_laos(laos_rows, today):
         why = "최근 이틀 안에 찾은 비엔티안 직항 가격이 없어서"
         say(f"[{name}] {why} 쇼츠를 만들지 않아요.")
         if not dry_run:
             notify(f"쇼츠 건너뜀 · {name}", f"{why} 라오스 영상을 만들지 않았어요.", tags=["warning"])
-        return None
-    if dry_run:
-        r, why = pick_laos(laos_rows, today, skip=skip), ""
-    else:
-        say(f"[{name}] 고른 표의 지금 가격을 네이버에서 다시 확인해요...")
-        def recheck(row):
-            try:
-                return recheck_fare(search, row)
-            except Exception as e:  # 확인 못 한 표는 쓰지 않아요 (틀린 가격으로 올리지 않게)
-                say(f"  다시 확인 실패 ({row['dep_date']} {row['nights']}박): {e}")
-                return None
-        r, why = pick_laos_checked(laos_rows, today, recheck, skip=skip, say=say)
-    if not r:
+        return []
+    out, why = [], ""
+    for _ in range(n):
+        if dry_run:
+            r = pick_laos(laos_rows, today, skip=skip)
+        else:
+            if not out:
+                say(f"[{name}] 고른 표의 지금 가격을 네이버에서 다시 확인해요...")
+            r, why = pick_laos_checked(laos_rows, today, recheck, skip=skip, say=say)
+        if not r:
+            break
+        days.add(r["dep_date"])
+        row = video_row(r, laos_rows, today, label, search.WEEKEND_MAX_PRICE, search.WEEKDAY_MAX_PRICE)
+        row["ok"] = False  # 금액 기준은 일본 노선용이라 라오스에는 안 써요
+        row["made"] = made_before(uploads, row["arr"]) + len(out)
+        say(f"[{name}] {describe(row)}" + ("" if dry_run else " (방금 네이버에서 확인한 가격)"))
+        out.append((d, row))
+    # 알릴 것: 안 겹쳤으면 골랐을 표 (다 골랐으면 고른 것 중 가장 비싼 것보다 저렴했던 것만)
+    top = max(rw["price"] for _, rw in out) if len(out) >= n else None
+    worth = sorted((x for x in skipped.values() if (top is None or x[0]["price"] <= top) and not today_auto(x[1], today, mine)),
+                   key=lambda x: x[0]["price"])
+    if worth:
+        text = overlap_text(list(worth), label)
+        say(f"[{name}] 예전에 같은 출발일로 올린 영상이 있어서 건너뛴 표 {len(worth)}개:\n{text}")
+        if not dry_run:
+            notify(f"겹쳐서 건너뜀 · {name}", f"예전에 올린 영상과 출발일이 같아서 이 표는 올리지 않았어요.\n{text}", tags=["repeat"])
+    if not out:
+        if skipped:
+            say(f"[{name}] 최근 이틀 안에 찾은 비엔티안 표가 모두 예전에 올린 출발일이라 쇼츠를 만들지 않아요.")
+            return []
         why = why or "지금 네이버에 있는 비엔티안 직항 표를 찾지 못해서"
         say(f"[{name}] {why} 쇼츠를 만들지 않아요.")
-        notify(f"쇼츠 건너뜀 · {name}", f"{why} 라오스 영상을 만들지 않았어요.", tags=["warning"])
-        return None
-    names = {"ICN": "인천", **laos_flights.LAOS_AIRPORTS}
-    row = video_row(r, laos_rows, today, lambda c: names.get(c, c), search.WEEKEND_MAX_PRICE, search.WEEKDAY_MAX_PRICE)
-    row["ok"] = False  # 금액 기준은 일본 노선용이라 라오스에는 안 써요
-    row["made"] = made_before(uploads, row["arr"])
-    say(f"[{name}] {describe(row)}" + ("" if dry_run else " (방금 네이버에서 확인한 가격)"))
-    return d, row
+        if not dry_run:
+            notify(f"쇼츠 건너뜀 · {name}", f"{why} 라오스 영상을 만들지 않았어요.", tags=["warning"])
+    return out
 
 
 def post_reel(session, ig, name: str, what: str, res: dict, caption: str, out: Path, row: dict = None) -> bool:
@@ -1089,7 +1206,7 @@ def main(argv=None) -> int:
     p.add_argument("--setup", action="store_true", help="구글 로그인 한 번 (업로드 권한 저장)")
     p.add_argument("--direction", choices=["kr", "jp"], default="kr",
                    help="--setup 과 함께: kr = 한국어 쇼츠 채널(기본), jp = 일본어 쇼츠 채널")
-    p.add_argument("--day", help="출발일 (YYYY-MM-DD). 기본은 자동 검색이 본 날짜(오늘 + horizon_days)")
+    p.add_argument("--day", help="출발일 (YYYY-MM-DD). 기본은 자동 검색이 본 날짜(오늘 + days_out)")
     p.add_argument("--dry-run", action="store_true", help="어떤 표로 만들지만 보여 주고 끝")
     p.add_argument("--no-upload", action="store_true", help="영상만 만들어 data/auto_shorts/ 에 저장")
     p.add_argument("--force", action="store_true", help="오늘 이미 올렸어도 다시")

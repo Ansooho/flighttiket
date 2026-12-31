@@ -180,7 +180,7 @@
       if (up) {
         el.classList.add("up");
         rt.appendChild(up);
-        if (window.UPLOADS.find(r).same) { a.textContent = "다시 만들기"; a.classList.add("f-again"); }
+        if ((window.UPLOADS.find(r) || {}).same) { a.textContent = "다시 만들기"; a.classList.add("f-again"); }
       }
       // 인스타그램 릴스로도 올렸으면 "📷 인스타 올림" 링크를 하나 더 붙여요 (줄 색은 유튜브 기준 그대로)
       const ig = window.REELS.badge(r);

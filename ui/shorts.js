@@ -2022,6 +2022,15 @@ function uploadLog(o) {
     const k = keyOf(r), hit = list.filter((e) => keyOf(e) === k).pop();
     return hit ? { ...hit, same: Number(hit.price) === Number(r.price) } : null;
   }
+  // 같은 노선·같은 출발일로 올린 다른 항공권(숙박이 다른 것)의 가장 최근 기록, 없으면 null
+  // (12/31 사용자 요청: 예전에 올린 날짜의 표는 "이 날짜 영상 있음"으로 표시하고, 만들 때 겹친다고 알려요. 자동 업로드는 건너뛰어요)
+  const dayKey = (r) => [r.dep, r.arr, r.dep_date].join("|");
+  function sameDay(r) {
+    const k = keyOf(r), d = dayKey(r);
+    return list.filter((e) => dayKey(e) === d && keyOf(e) !== k).pop() || null;
+  }
+  const nightsOf = (e) => (e.nights != null && e.nights !== "" ? Number(e.nights)
+    : Math.round((new Date(e.ret_date + "T00:00:00") - new Date(e.dep_date + "T00:00:00")) / 864e5));
   async function add(r, v, more = {}) {
     const e = { dep: r.dep, arr: r.arr, dep_date: r.dep_date, ret_date: retOf(r), nights: r.nights ?? null, price: r.price,
       how: more.how || (back && back.how) || "pc", ...o.entryOf(v, more), uploaded_at: new Date().toISOString() };
@@ -2040,9 +2049,18 @@ function uploadLog(o) {
     return `${o.mark} ${o.name} 올림` + (when ? " · " + when : "") + " " + (HOW[e.how] || "") +
       (e.same === false && e.price ? ` (그때 ${Number(e.price).toLocaleString("ko-KR")}원)` : "");
   }
-  // 결과 표 한 줄에 붙일 표시 (링크). 올린 적 없으면 null
+  // 결과 표 한 줄에 붙일 표시 (링크). 올린 적 없으면 null.
+  // 같은 항공권은 "✅ 유튜브 올림", 같은 노선·출발일의 다른 숙박만 있으면 "✅ 이 날짜 영상 있음 · 12/18 자동 (3박)"
   function badge(r, doc = document) {
-    const e = find(r); if (!e) return null;
+    const e = find(r);
+    if (!e) {
+      const d = sameDay(r); if (!d) return null;
+      const a = doc.createElement("a"), when = md(d.uploaded_at), n = nightsOf(d);
+      a.className = "up-badge up-old up-day" + (o.cls ? " " + o.cls : ""); a.href = url(d); a.target = "_blank"; a.rel = "noopener";
+      a.textContent = `${o.mark} 이 날짜 ${o.what || "영상"} 있음` + (when ? " · " + when : "") + " " + (HOW[d.how] || "") + (n > 0 ? ` (${n}박)` : "");
+      a.title = "같은 노선·같은 출발일로 올린 " + (o.what || "영상") + " 열기 (매일 자동 업로드는 이 날짜를 건너뛰어요)";
+      return a;
+    }
     const a = doc.createElement("a");
     a.className = "up-badge" + (o.cls ? " " + o.cls : "") + (e.same ? "" : " up-old"); a.href = url(e); a.target = "_blank"; a.rel = "noopener";
     a.textContent = label(e);
@@ -2051,7 +2069,14 @@ function uploadLog(o) {
   }
   // 동영상 만들기를 누른 순간: 이미 올린 항공권이면 한 번 더 물어봐요. 만들면 true
   function confirmAgain(r, ask = (m) => window.confirm(m)) {
-    const e = find(r); if (!e) return true;
+    const e = find(r);
+    if (!e) { // 같은 노선·출발일로 다른 숙박 영상을 올린 적이 있으면 겹친다고 알려요
+      const d = sameDay(r); if (!d) return true;
+      const when = d.uploaded_at ? new Date(d.uploaded_at) : null, dep = new Date(r.dep_date + "T00:00:00");
+      const day = when && !isNaN(when) ? `${when.getMonth() + 1}월 ${when.getDate()}일` : "예전";
+      const by = { auto: "매일 자동 업로드로", pc: "PC에서", phone: "폰에서" }[d.how] || "", n = nightsOf(d);
+      return ask(`이 노선 ${dep.getMonth() + 1}월 ${dep.getDate()}일 출발은 ${day}에 ${by} ${n > 0 ? n + "박으로 " : ""}${o.name}에 올린 영상이 있어요.\n예전 영상과 겹치는데 그래도 만들까요?`);
+    }
     const when = e.uploaded_at ? new Date(e.uploaded_at) : null;
     const day = when && !isNaN(when) ? `${when.getMonth() + 1}월 ${when.getDate()}일` : "예전";
     const by = { auto: "매일 자동 업로드로", pc: "PC에서", phone: "폰에서" }[e.how] || "";
@@ -2061,7 +2086,7 @@ function uploadLog(o) {
   }
   return {
     use(b) { back = b; return refresh(); },
-    refresh, find, add, label, badge, url, confirmAgain, keyOf,
+    refresh, find, sameDay, add, label, badge, url, confirmAgain, keyOf,
     onChange(f) { subs.push(f); },
     note: () => note,
     all: () => list.slice(),

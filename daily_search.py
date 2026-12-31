@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-하루 한 번 자동 검색: 모든 노선(출발 공항 x 도착 공항)을 매일, 오늘부터 30일 뒤인 날짜 하루만 검색합니다.
+하루 한 번 자동 검색: 모든 노선(출발 공항 x 도착 공항)을 매일, 오늘부터 90일 뒤인 날짜 하루만 검색합니다.
 
-예) 12월 17일에 돌면 1월 16일 출발, 다음 날은 1월 17일 출발.
+예) 1월 1일에 돌면 4월 1일 출발, 다음 날은 4월 2일 출발.
     방향은 settings.json 의 daily_search.directions 로 정합니다. 기본은 한국 출발 -> 일본(kr)과
     일본 출발 -> 한국(jp) 둘 다입니다.
     직항이 없는 노선(DIRECT 표에 없고 최근 가격도 없는 것)은 일주일에 한 번만 확인합니다. 확인하다 가격이 나오면
     그 뒤로는 매일 봅니다. 그래서 출발 5곳, 도착 19곳, 두 방향 190개 가운데 하루에 110개쯤을 봅니다.
-    30일 안쪽은 이미 검색해 둔 것으로 보고 다시 보지 않으므로, 매일 돌면 날짜가 하루씩 이어집니다.
+    90일 안쪽은 이미 검색해 둔 것으로 보고 다시 보지 않으므로, 매일 돌면 날짜가 하루씩 이어집니다.
 
 - 공항 목록은 settings.json 의 domestic_airports / japan_airports 를 씁니다.
-- 며칠 뒤를 볼지(horizon_days, 기본 30), 호출 한도(max_calls)는 settings.json 의 daily_search 에서 바꿉니다.
+- 며칠 뒤를 볼지(days_out, 기본 90), 호출 한도(max_calls)는 settings.json 의 daily_search 에서 바꿉니다.
 - 숙박일수는 settings.json 의 daily_search.nights(기본 2박·3박·4박)를 씁니다.
 - 검색은 naver_flights_japan.py 를 --pairs 로 불러서 하므로, 결과는 평소처럼
   data/progress.json, 결과 CSV, Supabase(supabase_config.json 이 있으면), ntfy 알림으로 갑니다.
@@ -182,8 +182,8 @@ def call_limit(cfg: dict) -> int:
 
 
 def target_date(today: date, cfg: dict) -> date:
-    """오늘 검색할 출발일: 오늘부터 horizon_days(기본 30)일 뒤 하루."""
-    return today + timedelta(days=cfg["horizon_days"])
+    """오늘 검색할 출발일: 오늘부터 days_out(기본 90)일 뒤 하루."""
+    return today + timedelta(days=cfg["days_out"])
 
 
 def record(state: dict, pairs: list, day: date, today: date, result: str) -> dict:
@@ -308,7 +308,7 @@ def run_today(force=False, dry_run=False, update=True, today: date = None, searc
     say(f"{'오늘 검색할 것' if not dry_run else '자동 검색이 돌면 볼 것'}: {day:%Y-%m-%d}({WEEKDAYS[day.weekday()]}) 출발, "
         f"한국 {len(origins)}곳 x 일본 {len(dests)}곳 x {len(directions)}방향({', '.join(names[d] for d in directions)}) "
         f"= {len(pairs)}개 노선, 숙박 {'·'.join(str(n) for n in nights)}박")
-    say(f"오늘부터 {cfg['horizon_days']}일 안쪽은 이미 검색한 것으로 보고 건너뜁니다. 호출 한도 {call_limit(cfg)}회")
+    say(f"오늘부터 {cfg['days_out']}일 안쪽은 이미 검색한 것으로 보고 건너뜁니다. 호출 한도 {call_limit(cfg)}회")
     if dry_run:
         say(f"이 가운데 오늘은 {len(pairs_today(pairs, dests, today, priced_routes(dests)))}개 노선을 봅니다 (직항이 없는 노선은 일주일에 한 번만 확인).")
         return 0
@@ -455,7 +455,7 @@ def install(at: str = None) -> int:
     if r.returncode != 0:
         print("등록하지 못했습니다:\n" + (r.stderr or r.stdout).strip())
         return 1
-    print(f"등록했습니다. 매일 {at}에 모든 노선의 30일 뒤 날짜를 자동으로 검색합니다.")
+    print(f"등록했습니다. 매일 {at}에 모든 노선의 90일 뒤 날짜를 자동으로 검색합니다.")
     print("그 시각에 PC가 꺼져 있었으면 다음에 켜고 로그인했을 때 검색합니다.")
     print(f"기록: {LOG_FILE}")
     print("끄려면 daily_search_off.bat 을 실행하세요.")
@@ -491,7 +491,7 @@ def show_status() -> int:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description="하루 한 번, 모든 노선의 30일 뒤 날짜를 자동 검색")
+    p = argparse.ArgumentParser(description="하루 한 번, 모든 노선의 90일 뒤 날짜를 자동 검색")
     p.add_argument("--dry-run", action="store_true", help="오늘 검색할 날짜와 노선만 보여 주고 끝")
     p.add_argument("--force", action="store_true", help="오늘 이미 돌았어도 다시 검색")
     p.add_argument("--no-update", action="store_true", help="검색 전에 GitHub 최신 코드를 받지 않음")

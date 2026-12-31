@@ -8,7 +8,7 @@
 - 직항만: 일본 검색과 같은 네이버 요청(isNonstop=true)을 그대로 씁니다 (naver_flights_japan.py).
 - 숙박: 4·5·6·7박 (12/31 사용자 요청, 예전 3·4·5박). 라오스 직항은 저녁에 떠나 밤늦게(자정 넘어) 돌아오는 편이 많아서,
   "3박5일" 상품이면 가는 날과 오는 편 출발일 차이가 4일입니다. 여기서 N박은 그 날짜 차이입니다.
-- 기간: 오늘+3일 ~ 오늘+62일 출발(기본). 한 번에 다 보지 않고, 아직 안 본 날짜 -> 오래된 결과 순으로
+- 기간: 오늘+90일 ~ 오늘+149일 출발(기본, 12/31 사용자 요청: 90일 뒤부터, 날마다 하루씩 뒤로. 예전 3~62일 뒤). 한 번에 다 보지 않고, 아직 안 본 날짜 -> 오래된 결과 순으로
   --max-calls(기본 200) 건만 봅니다. 매일 돌면 며칠 안에 기간 전체가 채워지고 계속 새로 고쳐집니다.
 - 가격이 있는 건은 2일, 직항이 없던 건은 7일 지나면 다시 봅니다.
 - 40건마다 5분 쉽니다 (네이버가 쉬지 않고 50건쯤 보내면 오류를 냄).
@@ -37,7 +37,7 @@ log = logging.getLogger("laos_flights")
 ORIGIN = "ICN"
 LAOS_AIRPORTS = {"VTE": "비엔티안"}
 NIGHTS_DEFAULT = [4, 5, 6, 7]  # PC·폰 화면의 숙박 칩과 새벽 자동 업로드도 이 범위만 봐요
-FROM_DAY_DEFAULT = 3       # 오늘+3일 출발부터
+FROM_DAY_DEFAULT = 90      # 오늘+90일 출발부터 (예전 3)
 DAYS_DEFAULT = 60          # 그로부터 60일간
 MAX_CALLS_DEFAULT = 200
 PRICED_STALE_DAYS = 2      # 가격이 있는 건은 2일 지나면 다시
@@ -135,7 +135,7 @@ def parse_args(argv=None):
     p.add_argument("--out", default=str(OUT_DEFAULT), help="결과 JSON (기본 data/laos_prices.json)")
     p.add_argument("--airports", default=",".join(LAOS_AIRPORTS), help="도착 공항 (기본 VTE)")
     p.add_argument("--nights", default=",".join(map(str, NIGHTS_DEFAULT)), help="숙박일수 (기본 4,5,6,7)")
-    p.add_argument("--from-day", type=int, default=FROM_DAY_DEFAULT, help="오늘부터 며칠 뒤 출발부터 (기본 3)")
+    p.add_argument("--from-day", type=int, default=FROM_DAY_DEFAULT, help="오늘부터 며칠 뒤 출발부터 (기본 90)")
     p.add_argument("--days", type=int, default=DAYS_DEFAULT, help="며칠치 출발일 (기본 60)")
     p.add_argument("--max-calls", type=int, default=MAX_CALLS_DEFAULT, help="이번 실행 최대 검색 수 (기본 200)")
     p.add_argument("--quick-seconds", type=float, default=QUICK_SECONDS_DEFAULT, help="건당 대기 초 (0이면 끝까지)")

@@ -88,10 +88,10 @@ DEFAULTS = {
         "days": 30,
     },
     # 하루 한 번 자동 검색(daily_search.py): 모든 노선(출발 x 도착)을 매일,
-    # 오늘부터 horizon_days 일 뒤인 날짜 하루만 검색 (그 안쪽은 이미 검색해 둔 것으로 봄)
+    # 오늘부터 days_out 일 뒤인 날짜 하루만 검색 (12/31 사용자 요청: 90일 뒤, 날마다 하루씩 뒤로)
     "daily_search": {
         "time": "09:00",            # 작업 스케줄러에 등록할 시각 (daily_search_setup.bat 이 씀)
-        "horizon_days": 30,         # 오늘부터 이 날수 뒤인 날짜를 검색
+        "days_out": 90,             # 오늘부터 이 날수 뒤인 날짜를 검색 (예전 horizon_days 30 은 안 써요)
         "nights": [2, 3, 4],        # 자동 검색이 볼 숙박일수 (2박3일, 3박4일, 4박5일)
         "max_calls": 500,           # 방향 하나당 하루 최대 호출 수 (직항 있는 48개 노선 x 2·3·4박이면 보통 150회쯤)
         # 검색할 방향: "kr" 한국 출발 -> 일본 도착, "jp" 일본 출발 -> 한국 도착 (공항 목록의 출발·도착을 맞바꿈).
@@ -108,7 +108,8 @@ DEFAULTS = {
         "browser": "",              # 영상을 만들 크롬/엣지 실행 파일 경로. 비우면 알아서 찾아요
         "instagram": True,          # 한국어 영상을 인스타그램 릴스에도 올려요 (instagram_setup.bat 을 한 번 해야 올라가요)
         "no_photo": "skip",         # 그 도시 배경 사진(배경사진 폴더·대시보드에서 넣은 것)이 없을 때: "skip" 안 만들고 알림, "pexels" 예전 사진으로 만들기
-        "laos": True,               # 라오스(인천 -> 비엔티안) 최저가 쇼츠도 하루 하나 만들어 올려요 (한국어 채널·인스타그램)
+        "laos": True,               # 라오스(인천 -> 비엔티안) 최저가 쇼츠도 만들어 올려요 (한국어 채널·인스타그램)
+        "per_day": 5,               # 방향마다 하루에 올릴 쇼츠 수 (일본행·한국행·라오스행 각각, 12/31 사용자 요청 5개. 릴스도 같은 수)
     },
     # Supabase price_history 에 partial(boolean) 열을 직접 만들었을 때만 true 로 바꾸세요.
     # false 면 부분 결과 표시는 올리지 않습니다(열이 없는 테이블에 보내면 업로드가 실패하므로).
@@ -223,7 +224,8 @@ def _check_directions(v):
 
 
 _TIME_RE = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
-_DAILY_SEARCH_RETIRED = {"days"}  # 예전에 노선을 돌아가며 볼 때 쓰던 항목
+# 예전 항목: days 는 노선을 돌아가며 볼 때, horizon_days(30일 뒤)는 12/31 에 days_out(90일 뒤)으로 바뀌었어요
+_DAILY_SEARCH_RETIRED = {"days", "horizon_days"}
 
 
 def _check_daily_search(raw, base):
@@ -231,7 +233,7 @@ def _check_daily_search(raw, base):
     checks = {
         "time": lambda v: (lambda m: f"{int(m.group(1)):02d}:{m.group(2)}" if m else None)(
             _TIME_RE.fullmatch(v.strip()) if isinstance(v, str) else None),
-        "horizon_days": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 300 else None,
+        "days_out": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 300 else None,
         "nights": lambda v: _check_int_list(v, 1, 5),  # 화면의 숙박 버튼처럼 1~5박
         "max_calls": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 5000 else None,
         "directions": _check_directions,
@@ -264,6 +266,7 @@ def _check_auto_shorts(raw, base):
         "instagram": lambda v: v if isinstance(v, bool) else None,
         "no_photo": lambda v: v if v in ("pexels", "skip") else None,
         "laos": lambda v: v if isinstance(v, bool) else None,
+        "per_day": lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 10 else None,
     }
     for k, v in raw.items():
         if k.startswith("_"):
