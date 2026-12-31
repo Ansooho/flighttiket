@@ -66,6 +66,7 @@ class CityPhotosTests(unittest.TestCase):
         out2 = cp.photos("KIX", want=2, st=st, now=200)
         self.assertEqual(st.buckets, 1)  # 이미 올린 것은 다시 안 올려요
         self.assertNotIn(out2["photos"][0]["url"], first)  # 지난번에 안 쓴 것이 맨 앞
+        self.assertEqual(sorted(p["url"] for p in out2["photos"][1:]), sorted(first))  # 바로 전에 쓴 것은 뒤로
         self.assertEqual(out2["photos"][0]["src"], "own")
 
     def test_peek_does_not_mark_used_and_empty_city(self):
@@ -81,12 +82,26 @@ class CityPhotosTests(unittest.TestCase):
         self.put("OKA", "b.jpg")
         self.put("OKA", "a.jpg")
         with mock.patch.object(cp, "store", return_value=None):
-            out = cp.photos("OKA", want=1)
-            self.assertEqual([p["url"] for p in out["photos"]], ["/api/city_photo/OKA/a.jpg", "/api/city_photo/OKA/b.jpg"])
-            out = cp.photos("OKA", want=1)
-            self.assertEqual(out["photos"][0]["url"], "/api/city_photo/OKA/b.jpg")
+            out = cp.photos("OKA", want=1, now=1)
+            first = out["photos"][0]["url"]
+            self.assertEqual(sorted(p["url"] for p in out["photos"]), ["/api/city_photo/OKA/a.jpg", "/api/city_photo/OKA/b.jpg"])
+            out = cp.photos("OKA", want=1, now=2)
+            self.assertNotEqual(out["photos"][0]["url"], first)  # 바로 전에 쓴 것은 다음 영상에 안 나와요
         self.assertEqual(cp.read_local("OKA", "a.jpg")[1], "image/jpeg")
         self.assertIsNone(cp.read_local("OKA", "../x.jpg"))
+
+    def test_rotation_is_random_but_skips_last_used(self):
+        import random
+        names = [f"KIX/{i}.jpg" for i in range(8)]
+        firsts = set()
+        for seed in range(20):
+            order, keep = cp.rotate(names, {}, 5, 1, random.Random(seed))
+            firsts.add(order[0])
+        self.assertGreater(len(firsts), 3)  # 매번 같은 순서가 아니에요
+        used = {n: 5 for n in names[:5]}
+        used.update({n: 1 for n in names[5:]})
+        order, _ = cp.rotate(names, used, 5, 9, random.Random(1))
+        self.assertEqual(set(order[:3]), set(names[5:]))  # 바로 전(5)에 쓴 것은 뒤로
 
     def test_counts(self):
         st = FakeStore()

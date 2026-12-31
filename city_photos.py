@@ -6,7 +6,7 @@
 - 보관함은 하나예요: Supabase Storage 의 공개 버킷 city-photos/<도착 공항>/ . PC·폰·GitHub 서버가 모두 여기서 씁니다.
 - PC 에서는 저장소 폴더의 "배경사진/<공항 도시>" 폴더(예: 배경사진/KIX 오사카(간사이))에 그림 파일을 넣으면,
   다음 영상을 만들 때 보관함으로 올라가요. 폰에서는 대시보드의 "배경 사진" 칸에서 올려요.
-- 영상마다 오래 안 쓴 사진부터 5장을 써요 (쓴 시각은 보관함의 used/<공항>.json).
+- 영상마다 사진 5장을 무작위로 골라요. 아직 안 쓴 사진을 먼저, 바로 전 영상에 쓴 사진은 되도록 빼요 (쓴 시각은 보관함의 used/<공항>.json).
 - supabase_config.json 이 없으면 PC 폴더의 사진만 써요.
 
     python city_photos.py            # 도시별 사진 장수 보기 (PC 폴더를 보관함에 올리면서)
@@ -153,9 +153,14 @@ def sync(arr: str, st, synced_file: Path = None) -> int:
     return n
 
 
-def rotate(names: list, used: dict, want: int, now: float) -> tuple:
-    """오래 안 쓴 것부터 (한 번도 안 쓴 것이 맨 앞). 앞의 want 장을 지금 쓴 것으로 적은 기록도 돌려줘요."""
-    order = sorted(names, key=lambda n: (used.get(n, 0), n))
+def rotate(names: list, used: dict, want: int, now: float, rnd=None) -> tuple:
+    """무작위로 섞되, 최근에 쓴 사진은 뒤로 (한 번도 안 쓴 것 → 오래전에 쓴 것 → 최근에 쓴 것). 직접 고를 필요가 없어요.
+    앞의 want 장을 지금 쓴 것으로 적은 기록도 돌려줘요."""
+    import random
+    order = list(names)
+    (rnd or random).shuffle(order)
+    recent = sorted({used[n] for n in order if n in used}, reverse=True)[:1]  # 바로 전 영상에 쓴 것
+    order.sort(key=lambda n: (used.get(n, 0) in recent and n in used, n in used))  # 안 쓴 것 먼저, 바로 전에 쓴 것은 맨 뒤 (섞인 순서는 유지)
     keep = {n: used[n] for n in names if n in used}
     for n in order[:want]:
         keep[n] = now

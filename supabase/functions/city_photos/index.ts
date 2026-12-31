@@ -1,5 +1,5 @@
 // 쇼츠 배경 "내 사진" 보관함 — Supabase Edge Function
-// 직접 만들어 저장한 도시별 사진을 Storage 의 공개 버킷 city-photos/<공항>/ 에 모아 두고, 영상마다 오래 안 쓴 것부터 돌려써요.
+// 직접 만들어 저장한 도시별 사진을 Storage 의 공개 버킷 city-photos/<공항>/ 에 모아 두고, 영상마다 무작위로 골라 돌려써요(바로 전에 쓴 사진은 되도록 빼요).
 // PC(city_photos.py)와 같은 보관함·같은 기록(used/<공항>.json)을 써요. 로그인한 사용자만 부를 수 있어요(Supabase 기본 JWT 검증).
 // 요청 (POST):
 //   { action: "list", arr: "KIX" }            → { photos: [{ url, src:"own" }], count }   (앞 5장을 지금 쓴 것으로 적어요)
@@ -46,10 +46,15 @@ Deno.serve(async (req) => {
       if (r.error) return json(502, { error: "올릴 주소를 만들지 못했어요: " + r.error.message });
       return json(200, { path: r.data.path, token: r.data.token });
     }
-    // list: 오래 안 쓴 것부터 (한 번도 안 쓴 것이 맨 앞)
+    // list: 무작위 (안 쓴 것 먼저, 바로 전에 쓴 것은 뒤로)
     const files = await names(arr), usedPath = `used/${arr}.json`;
     const used: Record<string, number> = await st.download(usedPath).then(async (r) => (r.data ? JSON.parse(await r.data.text()) : {})).catch(() => ({}));
-    const order = [...files].sort((a, b) => (used[a] || 0) - (used[b] || 0) || (a < b ? -1 : a > b ? 1 : 0));
+    // 무작위로 섞되, 안 쓴 사진을 먼저, 바로 전 영상에 쓴 사진은 맨 뒤로 (PC 의 city_photos.rotate 와 같은 규칙)
+    const order = [...files];
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    const last = Math.max(0, ...order.map((n) => used[n] || 0));
+    const rank = (n: string) => (!used[n] ? 0 : used[n] === last ? 2 : 1);
+    order.sort((a, b) => rank(a) - rank(b));
     if (order.length) {
       const keep: Record<string, number> = {}, now = Date.now() / 1000;
       for (const n of files) if (used[n]) keep[n] = used[n];
