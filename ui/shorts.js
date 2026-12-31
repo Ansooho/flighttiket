@@ -2086,6 +2086,7 @@ window.REELS = uploadLog({
 (() => {
   const SHORTS = window.SHORTS;
   const YT_CLIENT_ID = "939562985224-a6mp3pp37f65dvfqndbvs55r075783va.apps.googleusercontent.com";
+  const AD_MARKS = ["유료 광고 포함", "【PR】"]; // 숙소 제휴 링크가 든 설명란의 첫 줄 (YT 의 hotelOf, IG 의 caption, instagram_upload.py)
   const YT = (() => {
     const SCOPE = "https://www.googleapis.com/auth/youtube.upload";
     // 어느 채널에 올라가는지 보여 주려고 채널 이름 읽기 권한도 같이 물어봐요. 거절해도 업로드는 돼요.
@@ -2220,18 +2221,29 @@ window.REELS = uploadLog({
     g("yt-switch").addEventListener("click", switchTo("kr"));
     g("yt-switch-jp").addEventListener("click", switchTo("jp"));
 
+    // 도착 도시 숙소 제휴 링크 (설정 ui/affiliate.js, 주소 ui/board.js 의 hotelLink). 항공권 링크는 그대로 두고 그 아래에 한 줄 더.
+    // 링크가 들어가는 영상만 설명란 맨 위(더보기 전에 보이는 곳)에 광고 표기를 붙여요. 설정이 비어 있으면 설명란은 예전과 같아요.
+    function hotelOf(r, ja, city) { // 광고 표기 줄은 AD_MARKS 로 시작해요 (릴스 설명글이 이걸 보고 맨 앞으로 옮겨요)
+      const B = window.BOARD, h = B && B.hotelLink ? B.hotelLink(r.arr, r.dep_date, r.ret_date, city, ja ? "ja" : "ko") : null;
+      if (!h) return { ad: [], line: [] };
+      const nm = h.name ? (ja ? `（${h.name}）` : ` (${h.name})`) : "";
+      return ja ? { ad: ["【PR】この説明には広告（アフィリエイトリンク）が含まれます。ホテルのリンクから予約されると、チャンネルに手数料が入ります。", ""], line: [`${city}のホテルを探す${nm}: ${h.url}`] }
+        : { ad: ["유료 광고 포함 · 아래 숙소 링크로 예약하시면 채널이 수수료를 받아요.", ""], line: [`${city} 숙소 찾기${nm}: ${h.url}`] };
+    }
+
     // 순위(TOP 5) 영상의 제목·설명 (한국어·일본어)
     function metaTop(r) {
       const I = SHORTS._info(r, null), ja = I.ja, n = r.top.length, yen = I.unit === "円", B = window.BOARD;
       const at = `${I.period} ${I.from.trim()}`.trim(), p = I.m(r.price); // 제목도 세 가지를 돌려 써요
       const title = (ja ? [`${at}${I.from ? "" : " "}韓国行き 往復最安値 TOP${n} ✈ ${p}～`, `韓国行き 往復 ${p}～ ✈ ${at} 最安値 TOP${n}`, `${at} 一番安い韓国行きは？ 往復 ${p}～ TOP${n} ✈`]
         : [`${at} 일본 왕복 최저가 TOP ${n} ✈ ${p}부터`, `일본 왕복 ${p}부터! ${at} 최저가 TOP ${n} ✈`, `${at} 제일 저렴한 일본은 어디? 왕복 ${p}부터 TOP ${n} ✈`])[I.titleNo] + " #Shorts";
+      const H = hotelOf(r, ja, I.an); // 숙소 링크는 1위 도시
       const description = [
-        ...(r.descExtra || []), "",
+        ...H.ad, ...(r.descExtra || []), "",
         ja ? `出発日 ${I.span.replaceAll(" ", "")} の便を ${I.when} に検索して比べた価格です（他の日程は含みません）。直行便・大人1名・エコノミー・往復総額。価格は韓国ウォンで集計した時点のもので、変わることがあります。`
           : `${I.span} 출발을 ${I.when}에 검색해서 비교한 가격이에요. 다른 날짜는 더 저렴할 수 있어요. 직항 · 성인 1명 · 일반석 · 왕복 총액 기준이며 바뀔 수 있어요.`,
         ...(ja && yen ? [`円の金額は ${r.jpy.date || "?"} の為替レート（${r.jpy.src}、Frankfurter API）で換算した目安です。`] : []),
-        (ja ? "1位をスカイスキャナーで確認: " + B.skyscannerLink(r.dep, r.arr, r.dep_date, r.ret_date) : "1위 네이버 항공권에서 확인: " + B.naverLink(r.dep, r.arr, r.dep_date, r.ret_date)),
+        (ja ? "1位をスカイスキャナーで確認: " + B.skyscannerLink(r.dep, r.arr, r.dep_date, r.ret_date) : "1위 네이버 항공권에서 확인: " + B.naverLink(r.dep, r.arr, r.dep_date, r.ret_date)), ...H.line,
         ...(r.credits ? ["", r.credits] : []), "", ja ? "#Shorts #韓国旅行 #格安航空券" : "#Shorts #일본여행 #항공권특가",
       ].join("\n"), lang = ja ? "ja" : "ko";
       return { snippet: { title, description, tags: ja ? ["韓国旅行", "航空券", "格安航空券", "Shorts"] : ["일본여행", "항공권", "특가", "최저가", "Shorts"], categoryId: "19", defaultLanguage: lang, defaultAudioLanguage: lang },
@@ -2248,12 +2260,14 @@ window.REELS = uploadLog({
       // 일본 출발(한국행)은 스카이스캐너 일본판, 한국 출발은 네이버 항공권 (주소 모양은 ui/board.js)
       const sky = SHORTS.toKorea(r), B = window.BOARD;
       const link = sky ? B.skyscannerLink(r.dep, r.arr, r.dep_date, r.ret_date) : B.naverLink(r.dep, r.arr, r.dep_date, r.ret_date);
+      const H = hotelOf(r, false, r.an);
       const description = [
+        ...H.ad,
         `${r.dn}(${r.dep}) ↔ ${r.an}(${r.arr}) 직항 왕복 ${price}원`,
         `가는 날 ${r.dep_date}(${r.dwk}) · 오는 날 ${r.ret_date}(${r.rwk}) · ${r.nights}박 ${r.nights + 1}일`,
         `성인 1명 · 일반석 · 왕복 총액 기준. 가격은 수집 시점 기준이며 바뀔 수 있어요.`,
         ...(r.descExtra || []),
-        "", (sky ? "스카이스캐너에서 확인: " : "네이버 항공권에서 확인: ") + link, ...(r.credits ? ["", r.credits] : []), "", "#Shorts #" + (SHORTS.toKorea(r) ? "한국여행" : SHORTS.toLaos(r) ? "라오스여행" : "일본여행") + " #항공권특가 #" + r.an + "여행",
+        "", (sky ? "스카이스캐너에서 확인: " : "네이버 항공권에서 확인: ") + link, ...H.line, ...(r.credits ? ["", r.credits] : []), "", "#Shorts #" + (SHORTS.toKorea(r) ? "한국여행" : SHORTS.toLaos(r) ? "라오스여행" : "일본여행") + " #항공권특가 #" + r.an + "여행",
       ].join("\n");
       return { snippet: { title, description, tags: [SHORTS.toKorea(r) ? "한국여행" : SHORTS.toLaos(r) ? "라오스여행" : "일본여행", "항공권", "특가", r.dn, r.an, "Shorts"], categoryId: "19", defaultLanguage: "ko", defaultAudioLanguage: "ko" },
         status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false, ...(r.ai ? { containsSyntheticMedia: true } : {}) } };
@@ -2265,13 +2279,15 @@ window.REELS = uploadLog({
       const won = "₩" + r.price.toLocaleString("ko-KR");
       let title = `${r.lead ? r.tagline + "！ " : ""}${I.dn}→${I.an} 往復 ${I.m(r.price)}${yen ? "～" : ""} ✈ ${md(r.dep_date)}~${md(r.ret_date)} ${I.stay}${r.tagline && !r.lead ? "・" + r.tagline : ""} #Shorts`;
       if (title.length > 100) title = title.slice(0, 100);
+      const H = hotelOf(r, true, I.an);
       const description = [
+        ...H.ad,
         `${I.dn}(${r.dep}) ⇄ ${I.an}(${r.arr}) 直行便 往復 ${yen ? "約" + I.m(r.price) + "（" + won + "）" : I.m(r.price)}`,
         `行き ${r.dep_date}(${I.od.slice(-2, -1)}) ・ 帰り ${r.ret_date}(${I.rd.slice(-2, -1)}) ・ ${I.stay}`,
         "大人1名・エコノミー・往復総額。価格は韓国ウォンで集計した時点のもので、変わることがあります。",
         ...(yen ? [`円の金額は ${r.jpy.date || "?"} の為替レート（${r.jpy.src}、Frankfurter API）で換算した目安です。実際の価格はスカイスキャナーでご確認ください。`] : []),
         ...(r.descExtra || []),
-        "", "スカイスキャナーで確認: " + window.BOARD.skyscannerLink(r.dep, r.arr, r.dep_date, r.ret_date),
+        "", "スカイスキャナーで確認: " + window.BOARD.skyscannerLink(r.dep, r.arr, r.dep_date, r.ret_date), ...H.line,
         ...(r.credits ? ["", r.credits] : []), "", `#Shorts #韓国旅行 #格安航空券 #${I.an}旅行`,
       ].join("\n");
       return { snippet: { title, description, tags: ["韓国旅行", "航空券", "格安航空券", I.dn, I.an, "Shorts"], categoryId: "19", defaultLanguage: "ja", defaultAudioLanguage: "ja" },
@@ -2571,7 +2587,10 @@ window.REELS = uploadLog({
     // 유튜브 제목·설명으로 릴스 설명글 (#Shorts 는 빼고, 해시태그 30개·2,200자까지). instagram_upload.py 의 caption_of 와 같게
     function caption(m) {
       const sn = (m && m.snippet) || {}, strip = (t) => String(t || "").replace(/\s*#Shorts\b/gi, "").trim();
-      let n = 0, t = [strip(sn.title), strip(sn.description)].filter(Boolean).join("\n\n").replace(/#[^\s#]+/g, (h) => (++n > 30 ? "" : h));
+      let title = strip(sn.title), desc = strip(sn.description), ad = "";
+      // 숙소 제휴 링크가 든 설명은 첫 줄이 광고 표기 (hotelOf). 릴스에서도 맨 앞에 보이게 제목보다 먼저 (instagram_upload.py 와 같게)
+      if (AD_MARKS.some((k) => desc.startsWith(k))) { const i = desc.indexOf("\n"); ad = (i < 0 ? desc : desc.slice(0, i)).trim(); desc = i < 0 ? "" : desc.slice(i + 1).trim(); }
+      let n = 0, t = [ad, title, desc].filter(Boolean).join("\n\n").replace(/#[^\s#]+/g, (h) => (++n > 30 ? "" : h));
       return t.length > 2200 ? t.slice(0, 2199) + "…" : t;
     }
     function ui() { // 영상 창의 유튜브 칸 아래에 인스타그램 줄을 넣어요 (PC 화면과 폰 대시보드 둘 다)

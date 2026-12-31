@@ -928,6 +928,7 @@ STATIC_FILES = {
     "/shorts.js": ("shorts.js", "text/javascript; charset=utf-8"),
     "/top.js": ("top.js", "text/javascript; charset=utf-8"),
     "/board.js": ("board.js", "text/javascript; charset=utf-8"),
+    "/affiliate.js": ("affiliate.js", "text/javascript; charset=utf-8"),  # 숙소 제휴 링크 설정
 }
 
 
