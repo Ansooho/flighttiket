@@ -85,8 +85,10 @@
     if (!cfg) return;
     const res = visibleRows(), { all } = res;
     const okCount = all.filter((r) => r._ok).length;
-    const onlyUp = $("only-uploaded").checked;
-    const list = BOARD.shown(all, $("only-ok").checked, $("sort").value, onlyUp ? (r) => !!window.UPLOADS.find(r) : null);
+    const onlyYt = $("only-uploaded").checked, onlyIg = $("only-reels").checked, onlyUp = onlyYt || onlyIg;
+    // 두 체크를 다 켜면 유튜브와 인스타에 모두 올린 것만
+    const keep = onlyUp ? (r) => (!onlyYt || !!window.UPLOADS.find(r)) && (!onlyIg || !!window.REELS.find(r)) : null;
+    const list = BOARD.shown(all, $("only-ok").checked, $("sort").value, keep);
 
     $("board-title").textContent = okCount ? `기준 이하 ${okCount}건` : "기준 이하 항공권이 없어요";
     const cheapest = all.length ? all.reduce((m, r) => (r.price < m.price ? r : m)) : null;
@@ -103,8 +105,10 @@
         p.textContent = "한 건씩 가격을 찾는 대로 바로 채워집니다.";
         e.append(s, p);
       } else if (onlyUp) {
-        s.textContent = "유튜브에 올린 항공권이 없어요";
-        p.textContent = "'유튜브 올린 것만'을 끄거나 '기준 이하만'·'오늘 검색한 것만' 같은 다른 체크를 풀면 나올 수 있어요.";
+        const what = onlyYt && onlyIg ? "유튜브와 인스타에 모두" : onlyIg ? "인스타에" : "유튜브에";
+        const box = [onlyYt && "'유튜브 올린 것만'", onlyIg && "'인스타 올린 것만'"].filter(Boolean).join("·");
+        s.textContent = `${what} 올린 항공권이 없어요`;
+        p.textContent = `${box}을 끄거나 '기준 이하만'·'오늘 검색한 것만' 같은 다른 체크를 풀면 나올 수 있어요.`;
         e.append(s, p);
       } else {
         s.textContent = `지금 기준으로는 맞는 항공권이 없어요`;
@@ -406,10 +410,11 @@
     $("best-per-day").checked = view.best_per_day !== false;
     $("only-today").checked = view.only_today === true;
     $("only-uploaded").checked = view.only_uploaded === true;
+    $("only-reels").checked = view.only_reels === true;
     const saveView = () => store.set("flightui.view", {
       only_period: $("only-period").checked, best_per_day: $("best-per-day").checked, only_today: $("only-today").checked,
-      only_uploaded: $("only-uploaded").checked });
-    ["only-period", "best-per-day", "only-today", "only-uploaded"].forEach((id) => $(id).addEventListener("change", () => { saveView(); renderBoard(); }));
+      only_uploaded: $("only-uploaded").checked, only_reels: $("only-reels").checked });
+    ["only-period", "best-per-day", "only-today", "only-uploaded", "only-reels"].forEach((id) => $(id).addEventListener("change", () => { saveView(); renderBoard(); }));
     ["days-ahead", "days"].forEach((id) => $(id).addEventListener("input", renderBoard));
     $("only-ok").addEventListener("change", renderBoard);
     $("sort").addEventListener("change", renderBoard);
