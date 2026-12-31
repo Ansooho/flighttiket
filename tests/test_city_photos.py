@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""직접 넣은 도시별 배경 사진 (city_photos.py): PC 폴더 → 보관함 올리기, 오래 안 쓴 것부터 돌려쓰기. 네트워크 없이 돕니다."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import city_photos as cp  # noqa: E402
+
+
+class FakeStore:
+    def __init__(self):
+        self.files, self.buckets = {}, 0
+
+    def ensure_bucket(self):
+        self.buckets += 1
+
+    def names(self, arr):
+        return sorted(n for n in self.files if n.startswith(arr + "/") and not n.endswith(".json"))
+
+    def upload(self, path, data, ctype):
+        self.files[path] = data
+
+    def read_json(self, path):
+        return json.loads(self.files[path]) if path in self.files else {}
+
+    def public_url(self, path):
+        return "https://x.supabase.co/storage/v1/object/public/city-photos/" + path
+
+
+class CityPhotosTests(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.root = Path(t.name)
+        for name, val in (("FOLDER", self.root / "배경사진"), ("SYNCED", self.root / "data" / "synced.json"), ("HERE", self.root)):
+            p = mock.patch.object(cp, name, val)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def put(self, arr, name, data=b"\xff\xd8\xffimg"):
+        d = cp.local_dir(arr)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / name).write_bytes(data)
+
+    def test_folders_named_by_city(self):
+        cp.make_folders()
+        self.assertTrue((self.root / "배경사진" / "KIX 오사카(간사이)").is_dir())
+        self.assertTrue((self.root / "배경사진" / "ICN 인천").is_dir())
+
+    def test_pc_folder_goes_to_store_once_and_rotates(self):
+        st = FakeStore()
+        for i in range(3):
+            self.put("KIX", f"a{i}.png", b"\x89PNG" + bytes([i]))
+        self.put("KIX", "memo.txt", b"x")  # 그림이 아니면 안 올려요
+        out = cp.photos("KIX", want=2, st=st, now=100)
+        self.assertEqual(out["count"], 3)
+        self.assertEqual(st.buckets, 1)
+        self.assertEqual(len([n for n in st.files if n.startswith("KIX/pc_")]), 3)
+        first = [p["url"] for p in out["photos"][:2]]
+        out2 = cp.photos("KIX", want=2, st=st, now=200)
+        self.assertEqual(st.buckets, 1)  # 이미 올린 것은 다시 안 올려요
+        self.assertNotIn(out2["photos"][0]["url"], first)  # 지난번에 안 쓴 것이 맨 앞
+        self.assertEqual(out2["photos"][0]["src"], "own")
+
+    def test_peek_does_not_mark_used_and_empty_city(self):
+        st = FakeStore()
+        self.assertEqual(cp.photos("FUK", st=st)["photos"], [])
+        self.put("FUK", "x.jpg")
+        cp.photos("FUK", st=st, use=False)
+        self.assertNotIn("used/FUK.json", st.files)
+        with self.assertRaises(ValueError):
+            cp.photos("XXX", st=st)
+
+    def test_without_store_uses_local_folder(self):
+        self.put("OKA", "b.jpg")
+        self.put("OKA", "a.jpg")
+        with mock.patch.object(cp, "store", return_value=None):
+            out = cp.photos("OKA", want=1)
+            self.assertEqual([p["url"] for p in out["photos"]], ["/api/city_photo/OKA/a.jpg", "/api/city_photo/OKA/b.jpg"])
+            out = cp.photos("OKA", want=1)
+            self.assertEqual(out["photos"][0]["url"], "/api/city_photo/OKA/b.jpg")
+        self.assertEqual(cp.read_local("OKA", "a.jpg")[1], "image/jpeg")
+        self.assertIsNone(cp.read_local("OKA", "../x.jpg"))
+
+    def test_counts(self):
+        st = FakeStore()
+        self.put("NGO", "a.webp")
+        got = {c["arr"]: c["count"] for c in cp.counts(st=st)}
+        self.assertEqual((got["NGO"], got["KIX"]), (1, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

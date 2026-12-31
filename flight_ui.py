@@ -50,7 +50,8 @@ import db_sync  # noqa: E402  GitHub 의 매일 검색이 DB 에 올린 가격 �
 import shorts_log  # noqa: E402  유튜브에 올린 쇼츠 기록
 import top_shorts  # noqa: E402  주간 TOP 5 영상 화면
 import instagram_upload  # noqa: E402  쇼츠를 인스타그램 릴스로도 올리기
-import ai_photos  # noqa: E402  쇼츠 배경을 OpenAI 그림으로 (키가 없으면 Pexels 사진)
+import ai_photos  # noqa: E402  쇼츠 배경을 OpenAI 그림으로 (기본은 꺼짐, shorts_config.json 의 openai_generate)
+import city_photos  # noqa: E402  직접 넣어 둔 도시별 배경 사진
 
 
 # ------------------------------------------------------------------------------
@@ -673,6 +674,23 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 print("[사진] Pexels 실패:", e)
                 return self._json(502, {"error": str(e)[:200]}, cors)
+        if path == "/api/city_photos/counts":  # 도시별 배경 사진 장수
+            return self._json(200, {"cities": city_photos.counts()}, cors)
+        if path == "/api/city_photos":  # 그 도시 배경 사진 (오래 안 쓴 것부터). peek=1 이면 쓴 것으로 적지 않아요
+            qs = urllib.parse.parse_qs(query)
+            try:
+                return self._json(200, city_photos.photos((qs.get("arr") or [""])[0], use=not qs.get("peek")), cors)
+            except ValueError as e:
+                return self._json(400, {"error": str(e)}, cors)
+            except Exception as e:
+                print("[배경 사진] 실패:", e)
+                return self._json(502, {"error": str(e)[:200]}, cors)
+        if path.startswith("/api/city_photo/"):  # 보관함 없이 PC 폴더 사진만 쓸 때
+            parts = path.split("/")
+            got = city_photos.read_local(parts[3], urllib.parse.unquote(parts[4])) if len(parts) == 5 else None
+            if got is None:
+                return self._json(404, {"error": "사진이 없어요"})
+            return self._send(200, got[0], got[1], cors)
         if path == "/api/ai_photos":  # 쇼츠 배경 AI 그림 목록 (ai_photos.py). 키가 없으면 501 → 화면이 Pexels 사진을 써요
             arr = (urllib.parse.parse_qs(query).get("arr") or [""])[0]
             try:
@@ -737,6 +755,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, top_shorts.record_upload(body))
             except ValueError as e:
                 return self._json(400, {"error": str(e)})
+        if self.path == "/api/city_photos/open":  # 그 도시 배경 사진 폴더를 탐색기로 열기
+            arr = str(body.get("arr") or "").upper() if isinstance(body, dict) else ""
+            if arr not in city_photos.cities():
+                return self._json(400, {"error": "모르는 공항이에요"})
+            d = city_photos.local_dir(arr)
+            d.mkdir(parents=True, exist_ok=True)
+            try:
+                os.startfile(str(d))  # 윈도우
+            except AttributeError:
+                pass
+            return self._json(200, {"folder": str(d)})
         if self.path == "/api/eleven_key":  # 영상 창에서 ElevenLabs 키 저장
             try:
                 save_eleven_key(body.get("key") if isinstance(body, dict) else "")
@@ -831,6 +860,7 @@ def read_ui_file(name: str):
 
 
 def main():
+    city_photos.make_folders()  # 배경사진/<공항 도시> 빈 폴더 (사진을 넣을 곳)
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.daemon_threads = True
     url = f"http://localhost:{PORT}"  # 구글 로그인(유튜브 업로드)은 localhost 주소에서만 허용돼요

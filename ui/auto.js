@@ -36,6 +36,12 @@
       },
       history: async () => (await (await fetch("/api/history?" + new URLSearchParams({ dep: r.dep, arr: r.arr, nights: r.nights, dep_date: r.dep_date }))).json()).rows,
       tts: async (text, voice) => window.SHORTS.readTts(await fetch("/api/tts?" + new URLSearchParams({ text, voice: voice || "" }))),
+      cityPhotos: async (arr) => { // 직접 넣어 둔 도시별 배경 사진 (city_photos.py)
+        const res = await fetch("/api/city_photos?arr=" + encodeURIComponent(arr || "")), j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error || "배경 사진 서버 오류 " + res.status);
+        return j;
+      },
+      noPhoto: job.no_photo || "skip", // settings.json 의 auto_shorts.no_photo: 사진 없는 도시는 "skip"(안 만들고 알림) 또는 "pexels"
       aiPhotos: async (arr) => { // 도착 도시의 AI 배경 그림 (OpenAI 키가 없으면 501 → Pexels 사진을 써요)
         const res = await fetch("/api/ai_photos?arr=" + encodeURIComponent(arr || "")), j = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(j.error || "AI 그림 서버 오류 " + res.status);

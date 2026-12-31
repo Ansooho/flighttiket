@@ -7,7 +7,9 @@
 //   hooks.tts(text, voice) -> SHORTS.readTts(fetch 응답) 의 결과 {audio, align, note, voice}  (ArrayBuffer 도 받음)
 //                         voice 는 영상 창에서 고른 목소리("", "edge:이름", "xi:ID"). 서버에 그대로 넘겨 주세요.
 //   hooks.photos(query) -> [{url, by, link}]  Pexels 사진 목록 (없거나 실패하면 위키미디어 공용 사진, 그것도 안 되면 그림 배경)
-//   hooks.aiPhotos(arr) -> (선택) [{url, by, link}]  도착 도시의 AI 배경 그림 (OpenAI, ai_photos.py). 있으면 Pexels 보다 먼저, 모자라면 Pexels 로 채워요
+//   hooks.cityPhotos(arr) -> (선택) {photos:[{url}], count}  직접 저장해 둔 도시별 배경 사진 (city_photos.py, 오래 안 쓴 것부터). 맨 먼저 써요
+//   hooks.noPhoto        -> (선택) 그 도시 사진이 하나도 없을 때: 없음(물어봐요) | "skip"(안 만들어요) | "pexels"(그냥 Pexels 사진)
+//   hooks.aiPhotos(arr) -> (선택) [{url, by, link}]  도착 도시의 AI 배경 그림 (OpenAI, ai_photos.py, 기본은 꺼짐). 있으면 Pexels 보다 먼저, 모자라면 Pexels 로 채워요
 //   hooks.before        -> 녹화 전에 기다릴 Promise (유튜브 로그인)
 //   hooks.steps          -> (선택) 실시간 녹화 대신 한 장면씩 넘기기 {audio(wav), frame(jpeg), finish() -> 영상 Blob}
 //   hooks.done(blob, {silent, missing, cover}) -> 완성된 영상, 빠진 나레이션 수, 표지 JPEG(썸네일용, 없으면 null)
@@ -1482,13 +1484,15 @@ window.SHORTS = (() => {
   }
   // 사진 고르기: 0) hooks.aiPhotos(AI 그림)  1) hooks.photos(Pexels)  2) 모자라면 위키미디어 공용으로 채우기  3) 그래도 없으면 그림 배경
   // 돌려주는 값: {photos, err(Pexels 를 못 쓴 이유), src("ai" | "pexels" | "commons" | "both" | ""), kinds(쓴 곳 목록), cerr(위키미디어도 실패한 이유), aerr(AI 그림을 못 쓴 이유)}
-  async function getPhotos(r, hook, want, fetchCommons = commonsSearch, ai = null) {
+  async function getPhotos(r, hook, want, fetchCommons = commonsSearch, ai = null, own = null) {
     let photos = [], err = "", aerr = "";
-    if (ai) {
+    if (own && own.length) photos = await loadAll(own.slice(0, want + 2).map((p) => ({ ...p, src: "own" })), want); // 내 사진 (오래 안 쓴 것부터)
+    if (ai && photos.length < want) {
       try {
-        const list = ((await ai(r.arr)) || []).map((p) => ({ ...p, src: "ai" }));
-        photos = await loadAll(interleave([list], want + 2), want);
-        if (!photos.length) aerr = list.length ? "AI 그림을 불러오지 못했어요" : "AI 그림이 없어요";
+        const list = ((await ai(r.arr)) || []).map((p) => ({ ...p, src: "ai" })), need = want - photos.length;
+        const more = await loadAll(list.slice(0, need + 2), need); // 서버가 오래 안 쓴 그림부터 줘요 (그 순서 그대로)
+        photos = photos.concat(more);
+        if (!more.length) aerr = list.length ? "AI 그림을 불러오지 못했어요" : "AI 그림이 없어요";
       } catch (e) { aerr = e.message; }
     }
     if (photos.length >= want) { /* AI 그림으로 다 채웠어요 */ }
@@ -1536,11 +1540,12 @@ window.SHORTS = (() => {
   }
   // 사진 출처: 영상 맨 아래 한 줄(short)과 유튜브 설명란(long)
   function credits(photos, ja) {
-    const px = [...new Set(photos.filter((p) => p.src !== "commons" && p.src !== "ai").map((p) => p.by).filter(Boolean))];
-    const wm = photos.filter((p) => p.src === "commons"), ai = photos.some((p) => p.src === "ai");
-    const short = [ai ? "AI image (OpenAI)" : "", px.length ? `Pexels: ${px.join(", ")}` : "", wm.length ? `Wikimedia Commons: ${[...new Set(wm.map((p) => p.by))].join(", ")}` : ""].filter(Boolean).join(" · ");
+    const isAi = (p) => p.src === "ai" || p.src === "own"; // 내 사진은 ChatGPT 등으로 만든 AI 그림으로 봐요
+    const px = [...new Set(photos.filter((p) => p.src !== "commons" && !isAi(p)).map((p) => p.by).filter(Boolean))];
+    const wm = photos.filter((p) => p.src === "commons"), ai = photos.some(isAi);
+    const short = [ai ? "AI image" : "", px.length ? `Pexels: ${px.join(", ")}` : "", wm.length ? `Wikimedia Commons: ${[...new Set(wm.map((p) => p.by))].join(", ")}` : ""].filter(Boolean).join(" · ");
     const long = [
-      ...(ai ? [ja ? "背景画像: AIで生成した画像です (OpenAI)" : "배경 이미지: AI로 만든 이미지예요 (OpenAI)"] : []),
+      ...(ai ? [ja ? "背景画像: AIで生成した画像です" : "배경 이미지: AI로 만든 이미지예요"] : []),
       ...(px.length ? [`${ja ? "写真" : "사진"}: ${px.join(", ")} / Pexels`] : []),
       ...(wm.length ? [ja ? "写真出典 (Wikimedia Commons):" : "사진 출처 (Wikimedia Commons):", ...[...new Map(wm.map((p) => [p.by + "|" + p.lic + "|" + p.link, p])).values()].map((p) => `- ${p.by} · ${p.lic}${p.link ? " · " + p.link : ""}`)] : []),
     ].join("\n");
@@ -1737,10 +1742,22 @@ window.SHORTS = (() => {
     if (typeof MediaRecorder === "undefined" || !cv.captureStream) { st.textContent = "이 브라우저는 영상 녹화를 지원하지 않아요. Chrome/Edge를 사용하세요."; busy = false; return; }
     let actx;
     try {
+      // 직접 넣어 둔 배경 사진. 그 도시 사진이 하나도 없으면 먼저 알려요 (새벽 자동 영상은 hooks.noPhoto 설정대로)
+      let own = null;
+      if (hooks.cityPhotos) {
+        st.textContent = "배경 사진 확인 중...";
+        own = await hooks.cityPhotos(row.arr).catch((e) => ({ error: e.message }));
+        if (own && !own.error && !(own.photos || []).length) {
+          const where = `${own.city || row.an || row.arr}(${row.arr})`; // 도시 이름은 한국어로 (일본어 영상도)
+          const go = hooks.noPhoto === "pexels" ? true : hooks.noPhoto === "skip" ? false
+            : confirm(`${where} 배경 사진이 아직 없어요.\n이 도시 사진을 먼저 저장해 두면 다음 영상부터 그 사진을 써요.\n\n지금은 예전처럼 Pexels 사진으로 만들까요?`);
+          if (!go) { st.textContent = `${where} 배경 사진이 없어서 영상을 만들지 않았어요. 이 도시 사진을 먼저 넣어 주세요.`; return; }
+        }
+      }
       if (hooks.before) { st.textContent = "유튜브 로그인 확인 중..."; await hooks.before; }
       st.textContent = "가격 이력 조회 · 여행지 사진 받는 중...";
       const coverP = getCover(coverFiles(row)); // 위키미디어는 한 번에 하나씩 찾으니 첫 화면 사진을 맨 먼저
-      const photoP = getPhotos(row, hooks.photos, 5, commonsSearch, hooks.aiPhotos).catch((e) => ({ photos: [], err: e.message, cerr: "", src: "" }));
+      const photoP = getPhotos(row, hooks.photos, 5, commonsSearch, hooks.aiPhotos, own && own.photos).catch((e) => ({ photos: [], err: e.message, cerr: "", src: "" }));
       let delta = null; try { delta = deltaFrom(hooks.history ? await hooks.history(row) : [], row); } catch {}
       if (ja) { st.textContent = "엔화 환율 받는 중..."; row.jpy = await (hooks.fx || jpyRate)().catch(() => null); } // 못 받으면 원화(ウォン)로 보여 줘요
       const I = info(row, delta), texts = script(row, I);
@@ -1812,10 +1829,11 @@ window.SHORTS = (() => {
       else notes.forEach((n) => extra.push(n));
       if (narr) extra.unshift("목소리: " + (got.length ? [...new Set(got)].map(voiceName).join(", ") : engine === "elevenlabs" ? "ElevenLabs" : "기본 음성"));
       // 사진: 그림 배경으로 대신했으면 맨 앞 ⚠ 로, 위키미디어로 대신했으면 이유와 함께 알려요
-      const aiNote = ph.aerr && hooks.aiPhotos && !/키가 없어요/.test(ph.aerr) ? ` (AI 그림 대신: ${ph.aerr})` : "";
+      const aiNote = ph.aerr && hooks.aiPhotos && !/키가 없어요|꺼져 있어요/.test(ph.aerr) ? ` (AI 그림 대신: ${ph.aerr})` : "";
       if (!ph.photos.length) warn.push("⚠ 여행지 사진을 못 받아서 그림 배경으로 만들었어요. " + [ph.aerr && "AI: " + ph.aerr, ph.err && "Pexels: " + ph.err, ph.cerr && "위키미디어: " + ph.cerr].filter(Boolean).join(" / "));
       else if (ph.src === "commons") extra.push("사진: 위키미디어 공용" + (ph.err ? ` (Pexels 대신: ${ph.err})` : "") + aiNote);
-      else if (ph.src === "both") extra.push("사진: " + (ph.kinds || []).map((k) => ({ ai: "AI 그림(OpenAI)", pexels: "Pexels", commons: "위키미디어 공용" })[k] || k).join(" + ") + (ph.kinds && ph.kinds.includes("ai") ? "" : aiNote));
+      else if (ph.src === "both") extra.push("사진: " + (ph.kinds || []).map((k) => ({ own: "내 사진", ai: "AI 그림(OpenAI)", pexels: "Pexels", commons: "위키미디어 공용" })[k] || k).join(" + ") + (ph.kinds && ph.kinds.includes("ai") ? "" : aiNote));
+      else if (ph.src === "own") extra.push("사진: 내 사진");
       else if (ph.src === "ai") extra.push("사진: AI 그림(OpenAI)");
       else extra.push("사진: Pexels" + aiNote);
       if (I.top) extra.push(I.topTitle);

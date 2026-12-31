@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 import ai_photos  # noqa: E402
 
 JPG = b"\xff\xd8\xff\xe0fakejpeg"
-CFG = {"openai_api_key": "sk-test"}
+CFG = {"openai_api_key": "sk-test", "openai_generate": True}
 
 
 class AiPhotosTests(unittest.TestCase):
@@ -30,36 +30,32 @@ class AiPhotosTests(unittest.TestCase):
         self.calls.append(text)
         return JPG
 
-    def test_first_call_makes_five_then_one_per_day(self):
-        out = ai_photos.photos("kix", cfg=CFG, folder=self.dir, gen=self.gen, today=time.strftime("%Y-%m-%d"))
-        self.assertEqual((len(out), len(self.calls)), (5, 5))
-        self.assertTrue(all(p["src"] == "ai" and p["url"].startswith("/api/ai_photo/KIX/") for p in out))
-        self.assertTrue(all("no brand logos" in t and "No text" in t for t in self.calls))
-        self.assertEqual(len(set(self.calls)), 5)  # 장면·시간대가 서로 달라요
-        # 같은 날 다시 부르면 새로 만들지 않아요
-        ai_photos.photos("KIX", cfg=CFG, folder=self.dir, gen=self.gen, today=time.strftime("%Y-%m-%d"))
-        self.assertEqual(len(self.calls), 5)
+    def test_off_by_default(self):
+        with self.assertRaises(LookupError):
+            ai_photos.photos("KIX", cfg={"openai_api_key": "sk-test"}, folder=self.dir, gen=self.gen)
+        self.assertEqual(self.calls, [])
 
-    def test_adds_one_on_a_new_day(self):
-        d = self.dir / "FUK"
-        d.mkdir(parents=True)
-        for i in range(5):
-            (d / f"20200101_0000000{i}_0.jpg").write_bytes(JPG)
-        old = time.time() - 3 * 86400
-        for p in d.iterdir():
-            import os
-            os.utime(p, (old, old))
-        out = ai_photos.photos("FUK", cfg=CFG, folder=self.dir, gen=self.gen, today=time.strftime("%Y-%m-%d"))
-        self.assertEqual((len(out), len(self.calls)), (6, 1))
-        self.assertTrue(out[0]["url"].split("/")[-1].startswith(time.strftime("%Y%m%d")))  # 새것 먼저
+    def test_one_new_per_video_until_pool_full_then_rotate(self):
+        cfg = {**CFG, "openai_pool_max": 3}
+        seen = []
+        for k in range(5):
+            out = ai_photos.photos("KIX", cfg=cfg, folder=self.dir, gen=self.gen, today="2027-01-05", now=1000 + k, want=2)
+            seen.append([p["url"].split("/")[-1] for p in out])
+        self.assertEqual(len(self.calls), 3)  # 영상마다 한 장씩, 세 장이 모이면 더 안 만들어요
+        self.assertTrue(all("no brand logos" in t for t in self.calls))
+        self.assertEqual(len(set(self.calls)), 3)  # 장면이 서로 달라요
+        self.assertEqual(len(seen[-1]), 3)
+        # 다 모인 뒤에는 오래 안 쓴 것부터: 4번째와 5번째 영상의 앞 두 장이 겹치지 않아요
+        self.assertTrue(set(seen[3][:2]).isdisjoint(seen[4][:1]) or seen[3][:2] != seen[4][:2])
+        used = json.loads((self.dir / "KIX" / "used.json").read_text())
+        self.assertEqual(len(used), 3)
 
     def test_daily_limit(self):
-        cfg = {**CFG, "openai_daily_max": 3}
-        out = ai_photos.photos("ICN", cfg=cfg, folder=self.dir, gen=self.gen, today="2027-01-05")
-        self.assertEqual(len(out), 3)
+        cfg = {**CFG, "openai_daily_max": 1}
+        ai_photos.photos("ICN", cfg=cfg, folder=self.dir, gen=self.gen, today="2027-01-05")
         with self.assertRaises(RuntimeError):  # 한도가 다 찼고 모아 둔 것도 없으면 → 화면이 Pexels 를 써요
             ai_photos.photos("PUS", cfg=cfg, folder=self.dir, gen=self.gen, today="2027-01-05")
-        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(len(self.calls), 1)
 
     def test_failures_give_back_quota_and_fall_back(self):
         def bad(key, text, cfg):

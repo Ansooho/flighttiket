@@ -296,11 +296,17 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   r = await S._getPhotos(row, px, 4, wiki, async () => [{ url: "/api/ai_photo/KIX/1.jpg", by: "OpenAI" }]);
   assert.deepStrictEqual([r.src, r.photos.length, r.kinds.sort()], ["both", 4, ["ai", "pexels"]]);
   let ac = S._credits(r.photos);
-  assert(ac.ai && ac.short.includes("AI image (OpenAI)") && ac.short.includes("Pexels: ") && !ac.short.includes("OpenAI,") && ac.long.includes("AI로 만든 이미지"), JSON.stringify(ac));
+  assert(ac.ai && ac.short.includes("AI image") && ac.short.includes("Pexels: ") && !ac.short.includes("OpenAI,") && ac.long.includes("AI로 만든 이미지"), JSON.stringify(ac));
   assert(S._credits(r.photos, true).long.includes("AIで生成"));
   r = await S._getPhotos(row, px, 4, wiki, async () => { throw new Error("OpenAI 키가 없어요"); });
   assert.deepStrictEqual([r.src, r.photos.length, r.aerr], ["pexels", 4, "OpenAI 키가 없어요"]);
   assert(!S._credits(r.photos).ai);
+  // 5-2) 직접 넣어 둔 사진(own)이 맨 먼저, 받은 순서 그대로. 모자라면 Pexels. AI 그림으로 보고 출처를 적어요
+  r = await S._getPhotos(row, px, 4, wiki, null, [1, 2, 3, 4, 5].map((i) => ({ url: `https://s/own/${i}.png` })));
+  assert.deepStrictEqual([r.src, r.photos.map((p) => p.url.slice(-5))], ["own", ["1.png", "2.png", "3.png", "4.png"]]);
+  r = await S._getPhotos(row, px, 4, wiki, null, [{ url: "https://s/own/1.png" }]);
+  assert.deepStrictEqual([r.src, r.kinds.sort()], ["both", ["own", "pexels"]]);
+  assert(S._credits(r.photos).ai);
   // 6) 둘 다 안 되면 사진 없이, 두 이유를 다 돌려줘요
   r = await S._getPhotos(row, undefined, 4, async () => { throw new Error("검색 오류 503"); });
   assert.strictEqual(r.photos.length, 0); assert(r.err && r.cerr === "검색 오류 503");

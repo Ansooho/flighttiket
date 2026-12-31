@@ -4,11 +4,12 @@
 쇼츠 배경을 OpenAI 이미지 모델(GPT Image)로 만들어요. 도착 도시마다 랜드마크가 보이는 세로 그림을 만들어 PC 에 모아 두고 다시 써요.
 
     python ai_photos.py --setup      # openai_setup.bat 이 부름: 복사해 둔 OpenAI API 키를 shorts_config.json 에 저장 (화면에는 앞뒤 몇 글자만)
-    python ai_photos.py --fill KIX   # (선택) 그 도시 그림을 미리 만들어 두기
+    python ai_photos.py --fill KIX   # (선택) 그 도시 그림을 한 장 더 만들어 두기 (돈이 들어요)
 
 - 키: shorts_config.json 의 openai_api_key (git 에 안 올라가요). GitHub 서버는 cloud_setup.bat 으로 옮긴 SHORTS_SECRETS 에서 받아요.
-- 모아 두는 곳: data/ai_photos/<도착 공항>/*.jpg. 처음엔 영상 하나 분량(5장)을 만들고, 그 뒤로는 하루에 도시마다 한 장만 새로 더해요.
-  그래서 매일 두 편 만들면 하루 두 장 정도만 새로 만들어요. 하루 최대 장수(openai_daily_max, 기본 20)를 넘으면 더 만들지 않아요.
+- 모아 두는 곳: data/ai_photos/<도착 공항>/*.jpg. 한 번에 많이 만들지 않고, 도시마다 10장(openai_pool_max)이 모일 때까지
+  영상 하나에 한 장(openai_new_per_video)씩만 새로 만들어요. 다 모이면 더 만들지 않고 오래 안 쓴 그림부터 돌려써요(used.json).
+  아직 다섯 장이 안 모인 도시는 남은 배경을 Pexels 사진으로 채워요. 하루 최대 장수(openai_daily_max, 기본 20)도 지켜요.
 - 키가 없거나 OpenAI 가 실패하면 예전처럼 Pexels·위키미디어 사진을 써요 (ui/shorts.js 의 getPhotos). 그래서 매일 자동 영상은 멈추지 않아요.
 - 그림에는 글자·상표·로고가 없게 해요 (글리코 간판 같은 상표를 AI 가 다시 그리면 수익 영상에 문제가 될 수 있어서).
 - 표준 라이브러리만 씁니다. 키 값은 화면과 기록에 내보내지 않아요.
@@ -18,6 +19,7 @@ import base64
 import getpass
 import json
 import re
+import secrets
 import sys
 import threading
 import time
@@ -34,8 +36,9 @@ API_URL = "https://api.openai.com/v1/images/generations"
 MODEL = "gpt-image-2.6-flare"  # OpenAI 가 빠른 생성용으로 권하는 모델. shorts_config.json 의 openai_image_model 로 바꿀 수 있어요
 SIZE = "1024x1536"             # 세로(2:3). 화면(9:16)에 꽉 차게 양옆만 조금 잘려요
 QUALITY = "medium"             # 1024x1536 medium 은 한 장 약 $0.03~0.04
-FIRST = 5                      # 처음 만드는 장수 (영상 하나가 쓰는 배경 수)
-POOL_MAX = 30                  # 도시마다 이만큼 모이면 더 만들지 않아요
+FIRST = 5                      # 영상 하나가 쓰는 배경 수
+POOL_MAX = 10                  # 도시마다 이만큼 모이면 더 만들지 않고 돌려써요 (shorts_config.json 의 openai_pool_max)
+NEW_PER_VIDEO = 1              # 모일 때까지 영상 하나에 새로 만드는 장수 (openai_new_per_video)
 DAILY_MAX = 20                 # 하루에 새로 만드는 최대 장수 (모든 도시 합)
 TIMEOUT = 150                  # 한 장 기다리는 최대 초
 
@@ -154,28 +157,44 @@ def generate(key: str, text: str, cfg: dict, opener=urllib.request.urlopen) -> b
     return data
 
 
-def photos(arr: str, want: int = FIRST, cfg: dict = None, folder: Path = None, gen=generate, today: str = None) -> list:
-    """그 도시 배경 그림 목록 [{url, by, link, src:"ai"}]. 모자라면 새로 만들어요.
+def _used_file(folder: Path, arr: str) -> Path:
+    return folder / arr / "used.json"
+
+
+def _rotate(have: list, used: dict, want: int, now: float) -> tuple:
+    """오래 안 쓴 그림부터 (안 쓴 새 그림이 맨 앞). 앞의 want 장은 지금 쓴 것으로 적어요."""
+    order = sorted(have, key=lambda p: (used.get(p.name, 0), -p.stat().st_mtime))
+    used = {p.name: used[p.name] for p in have if p.name in used}
+    for p in order[:want]:
+        used[p.name] = now
+    return order, used
+
+
+def photos(arr: str, want: int = FIRST, cfg: dict = None, folder: Path = None, gen=generate, today: str = None, now: float = None) -> list:
+    """그 도시 배경 그림 목록 [{url, by, link, src:"ai"}], 오래 안 쓴 것부터.
+    도시마다 openai_pool_max(기본 10)장이 모일 때까지 영상 하나에 openai_new_per_video(기본 1)장씩만 새로 만들고, 다 모이면 돌려써요.
+    아직 영상 한 편(5장)이 안 모였으면 남은 자리는 화면이 Pexels 사진으로 채워요.
     키가 없으면 LookupError, 모르는 공항이면 ValueError, 하나도 없고 만들지도 못하면 RuntimeError."""
     arr = str(arr or "").upper()
     if arr not in SCENES:
         raise ValueError("AI 배경을 만들 도시가 아니에요: " + arr[:5])
     cfg = config() if cfg is None else cfg
+    if cfg.get("openai_generate") is not True:
+        raise LookupError("AI 그림 만들기가 꺼져 있어요 (shorts_config.json 의 openai_generate)")
     key = key_of(cfg)
     if not key:
         raise LookupError("OpenAI 키가 없어요 (shorts_config.json 의 openai_api_key, openai_setup.bat)")
     folder = folder or POOL_DIR
     today = today or date.today().isoformat()
+    now = time.time() if now is None else now
     with _lock(arr):
         have = pool(arr, folder)
-        made_today = any(time.strftime("%Y-%m-%d", time.localtime(p.stat().st_mtime)) == today for p in have)
-        need = max(0, want - len(have))
-        if not need and not made_today and len(have) < int(cfg.get("openai_pool_max") or POOL_MAX):
-            need = 1  # 하루에 한 장씩 새 그림을 더해서 같은 그림만 반복되지 않게
-        need = _take(folder, min(need, FIRST), int(cfg.get("openai_daily_max") or DAILY_MAX), today)
+        room = max(0, int(cfg.get("openai_pool_max") or POOL_MAX) - len(have))
+        per = int(cfg.get("openai_new_per_video") if cfg.get("openai_new_per_video") is not None else NEW_PER_VIDEO)
+        need = _take(folder, max(0, min(room, per, FIRST)), int(cfg.get("openai_daily_max") or DAILY_MAX), today)
         err = ""
         if need:
-            start = len(list((folder / arr).glob("*.jpg"))) if (folder / arr).exists() else 0
+            start = len(have)
             texts = [prompt(arr, start + i) for i in range(need)]
             with ThreadPoolExecutor(max_workers=need) as ex:
                 results = list(ex.map(lambda t: _try(gen, key, t, cfg), texts))
@@ -183,7 +202,7 @@ def photos(arr: str, want: int = FIRST, cfg: dict = None, folder: Path = None, g
             ok = 0
             for i, (data, e) in enumerate(results):
                 if data:
-                    name = f"{today.replace('-', '')}_{int(time.time() * 1000) % 10**8:08d}_{i}.jpg"
+                    name = f"{today.replace('-', '')}_{int(time.time() * 1000) % 10**8:08d}{secrets.randbelow(100):02d}_{i}.jpg"
                     (folder / arr / name).write_bytes(data)
                     ok += 1
                 elif e and not err:
@@ -194,7 +213,17 @@ def photos(arr: str, want: int = FIRST, cfg: dict = None, folder: Path = None, g
             have = pool(arr, folder)
         if not have:
             raise RuntimeError(err or "AI 배경을 만들지 못했어요")
-        return [{"url": f"/api/ai_photo/{arr}/{p.name}", "by": "OpenAI", "link": "", "src": "ai"} for p in have]
+        try:
+            used = json.loads(_used_file(folder, arr).read_text(encoding="utf-8"))
+            used = used if isinstance(used, dict) else {}
+        except (OSError, ValueError):
+            used = {}
+        order, used = _rotate(have, used, want, now)
+        try:
+            _used_file(folder, arr).write_text(json.dumps(used), encoding="utf-8")
+        except OSError:
+            pass
+        return [{"url": f"/api/ai_photo/{arr}/{p.name}", "by": "OpenAI", "link": "", "src": "ai"} for p in order]
 
 
 def _try(gen, key, text, cfg):

@@ -68,7 +68,8 @@
     "voice": "",
     "presenter": "auto",
     "browser": "",
-    "instagram": true
+    "instagram": true,
+    "no_photo": "skip"
   },
   "db_upload_partial": false
 }
