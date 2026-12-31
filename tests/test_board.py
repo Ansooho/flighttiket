@@ -26,6 +26,7 @@ class BoardSharedTest(unittest.TestCase):
         """숙소 제휴 링크 설정(ui/affiliate.js)을 PC 화면, 폰 대시보드, 매일 자동 업로드 화면이 모두 읽어요."""
         self.assertIn('<script src="/affiliate.js"></script>', self.read("ui/index.html"))
         self.assertIn('<script src="/affiliate.js"></script>', self.read("ui/auto.html"))
+        self.assertIn('<script src="/affiliate.js"></script>', self.read("ui/laos.html"))
         self.assertIn('<script src="../ui/affiliate.js"></script>', self.read("japan/index.html"))
         import flight_ui
         self.assertEqual(flight_ui.STATIC_FILES["/affiliate.js"][0], "affiliate.js")

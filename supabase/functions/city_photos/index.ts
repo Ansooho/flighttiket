@@ -4,6 +4,7 @@
 // 요청 (POST):
 //   { action: "list", arr: "KIX" }            → { photos: [{ url, src:"own" }], count }   (앞 5장을 지금 쓴 것으로 적어요)
 //   { action: "counts" }                       → { cities: [{ arr, count }] }
+//   { action: "browse", arr: "KIX" }          → { photos: [{ url, name }], count }  (보관함 화면용, 쓴 것으로 적지 않아요, 최근 올린 것부터)
 //   { action: "upload", arr: "KIX", ext: "png" } → { path, token }  (화면이 이걸로 사진을 바로 올려요: storage.uploadToSignedUrl)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import DATA from "../_shared/ai_scenes.json" with { type: "json" };
@@ -37,6 +38,11 @@ Deno.serve(async (req) => {
       return json(200, { cities });
     }
     if (!CODES.includes(arr)) return json(400, { error: "모르는 공항이에요" });
+    if (action === "browse") {
+      const r = await st.list(arr, { limit: 1000, sortBy: { column: "created_at", order: "desc" } });
+      const list = r.error ? [] : (r.data || []).map((f) => f.name).filter((n) => EXT.test(n));
+      return json(200, { photos: list.map((n) => ({ url: st.getPublicUrl(`${arr}/${n}`).data.publicUrl, name: n })), count: list.length });
+    }
     if (action === "upload") {
       const ext = String(body.ext || "jpg").toLowerCase().replace("jpeg", "jpg");
       if (!["jpg", "png", "webp"].includes(ext)) return json(400, { error: "jpg, png, webp 사진만 올릴 수 있어요" });

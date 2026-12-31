@@ -40,7 +40,7 @@ window.SHORTS = (() => {
   const LEAD = 0.3, TAIL = 0.45; // 장면 시작 뒤 말 시작까지, 말 끝난 뒤 다음 장면까지 (초)
   const clamp = (x) => Math.min(1, Math.max(0, x)), ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
   const back = (x) => { x = clamp(x); return 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2); };
-  const AIR = { MM: "피치항공", LJ: "진에어", ZE: "이스타항공", "7C": "제주항공", BX: "에어부산", TW: "티웨이항공", RS: "에어서울", OZ: "아시아나항공", KE: "대한항공", RF: "에어로케이", JL: "일본항공", NH: "ANA", GK: "젯스타재팬", BC: "스카이마크" };
+  const AIR = { MM: "피치항공", LJ: "진에어", ZE: "이스타항공", "7C": "제주항공", BX: "에어부산", TW: "티웨이항공", RS: "에어서울", OZ: "아시아나항공", KE: "대한항공", RF: "에어로케이", JL: "일본항공", NH: "ANA", GK: "젯스타재팬", BC: "스카이마크", QV: "라오항공" };
   const LM = { UKB: "tower", HIJ: "castle", MYJ: "castle", KKJ: "castle", HND: "tower", KIX: "castle+tower", NGO: "castle", OKA: "castle", FUK: "tower", NRT: "tower" };
   // Pexels 검색어 (도착 공항별로 두 가지를 섞어서 장면마다 다른 분위기)
   const PHOTO_Q = {
@@ -54,11 +54,16 @@ window.SHORTS = (() => {
     // 일본 출발 -> 한국 도착 노선 (대시보드 '일본' 탭)
     ICN: ["Seoul street", "Seoul night"], GMP: ["Seoul street", "Seoul night"], PUS: ["Busan Haeundae", "Busan night"],
     TAE: ["Daegu Korea", "Daegu night"], CJJ: ["Cheongju Korea", "Korea countryside"],
+    // 인천 출발 -> 라오스 (라오스 화면)
+    VTE: ["Vientiane Laos", "Mekong sunset Laos"],
   };
   // 한국 공항에 도착하는 노선(일본 출발)이면 영상의 '일본 특가' 문구를 '한국행 특가'로 바꿔요
   const KOREA = ["ICN", "GMP", "PUS", "TAE", "CJJ"];
   const toKorea = (r) => !!r && KOREA.includes(r.arr);
-  const dealWord = (r) => (toKorea(r) ? "한국행" : "일본");
+  // 라오스 도착 노선(라오스 화면)이면 '라오스 특가'
+  const LAOS = ["VTE"];
+  const toLaos = (r) => !!r && LAOS.includes(r.arr);
+  const dealWord = (r) => (toKorea(r) ? "한국행" : toLaos(r) ? "라오스" : "일본");
   // ---------- 일본어 영상 (일본 출발 -> 한국 도착: 일본 시청자용) ----------
   // 나레이션·자막·화면 글자·유튜브 제목/설명을 일본어로, 가격은 엔화 환산(목안)과 원화를 같이 보여 줘요.
   const JA_CITY = { FUK: "福岡", KIX: "大阪", NRT: "東京", HND: "東京", CTS: "札幌", OKA: "沖縄", NGO: "名古屋", OIT: "大分", KMJ: "熊本",
@@ -1020,6 +1025,16 @@ window.SHORTS = (() => {
   STORY.HND = STORY.NRT;
   // 김포는 서울이라 인천과 같고, 시내 가는 길만 달라요
   STORY.GMP = { ...STORY.ICN, tips: ["地下鉄で ソウル市内まで|Gimpo Airport Station", ...STORY.ICN.tips.slice(1)] };
+  // 라오스 비엔티안 (인천 출발 직항, 라오스 화면). 한국어 영상이에요.
+  Object.assign(STORY, {
+    VTE: {
+      spots: ["황금 탑 파 탓 루앙|Pha That Luang", "빠뚜사이 개선문|Patuxai", "천 개의 불상 왓 시사켓|Wat Si Saket", "부다 파크 불상 공원|Buddha Park Vientiane", "메콩강 야시장|Vientiane night market", "호 파깨우 사원|Haw Phra Kaew"],
+      food: ["라오스 쌀국수 퍼|Lao noodle soup", "다진 고기 무침 랍|Larb", "쫄깃한 국수 카오 삐악 센|Khao piak sen", "파파야 샐러드 땀막훙|Papaya salad Laos", "라오스 바게트 샌드위치|Khao jee pate", "시원한 비어라오|Beerlao"],
+      course: ["메콩강 노을과 야시장|Mekong sunset Vientiane", "파 탓 루앙과 빠뚜사이|Patuxai", "왓 시사켓과 부다 파크|Buddha Park Vientiane"],
+      near: ["방비엥 블루라군|Blue Lagoon Vang Vieng", "방비엥 강 카약|Vang Vieng kayaking", "남응움 호수|Nam Ngum lake"],
+      tips: ["택시로 시내까지|Vientiane taxi", "라오스 돈 킵 현금|Lao kip banknotes", "라오스 커피 원두|Lao coffee beans"],
+    },
+  });
   // 이번 영상의 주제와 이야깃거리 세 가지. 목록에 없는 도시는 특가 영상(볼거리 장면 없이).
   function planOf(r, ja, turn) {
     const S = STORY[r.arr], keys = Object.keys(TOPICS), an = ja ? JA_CITY[r.arr] || r.an : r.an, n = r.nights;
@@ -1421,6 +1436,7 @@ window.SHORTS = (() => {
     ICN: ["Gyeongbokgung", "Myeongdong night", "N Seoul Tower"], GMP: ["Gyeongbokgung", "Myeongdong night", "N Seoul Tower"],
     PUS: ["Haeundae Beach", "Gamcheon Culture Village", "Gwangan Bridge night"], TAE: ["Daegu Korea", "Seomun Market Daegu", "Daegu E-World"],
     CJJ: ["Cheongju", "Sangdangsanseong", "Cheongnamdae"],
+    VTE: ["Pha That Luang", "Patuxai", "Wat Si Saket"],
   };
   const FREE_LIC = /^(cc0|public domain|pd[- ]|cc[- ]by(-sa)?[- ]\d)/i;
   const plain = (h) => String(h || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&[a-z#0-9]+;/gi, "").replace(/\s+/g, " ").trim();
@@ -1498,7 +1514,7 @@ window.SHORTS = (() => {
     if (photos.length >= want) { /* AI 그림으로 다 채웠어요 */ }
     else if (hook) {
       const need = want - photos.length, seen0 = new Set(photos.map((p) => p.url));
-      const qs = (PHOTO_Q[r.arr] && rot([...PHOTO_Q[r.arr], ...(WIKI_Q[r.arr] || [])], r.turn || 0).slice(0, 2)) || (toKorea(r) ? ["Korea travel", "Seoul street"] : [r.an_en || "Japan travel", "Japan street"]);
+      const qs = (PHOTO_Q[r.arr] && rot([...PHOTO_Q[r.arr], ...(WIKI_Q[r.arr] || [])], r.turn || 0).slice(0, 2)) || (toKorea(r) ? ["Korea travel", "Seoul street"] : toLaos(r) ? ["Laos travel", "Laos temple"] : [r.an_en || "Japan travel", "Japan street"]);
       const lists = await Promise.allSettled(qs.map((q) => hook(q)));
       const bad = lists.find((x) => x.status === "rejected");
       const picked = interleave(lists.map((x) => (x.status === "fulfilled" ? (x.value || []).filter((p) => !seen0.has(p.url)).map((p) => ({ ...p, src: "pexels" })) : [])), need + 3);
@@ -1509,7 +1525,7 @@ window.SHORTS = (() => {
     let cerr = "";
     if (photos.length < want) {
       try {
-        const qs = (WIKI_Q[r.arr] && rot(WIKI_Q[r.arr], r.turn || 0)) || (toKorea(r) ? ["Seoul night", "Korea street"] : ["Japan city night", "Japan street"]);
+        const qs = (WIKI_Q[r.arr] && rot(WIKI_Q[r.arr], r.turn || 0)) || (toKorea(r) ? ["Seoul night", "Korea street"] : toLaos(r) ? ["Laos temple", "Mekong Laos"] : ["Japan city night", "Japan street"]);
         const lists = await Promise.allSettled(qs.map((q) => fetchCommons(q)));
         const seen = new Set(photos.map((p) => p.url));
         const picked = interleave(lists.map((x, i) => (x.status === "fulfilled" ? nearest(x.value, qs[i], 12).filter((p) => !seen.has(p.url)) : [])), want - photos.length + 3);
@@ -1936,7 +1952,7 @@ window.SHORTS = (() => {
   document.getElementById("vclose").addEventListener("click", () => document.getElementById("vd").close());
   document.getElementById("vd").addEventListener("close", () => document.getElementById("vv").pause());
   // _draw/_info/_script/_caps 는 미리보기·점검용
-  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, _draw: draw, _whoFor: whoFor, _mouthAt: mouthAt, _envOf: envOf, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, _readVoice: readVoice, _nearest: nearest, _story: STORY, _topics: TOPICS, _angles: ANGLES, _topFmt: TOP_FMT, _newMix: newMix, _nextTurn: nextTurn, _bgm: bgm, _itemPhotos: getItemPhotos, _cover1: getCover, _coverFiles: coverFiles, _commonsOnce: commonsOnce, _commonsSearch: commonsSearch, _wiki: WIKI, _spokenStarts: spokenStarts, COVER };
+  return { make, readTts, voice: chosenVoice, VOICES, peersOf, toKorea, toLaos, _draw: draw, _whoFor: whoFor, _mouthAt: mouthAt, _envOf: envOf, _info: info, _script: script, _desc: descLines, _caps: (t, a, d) => chunksOf(wordsOf(t, a, d)), _capLines: capLines, _caption: caption, _getPhotos: getPhotos, _commonsPick: commonsPick, _credits: credits, _cover: cover, _midScenes: midScenes, _jpyRate: jpyRate, _jaVoice: jaVoice, _readVoice: readVoice, _nearest: nearest, _story: STORY, _topics: TOPICS, _angles: ANGLES, _topFmt: TOP_FMT, _newMix: newMix, _nextTurn: nextTurn, _bgm: bgm, _itemPhotos: getItemPhotos, _cover1: getCover, _coverFiles: coverFiles, _commonsOnce: commonsOnce, _commonsSearch: commonsSearch, _wiki: WIKI, _spokenStarts: spokenStarts, COVER };
 })();
 
 // ===== 유튜브에 올린 쇼츠 기록 (같은 항공권으로 영상을 두 번 만들지 않게) =====
@@ -2251,9 +2267,9 @@ window.REELS = uploadLog({
         `가는 날 ${r.dep_date}(${r.dwk}) · 오는 날 ${r.ret_date}(${r.rwk}) · ${r.nights}박 ${r.nights + 1}일`,
         `성인 1명 · 일반석 · 왕복 총액 기준. 가격은 수집 시점 기준이며 바뀔 수 있어요.`,
         ...(r.descExtra || []),
-        "", (sky ? "스카이스캐너에서 확인: " : "네이버 항공권에서 확인: ") + link, ...H.line, ...(r.credits ? ["", r.credits] : []), "", "#Shorts #" + (SHORTS.toKorea(r) ? "한국여행" : "일본여행") + " #항공권특가 #" + r.an + "여행",
+        "", (sky ? "스카이스캐너에서 확인: " : "네이버 항공권에서 확인: ") + link, ...H.line, ...(r.credits ? ["", r.credits] : []), "", "#Shorts #" + (SHORTS.toKorea(r) ? "한국여행" : SHORTS.toLaos(r) ? "라오스여행" : "일본여행") + " #항공권특가 #" + r.an + "여행",
       ].join("\n");
-      return { snippet: { title, description, tags: [SHORTS.toKorea(r) ? "한국여행" : "일본여행", "항공권", "특가", r.dn, r.an, "Shorts"], categoryId: "19", defaultLanguage: "ko", defaultAudioLanguage: "ko" },
+      return { snippet: { title, description, tags: [SHORTS.toKorea(r) ? "한국여행" : SHORTS.toLaos(r) ? "라오스여행" : "일본여행", "항공권", "특가", r.dn, r.an, "Shorts"], categoryId: "19", defaultLanguage: "ko", defaultAudioLanguage: "ko" },
         status: { privacyStatus: g("yt-priv").value, selfDeclaredMadeForKids: false, ...(r.ai ? { containsSyntheticMedia: true } : {}) } };
     }
 

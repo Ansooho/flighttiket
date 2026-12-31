@@ -53,9 +53,9 @@ button, input, select { font: inherit; color: inherit; }
   background: var(--panel); color: var(--ink); font-size: 18px; font-weight: 800;
 }
 .dir-tabs button small { font-size: 12.5px; font-weight: 500; color: var(--muted); }
-/* 라오스 직항 페이지로 가는 링크 (탭처럼 보이지만 새 창으로 laos.html 을 엶) */
+/* 나라 고르는 첫 화면(/)으로 가는 링크 (일본·라오스 화면 맨 왼쪽) */
 .dir-tabs a.tab-link {
-  flex: 0 1 220px; display: grid; gap: 2px; text-align: left; text-decoration: none;
+  flex: 0 0 auto; display: grid; gap: 2px; text-align: left; text-decoration: none;
   padding: 10px 16px; border: 1px dashed var(--line); border-radius: 12px;
   background: var(--panel); color: var(--ink); font-size: 18px; font-weight: 800;
 }
@@ -327,7 +327,13 @@ dialog#vd::backdrop { background: #0008; }
 .view-filter .chip[aria-checked="true"] { background: var(--board-ink); color: var(--board); border-color: var(--board-ink); }
 
 /* 주간 TOP 5 화면 (ui/top.js) */
-.shell[hidden], .top-view[hidden] { display: none; }
+.shell[hidden], .top-view[hidden], .board[hidden] { display: none; }
+/* 배경 사진 화면: 도시를 고르면 저장된 사진만 */
+.chip.none { color: var(--err); }
+#cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; padding: 16px 20px 20px; }
+#cp-grid a { display: block; }
+#cp-grid img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; background: var(--board-line); }
+#cp-grid p { margin: 0; color: var(--board-muted); font-size: 14px; }
 .top-view { display: grid; gap: 16px; max-width: 1280px; margin: 0 auto; padding: 24px 20px 48px; }
 .top-pick { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px 20px 4px; }
 .top-pick h1 { margin: 0 0 4px; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
@@ -351,3 +357,16 @@ dialog#vd::backdrop { background: #0008; }
   .top-row .f-price { grid-column: 3; }
   .top-row .f-open { grid-column: 3; grid-row: 2; }
 }
+
+/* ---------- 첫 화면: 나라 고르기 (ui/home.html) ---------- */
+.home { max-width: 760px; margin: 0 auto; padding: 56px 20px; }
+.home h1 { margin: 0 0 6px; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+.home .lede { margin: 0 0 24px; color: var(--muted); }
+.home-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; margin-bottom: 28px; }
+.home-pick a { display: grid; gap: 4px; padding: 22px 20px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel);
+  color: var(--ink); text-decoration: none; }
+.home-pick a:hover { border-color: var(--ink); }
+.home-pick .flag { font-size: 34px; line-height: 1; }
+.home-pick b { font-size: 22px; font-weight: 800; }
+.home-pick small { color: var(--muted); font-size: 13px; }
+.home .quit { position: static; }

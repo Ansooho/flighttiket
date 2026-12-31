@@ -45,10 +45,14 @@ SAME_CITY = {"HND": "NRT", "GMP": "ICN"}
 NAMES = {"NRT": "도쿄", "ICN": "서울"}
 
 
+# 라오스 화면의 배경 사진 도시 (laos_flights.py 의 도착 공항과 같아요)
+LAOS = {"VTE": "비엔티안"}
+
+
 def cities() -> dict:
-    """공항 코드 -> 도시 이름 (일본 + 한국)."""
+    """공항 코드 -> 도시 이름 (일본 + 한국 + 라오스)."""
     d = flight_settings.DEFAULTS
-    return {**d["japan_airports"], **d["domestic_airports"]}
+    return {**d["japan_airports"], **d["domestic_airports"], **LAOS}
 
 
 def pool_of(arr: str) -> str:
@@ -222,11 +226,13 @@ def photos(arr: str, want: int = WANT, st=None, use=True, now: float = None) -> 
     return {"photos": [{"url": u, "by": "", "link": "", "src": "own"} for u in urls], "city": pools()[arr], "count": len(urls)}
 
 
-def counts(st=None) -> list:
-    """[{arr, city, count, folder}] 도시마다 몇 장인지."""
+def counts(st=None, country: str = "japan") -> list:
+    """[{arr, city, count, folder}] 도시마다 몇 장인지. country="japan" 은 일본·한국 도시(예전과 같음), "laos" 는 라오스 도시."""
     st = store() if st is None else st
     out = []
     for arr, city in pools().items():
+        if (arr in LAOS) != (country == "laos"):
+            continue
         try:
             n = photos(arr, st=st, use=False)["count"]
         except Exception:
