@@ -381,15 +381,66 @@
     onMoneyChange();
   }
   function selectTab(name) { document.querySelectorAll(".dir-tabs [role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.dir === name))); }
-  function showTop(on) { // "TOP 5 영상" 탭이면 검색 화면 대신 ui/top.js 의 화면
-    document.querySelector(".shell").hidden = on; $("top-view").hidden = !on;
+  /* ---------- 배경 사진 화면: 도시를 고르면 저장된 사진만 (city_photos.py) ---------- */
+  const CP_KR = new Set(["ICN", "GMP", "PUS", "TAE", "CJJ"]);
+  let cpArr = store.get("flightui.cpArr") || "", cpCities = [];
+  function cpChips() {
+    $("cp-jp").textContent = ""; $("cp-kr").textContent = "";
+    for (const c of cpCities) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.dataset.arr = c.arr;
+      b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(c.arr === cpArr));
+      b.textContent = `${c.city} ${c.count}장`; b.title = `${c.city}(${c.arr})`;
+      if (!c.count) b.classList.add("none");
+      b.addEventListener("click", () => cpShow(c.arr));
+      $(CP_KR.has(c.arr) ? "cp-kr" : "cp-jp").append(b);
+    }
+  }
+  async function cpOpen() {
+    $("cp-count").textContent = " 도시별 장수 불러오는 중...";
+    try {
+      cpCities = (await api("/api/city_photos/counts")).cities || [];
+      const none = cpCities.filter((c) => !c.count).length;
+      $("cp-count").textContent = none ? ` 빨간색은 사진이 없는 도시 (${none}곳)` : "";
+      cpChips();
+      if (cpCities.some((c) => c.arr === cpArr)) cpShow(cpArr);
+    } catch (e) { $("cp-count").textContent = " 장수를 불러오지 못했어요: " + e.message; }
+  }
+  async function cpShow(arr) { // 보기만 해요 (peek=1: 영상에 쓴 것으로 적지 않아요)
+    cpArr = arr; store.set("flightui.cpArr", arr);
+    document.querySelectorAll("#photo-view .chip").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.arr === arr)));
+    const c = cpCities.find((x) => x.arr === arr) || { city: arr, folder: "" };
+    const grid = $("cp-grid");
+    $("cp-city-box").hidden = false; grid.textContent = "";
+    $("cp-head").textContent = `${c.city} 사진 불러오는 중...`;
+    $("cp-sub").textContent = c.folder ? `PC 폴더: ${c.folder}` : "";
+    try {
+      const list = (await api("/api/city_photos?" + new URLSearchParams({ arr, peek: "1" }))).photos || [];
+      if (cpArr !== arr) return; // 그 사이 다른 도시를 눌렀어요
+      $("cp-head").textContent = `${c.city} · ${list.length}장`;
+      if (!list.length) {
+        const p = document.createElement("p"); p.textContent = "아직 저장된 사진이 없어요. 폴더 열기를 눌러 사진을 넣거나 폰 대시보드에서 올려 주세요.";
+        return grid.append(p);
+      }
+      list.forEach((ph, i) => {
+        const a = document.createElement("a"); a.href = ph.url; a.target = "_blank"; a.rel = "noopener"; a.title = "크게 보기";
+        const img = document.createElement("img"); img.src = ph.url; img.loading = "lazy"; img.alt = `${c.city} 배경 사진 ${i + 1}`;
+        a.append(img); grid.append(a);
+      });
+    } catch (e) { if (cpArr === arr) $("cp-head").textContent = `${c.city} 사진을 불러오지 못했어요: ${e.message}`; }
+  }
+  function showView(name) { // "search" 검색 화면 / "top" ui/top.js 의 TOP 5 화면 / "photos" 배경 사진 화면
+    document.querySelector(".shell").hidden = name !== "search";
+    $("top-view").hidden = name !== "top"; $("photo-view").hidden = name !== "photos";
   }
   function switchDir(next) {
+    const wasTop = !$("top-view").hidden, wasPhotos = !$("photo-view").hidden;
+    if (wasTop && next !== "top") TOP.close();
     if (next === "top") {
-      selectTab("top"); showTop(true);
+      selectTab("top"); showView("top");
       return TOP.open({ api, make: ytMake, hooks: videoHooks, dir, insecure: () => $("insecure-ssl").checked });
     }
-    if (!$("top-view").hidden) { TOP.close(); showTop(false); selectTab(dir); loadResults(); }
+    if (next === "photos") { selectTab("photos"); showView("photos"); return cpOpen(); }
+    if (wasTop || wasPhotos) { showView("search"); selectTab(dir); if (wasTop) loadResults(); }
     if (next === dir) return;
     persist();
     dir = next; store.set("flightui.dir", dir);
@@ -419,22 +470,7 @@
     $("only-ok").addEventListener("change", renderBoard);
     $("sort").addEventListener("change", renderBoard);
     $("csv").addEventListener("click", downloadCsv);
-    // 배경 사진: 도시별 장수, 누르면 그 도시 폴더 열기 (city_photos.py)
-    $("cp").addEventListener("toggle", async () => {
-      if (!$("cp").open) return;
-      const box = $("cp-list"); box.textContent = "불러오는 중...";
-      try {
-        const res = await fetch("/api/city_photos/counts"), j = await res.json();
-        box.textContent = "";
-        for (const c of j.cities || []) {
-          const b = document.createElement("button"); b.type = "button";
-          b.textContent = `${c.city}(${c.arr}) ${c.count}장`; if (!c.count) b.style.color = "#c0392b";
-          b.title = c.folder + " 폴더 열기";
-          b.addEventListener("click", () => api("/api/city_photos/open", { arr: c.arr }).catch(() => {}));
-          box.append(b);
-        }
-      } catch (e) { box.textContent = "장수를 불러오지 못했어요: " + e.message; }
-    });
+    $("cp-open").addEventListener("click", () => { if (cpArr) api("/api/city_photos/open", { arr: cpArr }).catch(() => {}); });
     $("form").addEventListener("submit", (e) => { e.preventDefault(); startSearch(); });
     $("stop").addEventListener("click", async () => { try { await api("/api/stop", {}); } catch {} schedule(300); });
     $("quit").addEventListener("click", quitProgram);

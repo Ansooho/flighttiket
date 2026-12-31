@@ -41,10 +41,17 @@ a.sky { display: block; font-size: 12px; margin-top: 2px; }
 #yt-recent ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
 #yt-recent li.bad { color: #e5533d; }
 #yt-recent a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#cp { margin: 0 0 12px; font-size: 13px; display: grid; gap: 8px; }
-#cp-list { display: flex; flex-wrap: wrap; gap: 6px; }
-#cp-list span { padding: 2px 8px; border-radius: 10px; background: #8881; }
-#cp-list span.none { color: #e5533d; }
+/* 배경 사진 화면: 누르면 검색 조건·결과는 숨기고 도시별로 저장된 사진만 보여요 */
+#cp { margin: 0 0 12px; font-size: 13px; display: grid; gap: 12px; }
+#app:not(.photos) #cp { display: none; }
+#cp p { margin: 0; }
+.cp-group { display: grid; gap: 6px; }
+.chip.none { color: #e5533d; }
+#cp-head { font-size: 16px; margin: 4px 0 0; }
+#cp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+#cp-grid a { display: block; }
+#cp-grid img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; background: #8882; }
+.cp-add { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 /* 맨 위 한국/일본 탭 */
 .tabs { display: flex; gap: 8px; margin: 0 0 14px; }
 .tabs button { flex: 1; display: grid; gap: 1px; text-align: left; font-size: 17px; font-weight: 800; padding: 8px 12px; border-radius: 12px; }
@@ -62,6 +69,8 @@ a.up-badge.ig-badge { background: #e1306c; color: #fff; }
 a.up-badge.ig-badge.up-old { background: transparent; color: #c13584; border: 1px solid #e1306c; }
 button.mk.again { opacity: .7; border-style: dashed; }
 td.mkc { text-align: right; }
+/* 배경 사진 화면에서는 검색 조건·결과를 숨겨요 (맨 끝에 둬서 다른 규칙보다 앞서요) */
+#app.photos > :not(h1):not(#top-bar):not(#cp), #app.photos #yt-recent-btn { display: none; }
 </style>
 </head>
 <body>
@@ -81,13 +90,19 @@ td.mkc { text-align: right; }
     <button type="button" role="tab" data-dir="jp" aria-selected="false">일본<small>일본 출발 → 한국 도착</small></button>
   </div>
   <h1><span id="title">일본 항공권 최저가</span> <button id="logout" style="float:right;font-size:13px">로그아웃</button></h1>
-  <div class="bar"><button type="button" id="cp-btn" title="쇼츠 배경으로 쓸 도시별 사진(ChatGPT 등으로 만든 그림)을 올리고, 도시마다 몇 장인지 봐요">🖼 배경 사진</button> <button type="button" id="yt-recent-btn" title="지금 보는 탭(한국/일본) 언어의 유튜브 채널에 최근 올라간 쇼츠(PC 자동 업로드 포함)가 공개로 잘 올라갔는지 봐요">📺 올린 쇼츠 확인</button></div>
+  <div class="bar" id="top-bar"><button type="button" id="cp-btn" title="쇼츠 배경으로 쓸 도시별 사진(ChatGPT 등으로 만든 그림)을 올리고, 도시마다 몇 장인지 봐요">🖼 배경 사진</button> <button type="button" id="yt-recent-btn" title="지금 보는 탭(한국/일본) 언어의 유튜브 채널에 최근 올라간 쇼츠(PC 자동 업로드 포함)가 공개로 잘 올라갔는지 봐요">📺 올린 쇼츠 확인</button></div>
   <div id="yt-recent" hidden></div>
-  <div id="cp" hidden>
-    <div>쇼츠 배경으로 쓸 사진을 도시별로 올려 두면 영상마다 번갈아 써요. PC의 배경사진 폴더에 넣은 사진과 같은 곳에 모여요.</div>
-    <div><select id="cp-city" aria-label="도시"></select> <input id="cp-file" type="file" accept="image/jpeg,image/png,image/webp" multiple> <button type="button" id="cp-up">올리기</button></div>
-    <div id="cp-msg" class="muted"></div>
-    <div id="cp-list"></div>
+  <div id="cp">
+    <p class="muted">도시를 고르면 그 도시에 저장된 쇼츠 배경 사진이 보여요. 영상마다 이 중에서 무작위로 골라 써요. PC의 배경사진 폴더에 넣은 사진도 여기에 모여요.</p>
+    <div class="cp-group"><b>일본 도시</b><div class="chips" id="cp-jp" role="radiogroup" aria-label="일본 도시"></div></div>
+    <div class="cp-group"><b>한국 도시</b><div class="chips" id="cp-kr" role="radiogroup" aria-label="한국 도시"></div></div>
+    <div id="cp-count" class="muted"></div>
+    <div id="cp-city-box" hidden>
+      <h2 id="cp-head"></h2>
+      <div id="cp-grid"></div>
+      <div class="cp-add"><input id="cp-file" type="file" accept="image/jpeg,image/png,image/webp" multiple> <button type="button" id="cp-up">이 도시에 올리기</button></div>
+      <div id="cp-msg" class="muted"></div>
+    </div>
   </div>
   <fieldset><legend>출발 공항</legend><div class="chips" id="chips-dep" role="group" aria-label="출발 공항"></div></fieldset>
   <fieldset><legend>도착 공항</legend><div class="chips" id="chips-arr" role="group" aria-label="도착 공항"></div></fieldset>
@@ -497,36 +512,78 @@ async function cityCall(body) {
 const cityPhotos = (arr) => cityCall({ action: "list", arr }).then((j) => ({ ...j, city: AP[arr] || arr }));
 const CP_NAME = { NRT: "도쿄", ICN: "서울" };
 const CP_CODES = ["FUK", "KIX", "NRT", "CTS", "OKA", "NGO", "OIT", "KMJ", "UKB", "HIJ", "FSZ", "MYJ", "TAK", "KOJ", "KKJ", "SDJ", "HSG", "YGJ", "ICN", "PUS", "TAE", "CJJ"]; // 하네다·김포는 나리타(도쿄)·인천(서울)과 같이 써요
+const CP_KR = new Set(["ICN", "PUS", "TAE", "CJJ"]);
+const cpName = (a) => CP_NAME[a] || AP[a] || a;
+let cpArr = "", cpCounts = {};
+try { cpArr = localStorage.getItem("cp.arr") || ""; } catch {}
+if (!CP_CODES.includes(cpArr)) cpArr = "";
+function cpChips() { // 도시 버튼 (장수는 불러오는 대로 붙여요)
+  $("cp-jp").textContent = ""; $("cp-kr").textContent = "";
+  for (const a of CP_CODES) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.dataset.arr = a;
+    b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(a === cpArr));
+    const n = cpCounts[a];
+    b.textContent = n === undefined ? cpName(a) : `${cpName(a)} ${n}장`;
+    if (n === 0) b.classList.add("none");
+    b.addEventListener("click", () => cpShow(a));
+    $(CP_KR.has(a) ? "cp-kr" : "cp-jp").append(b);
+  }
+}
 async function cpRefresh() {
-  const box = $("cp-list"); box.textContent = "도시별 장수 불러오는 중...";
+  const info = $("cp-count"); info.textContent = "도시별 장수 불러오는 중...";
   try {
     const { cities } = await cityCall({ action: "counts" });
-    box.textContent = "";
-    for (const c of cities) {
-      const t = document.createElement("span"); t.textContent = `${CP_NAME[c.arr] || AP[c.arr] || c.arr}(${c.arr}) ${c.count}장`;
-      if (!c.count) t.className = "none";
-      box.append(t);
-    }
-  } catch (e) { box.textContent = e.message; }
+    cpCounts = Object.fromEntries(cities.map((c) => [c.arr, c.count]));
+    const none = cities.filter((c) => !c.count).length;
+    info.textContent = none ? `사진이 없는 도시 ${none}곳은 빨간색이에요.` : "";
+    cpChips();
+  } catch (e) { info.textContent = e.message; }
+}
+async function cpShow(arr, keepMsg) { // 고른 도시에 저장된 사진 (보기만 해요. 영상에 쓴 것으로 적지 않아요)
+  cpArr = arr; try { localStorage.setItem("cp.arr", arr); } catch {}
+  document.querySelectorAll("#cp .chip").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.arr === arr)));
+  const box = $("cp-city-box"), grid = $("cp-grid"), head = $("cp-head");
+  box.hidden = false; if (!keepMsg) $("cp-msg").textContent = "";
+  head.textContent = `${cpName(arr)}(${arr}) 사진 불러오는 중...`; grid.textContent = "";
+  try {
+    const j = await cityCall({ action: "browse", arr });
+    if (cpArr !== arr) return; // 그 사이 다른 도시를 눌렀어요
+    const list = j.photos || [];
+    head.textContent = `${cpName(arr)}(${arr}) · ${list.length}장`;
+    if (!list.length) { grid.textContent = "아직 저장된 사진이 없어요. 아래에서 올려 주세요."; return; }
+    list.forEach((p, i) => {
+      const a = document.createElement("a"); a.href = p.url; a.target = "_blank"; a.rel = "noopener"; a.title = "크게 보기";
+      const img = document.createElement("img"); img.src = p.url; img.loading = "lazy"; img.alt = `${cpName(arr)} 배경 사진 ${i + 1}`;
+      a.append(img); grid.append(a);
+    });
+  } catch (e) { if (cpArr === arr) head.textContent = `${cpName(arr)}(${arr}) 사진을 불러오지 못했어요: ${e.message}`; }
+}
+function cpOpen(on) {
+  $("app").classList.toggle("photos", on);
+  $("cp-btn").textContent = on ? "← 항공권 화면으로" : "🖼 배경 사진";
+  if (!on) return;
+  window.scrollTo(0, 0); cpChips(); cpRefresh();
+  if (cpArr) cpShow(cpArr);
 }
 async function cpUpload() {
-  const arr = $("cp-city").value, files = [...$("cp-file").files], msg = $("cp-msg");
+  const arr = cpArr, files = [...$("cp-file").files], msg = $("cp-msg");
+  if (!arr) { msg.textContent = "도시를 먼저 골라 주세요."; return; }
   if (!files.length) { msg.textContent = "올릴 사진을 먼저 골라 주세요."; return; }
   $("cp-up").disabled = true; let ok = 0;
   try {
     for (const f of files) {
       if (f.size > 10 * 1024 * 1024) { msg.textContent = `${f.name}: 10MB보다 커서 건너뛰었어요`; continue; }
-      msg.textContent = `${AP[arr]}(${arr})에 올리는 중... ${ok + 1}/${files.length}`;
+      msg.textContent = `${cpName(arr)}(${arr})에 올리는 중... ${ok + 1}/${files.length}`;
       const ext = (f.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
       const t = await cityCall({ action: "upload", arr, ext });
       const up = await sb.storage.from("city-photos").uploadToSignedUrl(t.path, t.token, f, { contentType: f.type || "image/jpeg" });
       if (up.error) throw new Error(up.error.message);
       ok++;
     }
-    msg.textContent = `${AP[arr]}(${arr})에 ${ok}장 올렸어요. 다음 영상부터 번갈아 써요.`;
+    msg.textContent = `${cpName(arr)}(${arr})에 ${ok}장 올렸어요. 다음 영상부터 번갈아 써요.`;
     $("cp-file").value = "";
   } catch (e) { msg.textContent = `${ok}장 올리고 멈췄어요: ${e.message}`; }
-  finally { $("cp-up").disabled = false; cpRefresh(); }
+  finally { $("cp-up").disabled = false; cpRefresh(); cpShow(arr, true); }
 }
 async function aiPhotos(arr) {
   const { data: { session } } = await sb.auth.getSession();
@@ -582,8 +639,7 @@ async function showRecent() {
   finally { btn.disabled = false; }
 }
 $("yt-recent-btn").addEventListener("click", showRecent);
-$("cp-city").append(...CP_CODES.map((a) => new Option(`${CP_NAME[a] || AP[a] || a}(${a})`, a)));
-$("cp-btn").addEventListener("click", () => { const b = $("cp"); b.hidden = !b.hidden; if (!b.hidden) cpRefresh(); });
+$("cp-btn").addEventListener("click", () => cpOpen(!$("app").classList.contains("photos")));
 $("cp-up").addEventListener("click", cpUpload);
 
 boot();

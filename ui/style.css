@@ -327,7 +327,13 @@ dialog#vd::backdrop { background: #0008; }
 .view-filter .chip[aria-checked="true"] { background: var(--board-ink); color: var(--board); border-color: var(--board-ink); }
 
 /* 주간 TOP 5 화면 (ui/top.js) */
-.shell[hidden], .top-view[hidden] { display: none; }
+.shell[hidden], .top-view[hidden], .board[hidden] { display: none; }
+/* 배경 사진 화면: 도시를 고르면 저장된 사진만 */
+.chip.none { color: var(--err); }
+#cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; padding: 16px 20px 20px; }
+#cp-grid a { display: block; }
+#cp-grid img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; background: var(--board-line); }
+#cp-grid p { margin: 0; color: var(--board-muted); font-size: 14px; }
 .top-view { display: grid; gap: 16px; max-width: 1280px; margin: 0 auto; padding: 24px 20px 48px; }
 .top-pick { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px 20px 4px; }
 .top-pick h1 { margin: 0 0 4px; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }

@@ -11,6 +11,7 @@
   <button type="button" role="tab" id="tab-kr" data-dir="kr" aria-selected="true">한국<small>한국 출발 → 일본 도착</small></button>
   <button type="button" role="tab" id="tab-jp" data-dir="jp" aria-selected="false">일본<small>일본 출발 → 한국 도착</small></button>
   <button type="button" role="tab" id="tab-top" data-dir="top" aria-selected="false">TOP 5 영상<small>주별 순위 확인하고 올리기</small></button>
+  <button type="button" role="tab" id="tab-photos" data-dir="photos" aria-selected="false">🖼 배경 사진<small>도시별로 저장된 사진 보기</small></button>
   <a class="tab-link" href="https://ansooho.github.io/flighttiket/laos/" target="_blank" rel="noopener" title="새 창에서 라오스 직항 페이지를 열어요">라오스 ↗<small>인천 → 라오스 직항</small></a>
 </nav>
 <div class="shell">
@@ -87,10 +88,6 @@
 
   <main class="main">
     <p id="update-note" role="alert" hidden style="margin:0 0 14px;padding:12px 16px;border-radius:12px;background:#fff3cd;color:#5c4400;font-size:14px"></p>
-    <details id="cp" style="margin:0 0 14px;font-size:14px"><summary>🖼 배경 사진 (도시별 장수)</summary>
-      <p style="margin:8px 0">ChatGPT 등으로 만든 사진을 저장소 폴더의 <b>배경사진\도시</b> 폴더에 넣으면 다음 영상부터 번갈아 써요. 도시를 누르면 그 폴더가 열려요. 폰 대시보드에서 올린 사진도 같이 셉니다.</p>
-      <div id="cp-list" style="display:flex;flex-wrap:wrap;gap:6px"></div>
-    </details>
     <section class="status" aria-live="polite">
       <div class="status-top">
         <span class="status-msg" id="status-msg">조건을 고르고 검색을 시작하세요.</span>
@@ -160,6 +157,22 @@
         <button type="button" class="go" id="top-make">영상 만들기</button>
       </div>
     </div>
+  </section>
+</main>
+
+<main class="top-view" id="photo-view" hidden>
+  <section class="top-pick">
+    <h1>배경 사진</h1>
+    <p class="lede">도시를 고르면 그 도시에 저장된 쇼츠 배경 사진이 보여요. 영상마다 이 중에서 무작위로 골라 써요. 사진을 더 넣으려면 그 도시 폴더(저장소의 <b>배경사진\도시</b>)에 넣거나 폰 대시보드에서 올려요.</p>
+    <fieldset><legend>일본 도시</legend><div class="chips" id="cp-jp" role="radiogroup" aria-label="일본 도시"></div></fieldset>
+    <fieldset><legend>한국 도시<span class="hint" id="cp-count"></span></legend><div class="chips" id="cp-kr" role="radiogroup" aria-label="한국 도시"></div></fieldset>
+  </section>
+  <section class="board cp-board" id="cp-city-box" aria-label="저장된 사진" hidden>
+    <div class="board-head">
+      <div><div class="board-title" id="cp-head"></div><div class="board-sub" id="cp-sub"></div></div>
+      <button type="button" class="f-open" id="cp-open">폴더 열기</button>
+    </div>
+    <div id="cp-grid"></div>
   </section>
 </main>
 
