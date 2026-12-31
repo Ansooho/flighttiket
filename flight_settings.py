@@ -108,6 +108,7 @@ DEFAULTS = {
         "browser": "",              # 영상을 만들 크롬/엣지 실행 파일 경로. 비우면 알아서 찾아요
         "instagram": True,          # 한국어 영상을 인스타그램 릴스에도 올려요 (instagram_setup.bat 을 한 번 해야 올라가요)
         "no_photo": "skip",         # 그 도시 배경 사진(배경사진 폴더·대시보드에서 넣은 것)이 없을 때: "skip" 안 만들고 알림, "pexels" 예전 사진으로 만들기
+        "laos": True,               # 라오스(인천 -> 비엔티안) 최저가 쇼츠도 하루 하나 만들어 올려요 (한국어 채널·인스타그램)
     },
     # Supabase price_history 에 partial(boolean) 열을 직접 만들었을 때만 true 로 바꾸세요.
     # false 면 부분 결과 표시는 올리지 않습니다(열이 없는 테이블에 보내면 업로드가 실패하므로).
@@ -262,6 +263,7 @@ def _check_auto_shorts(raw, base):
         "browser": lambda v: v.strip() if isinstance(v, str) else None,
         "instagram": lambda v: v if isinstance(v, bool) else None,
         "no_photo": lambda v: v if v in ("pexels", "skip") else None,
+        "laos": lambda v: v if isinstance(v, bool) else None,
     }
     for k, v in raw.items():
         if k.startswith("_"):

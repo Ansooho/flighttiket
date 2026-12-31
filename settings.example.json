@@ -69,7 +69,8 @@
     "presenter": "auto",
     "browser": "",
     "instagram": true,
-    "no_photo": "skip"
+    "no_photo": "skip",
+    "laos": true
   },
   "db_upload_partial": false
 }

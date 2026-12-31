@@ -133,7 +133,7 @@ class CityPhotosTests(unittest.TestCase):
         self.assertNotIn("HND", rows)
         self.assertNotIn("GMP", rows)
         total = sum(r[1] for r in rows.values())
-        self.assertEqual(len(rows), 22)
+        self.assertEqual(len(rows), 23)  # 일본·한국 22곳 + 비엔티안
         made = cp.generate_all(cfg={"openai_api_key": "sk-x"}, st=st, gen=gen, out=lambda *_: None)
         self.assertEqual((made, n[0]), (total, total))
         self.assertTrue(all(c["count"] >= 5 for c in cp.counts(st=st)))
