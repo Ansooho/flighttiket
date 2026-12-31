@@ -42,7 +42,7 @@ const texts = S._script(row, I);
 assert.strictEqual(texts.length, 5); assert(texts.every((t) => typeof t === "string" && t.length > 5), texts);
 assert(texts[0].includes("19만 8천 원") && texts[0].includes("24퍼센트"), texts[0]);
 assert(texts[1].includes("26만 원") && texts[1].includes("6만 2천 원") && texts[1].includes("12만 4천 원"), texts[1]);
-assert(texts[2].includes("4개 날짜") && texts[2].includes("제일 싸요") && texts[2].includes("5만 2천 원"), texts[2]);
+assert(texts[2].includes("4개 날짜") && texts[2].includes("제일 저렴해요") && texts[2].includes("5만 2천 원"), texts[2]);
 assert(texts[3].startsWith("제주항공 직항으로"), texts[3]); assert(texts[4].includes("구독"), texts[4]);
 assert(!texts.join(" ").includes("도톤보리"), "가격 비교 영상에 도시 소개가 있음");
 assert(S._desc(row, I).some((l) => l.includes("62,000원(24%)")), S._desc(row, I));
@@ -86,14 +86,14 @@ assert.deepStrictEqual(S.peersOf([...mkRows([300000, 310000]), ...mkRows([320000
   for (let turn = 0; turn < 10; turn++) for (const b of [bad, { ...bad, arr: "KIX", topic: "avg" }]) {
     const i = S._info({ ...b, turn }, null), t = S._script({ ...b, turn }, i).join(" ");
     assert.deepStrictEqual(i.scenes, ["hook", "compare", "dates", "end"]); assert.strictEqual(i.claim, ""); assert(!i.cmp[0].good);
-    assert(t.includes("1월 13일, 21만 원") && t.includes("9만 원 비싸니") && !/싸요|아껴|최저가/.test(t), t);
+    assert(t.includes("1월 13일, 21만 원") && t.includes("9만 원 비싸니") && !/싸요|저렴해요|아껴|최저가/.test(t), t);
   }
 }
 const durs = I.scenes.map(() => 3.8);
 
 // 1) 첫 화면(표지)에는 도시·가격·날짜가 처음부터 다 그려져요
 calls.length = 0; S._draw(ctx, row, I, 0, durs, { photos: [{ img }], caps: [] });
-for (const want of ["인천 → 오사카 왕복 ✈", "198,000", "왕복 총액", "01.15(금) ~ 01.18(월) · 3박4일", "▼ 12,000원 내림", "다른 날짜 평균보다 62,000원 싸요"]) assert(calls.includes(want), "표지에 없음: " + want);
+for (const want of ["인천 → 오사카 왕복 ✈", "198,000", "왕복 총액", "01.15(금) ~ 01.18(월) · 3박4일", "▼ 12,000원 내림", "다른 날짜 평균보다 62,000원 저렴해요"]) assert(calls.includes(want), "표지에 없음: " + want);
 // 1-0) 첫 1초(표지 → 훅): 노선과 진짜 가격이 매 순간 크게 보이고, 부풀린 가격이나 하얀 번쩍임으로 가려지지 않아요
 let flashes = 0;
 ctx.fillRect = () => { if (String(ctx.fillStyle).startsWith("rgba(255,255,255")) flashes++; };
@@ -110,7 +110,7 @@ delete ctx.fillRect;
 S._draw(ctx, row, I, 0, durs, { photos: [] });
 calls.length = 0;
 for (let t = 0; t < S.COVER + 19; t += 0.25) S._draw(ctx, row, I, t, durs, { photos: [{ img }, { img }], caps: [], credit: "Photos · x" });
-for (const want of ["이 날짜", "다른 날짜 평균", "▼ 62,000원 (24%) 싸요", "4개 날짜 중 최저가!", "제주항공 7C1302", "구독하고 매일 일본 특가 받기"]) assert(calls.includes(want), "장면에 없음: " + want);
+for (const want of ["이 날짜", "다른 날짜 평균", "▼ 62,000원 (24%) 저렴해요", "4개 날짜 중 최저가!", "제주항공 7C1302", "구독하고 매일 일본 특가 받기"]) assert(calls.includes(want), "장면에 없음: " + want);
 
 // 1-0-1) 출발·도착 시각이 있으면 일정 장면과 설명란에 나오고, 없으면(예전 결과) 편명만 나와요
 for (const [base, out, inn, wants, desc] of [
@@ -472,7 +472,7 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
     // 어떤 출발일을 비교했는지 화면과 설명에 적어요
     const span = (d) => S._info({ ...tr, top_days: d }, null).span;
     assert.deepStrictEqual([span(["2027-01-18", "2027-01-19", "2027-01-20"]), span(["2027-01-18", "2027-01-24"]), span(["2027-01-19"])], ["01.18~01.20", "01.18~01.24 중 2일", "01.19"]);
-    assert(ti.topWhen.startsWith("01.15 출발 비교") && tm.description.includes("다른 날짜는 더 쌀 수 있어요"), ti.topWhen);
+    assert(ti.topWhen.startsWith("01.15 출발 비교") && tm.description.includes("다른 날짜는 더 저렴할 수 있어요"), ti.topWhen);
     assert(S._script(tr, S._info({ ...tr, top_theme: { kind: "month", month: 1, n: 0, dep: "PUS" } }, null))[0].includes("1월 부산 출발"));
     // 일본어
     const jt = [["FUK", "GMP", 98000], ["KIX", "PUS", 120000], ["NRT", "ICN", 150000]].map(([dep, arr, price]) => ({ ...jrow, dep, arr, price, scanned_at: "2026-12-16T09:00:00" }));
