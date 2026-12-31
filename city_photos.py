@@ -46,7 +46,7 @@ NAMES = {"NRT": "도쿄", "ICN": "서울"}
 
 
 # 라오스 화면의 배경 사진 도시 (laos_flights.py 의 도착 공항과 같아요)
-LAOS = {"VTE": "비엔티안", "LPQ": "루앙프라방", "PKZ": "팍세"}
+LAOS = {"VTE": "비엔티안"}
 
 
 def cities() -> dict:
