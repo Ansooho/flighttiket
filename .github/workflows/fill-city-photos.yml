@@ -35,6 +35,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: 프로그램 설치
+        run: pip install -q requests
       - name: 키 준비
         env:
           SHORTS_SECRETS: ${{ secrets.SHORTS_SECRETS }}
