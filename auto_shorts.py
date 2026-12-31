@@ -859,7 +859,7 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                 continue
             caption = ig.caption_of(res.get("meta") or {}) if ig_ready[d] else ""
             if not yt_ok:
-                if not post_reel(session, ig, name, what, res, caption, out):
+                if not post_reel(session, ig, name, what, res, caption, out, row):
                     code = 1
                 continue
             tok = toks[d]
@@ -906,7 +906,7 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
                 say(f"[{name}] 업로드 실패: {e}")
                 notify(f"쇼츠 업로드 실패 · {name}", f"{what}\n{e}\n영상은 PC의 data/auto_shorts/{out.name} 에 있어요.",
                        tags=["warning"], priority=4)
-            if ig_ready[d] and not post_reel(session, ig, name, what, res, caption, out):
+            if ig_ready[d] and not post_reel(session, ig, name, what, res, caption, out, row):
                 code = 1
     finally:
         srv.shutdown()
@@ -914,8 +914,8 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
     return code
 
 
-def post_reel(session, ig, name: str, what: str, res: dict, caption: str, out: Path) -> bool:
-    """만든 영상을 인스타그램 릴스로 올리고 알림. 잘 되면 True."""
+def post_reel(session, ig, name: str, what: str, res: dict, caption: str, out: Path, row: dict = None) -> bool:
+    """만든 영상을 인스타그램 릴스로 올리고 알림. 잘 되면 True. row 가 있으면 결과 표에 "인스타 올림" 으로 보이게 기록해요."""
     try:
         say(f"[{name}] 인스타그램 릴스로 올리는 중...")
         v = ig.publish(session, res["video"], caption, "kr", res.get("type") or "video/mp4", say=say)
@@ -925,6 +925,14 @@ def post_reel(session, ig, name: str, what: str, res: dict, caption: str, out: P
                tags=["warning"], priority=4)
         return False
     who = f"@{v['username']}" if v.get("username") else "인스타그램"
+    if row and v.get("id"):
+        try:  # 검색 화면·폰 대시보드 결과 표에 "📷 인스타 올림" 으로 보이게
+            ent = shorts_log.entry(row, str(v["id"]), "auto", "", f"@{v['username']}" if v.get("username") else "", v.get("permalink") or "")
+            note = shorts_log.record(ent, kind="instagram")["note"] if ent else ""
+            if note:
+                say(f"  (릴스 기록은 이 컴퓨터에만 남겼어요: {note})")
+        except Exception as e:
+            say(f"  (릴스 기록을 남기지 못했어요: {e})")
     say(f"[{name}] 릴스 올림 ({who}): {v.get('permalink') or v.get('id')}")
     notify(f"릴스 올렸어요 · {name}", f"{what}\n{who}" + (f" · {v['permalink']}" if v.get("permalink") else ""),
            click=v.get("permalink") or None, tags=["camera"])

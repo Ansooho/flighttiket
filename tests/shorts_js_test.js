@@ -568,6 +568,7 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
     const fresh = { ...row, dep_date: "2031-05-01", ret_date: "2031-05-04" };
     G.start(fresh); await tick(); G.finished({ type: "video/mp4" }, {}); await tick();
     assert.strictEqual(posts.length, 1); assert.strictEqual(posts[0].lang, "kr"); assert(posts[0].caption.includes("오사카"), posts[0].caption);
+    assert.strictEqual(window.REELS.find(fresh), null); // 미디어 ID 가 없으면 기록하지 않아요
     assert(el("ig-msg").innerHTML.includes("@hangari"), el("ig-msg").innerHTML);
     G.start(row); await tick(); G.finished({ type: "video/mp4" }, {}); await tick(); // row 는 같은 가격으로 이미 올림 (AUTO1)
     assert.strictEqual(posts.length, 1); assert.strictEqual(el("ig-up").hidden, false);
@@ -577,6 +578,24 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
     assert.strictEqual(posts.length, 1); assert(el("ig-msg").textContent.includes("WebM"), el("ig-msg").textContent);
     G.start(fresh); await tick(); G.finished({ type: "video/mp4" }, { silent: true }); await tick();
     assert.strictEqual(posts.length, 1); assert.strictEqual(el("ig-up").hidden, false);
+  }
+  // 인스타그램 릴스 기록 (REELS): 유튜브 기록과 따로, "📷 인스타 올림" 표시는 릴스 주소로 열려요
+  {
+    const R = window.REELS, saved3 = [];
+    await R.use({ how: "phone", load: async () => ({ uploads: [{ video_id: "1791", dep: "ICN", arr: "KIX", dep_date: "2027-01-15", ret_date: "2027-01-18", nights: 3,
+      price: 198000, how: "auto", channel: "@hangari", link: "https://www.instagram.com/reel/abc/", uploaded_at: "2026-12-31T05:40:00+09:00" }], note: "" }), save: async (e) => saved3.push(e) });
+    const h = R.find(row);
+    assert.strictEqual(h.video_id, "1791"); assert.strictEqual(h.same, true);
+    assert(R.label(h).startsWith("📷 인스타 올림 · ") && R.label(h).includes("자동"), R.label(h));
+    assert.strictEqual(R.url(h), "https://www.instagram.com/reel/abc/");
+    assert.strictEqual(R.url({ ...h, link: "https://evil.example/" }), "https://www.instagram.com/");
+    assert.strictEqual(window.UPLOADS.find({ ...row, dep_date: "2031-06-01" }), null);
+    const nr = { ...row, dep_date: "2031-06-01", ret_date: "2031-06-04" };
+    await R.add(nr, { id: "1792", username: "hangari", permalink: "https://www.instagram.com/reel/def/" });
+    assert.deepStrictEqual([saved3[0].video_id, saved3[0].how, saved3[0].channel, saved3[0].link], ["1792", "phone", "@hangari", "https://www.instagram.com/reel/def/"]);
+    assert.strictEqual(window.UPLOADS.find(nr), null); // 유튜브 기록에는 안 섞여요
+    assert(JSON.parse(mem2.ig_uploads).some((u) => u.id === "1792" && u.link));
+    let asked3 = ""; R.confirmAgain(nr, (m) => { asked3 = m; return true; }); assert(asked3.includes("인스타에 이미 올렸어요"), asked3);
   }
   console.log("ALL OK");
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -178,6 +178,9 @@
         rt.appendChild(up);
         if (window.UPLOADS.find(r).same) { a.textContent = "다시 만들기"; a.classList.add("f-again"); }
       }
+      // 인스타그램 릴스로도 올렸으면 "📷 인스타 올림" 링크를 하나 더 붙여요 (줄 색은 유튜브 기준 그대로)
+      const ig = window.REELS.badge(r);
+      if (ig) rt.appendChild(ig);
       a.addEventListener("click", () => { if (window.UPLOADS.confirmAgain(r)) makeShort(r); });
 
       el.append(d, rt, st, pr, a);
@@ -424,6 +427,13 @@
       load: () => api("/api/shorts_uploads"),
       save: (e) => api("/api/shorts_uploads", e),
     });
+    // 인스타그램 릴스로 올린 기록 (자동·PC·폰). 서버가 data/reels_uploads.json 과 Supabase 표 reels_uploads 를 합쳐 줘요.
+    window.REELS.onChange(() => { renderBoard(); showUploadNote(); });
+    window.REELS.use({
+      how: "pc",
+      load: () => api("/api/reels_uploads"),
+      save: (e) => api("/api/reels_uploads", e),
+    });
     // 인스타그램 릴스: 이 PC 의 flight_ui.py 가 올려요 (instagram_upload.py, 처음 한 번 instagram_setup.bat)
     window.IG.use({
       accounts: () => api("/api/instagram"),
@@ -439,10 +449,10 @@
       },
     });
     // 새벽 자동 업로드 뒤에 화면을 다시 볼 때 표시가 새로 붙게
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) { window.UPLOADS.refresh(); loadResults(); } });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { window.UPLOADS.refresh(); window.REELS.refresh(); loadResults(); } });
   }
   function showUploadNote() {
-    const n = window.UPLOADS.note(), el = $("up-note");
+    const n = [window.UPLOADS.note(), window.REELS.note()].filter(Boolean).join(" · "), el = $("up-note");
     if (el) { el.textContent = n; el.hidden = !n; }
   }
   const TOP = window.TOP; // 주간 TOP 5 화면 (ui/top.js)

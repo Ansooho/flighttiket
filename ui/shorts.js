@@ -1931,8 +1931,10 @@ window.SHORTS = (() => {
 // 한 줄: {video_id, dep, arr, dep_date, ret_date, nights, price, how, privacy, channel, uploaded_at}
 // 같은 항공권인지는 출발·도착 공항과 가는 날·오는 날로 봐요 (shorts_log.py 와 같은 규칙).
 // 이 브라우저 localStorage "yt_uploads" 에도 남겨 두고(예전 기록 포함), 공유 기록에 없으면 옮겨 줘요.
-window.UPLOADS = (() => {
-  const LEGACY = "yt_uploads", KEEP = 300;
+// 인스타그램 릴스로 올린 것은 같은 모양의 window.REELS 가 따로 맡아요 (아래 uploadLog 를 같이 써요).
+// o: {legacy: localStorage 이름, name: "유튜브", mark: "✅", cls: 표시 class, url(e), entryOf(v, more) -> {video_id, privacy, channel, link}}
+function uploadLog(o) {
+  const LEGACY = o.legacy, KEEP = 300;
   const HOW = { auto: "자동", pc: "PC", phone: "폰" };
   let back = null, list = [], note = "";
   const subs = [];
@@ -1950,14 +1952,14 @@ window.UPLOADS = (() => {
     return (Array.isArray(raw) ? raw : []).filter((u) => u && u.key && u.id).map((u) => {
       const [dep, arr, dep_date, ret_date] = String(u.key).split("|");
       return { video_id: u.id, dep, arr, dep_date, ret_date, nights: null, price: u.price, how: u.how || (back && back.how) || "pc",
-        privacy: u.priv || "", channel: u.ch || "", uploaded_at: u.at || "" };
+        privacy: u.priv || "", channel: u.ch || "", uploaded_at: u.at || "", ...(u.link ? { link: u.link } : {}) };
     });
   }
   function keepLocal(e, want) {
     let raw = []; try { raw = JSON.parse(ls.get(LEGACY) || "[]"); } catch {}
     if (!Array.isArray(raw)) raw = [];
     const t = ymd(new Date());
-    raw.push({ key: keyOf(e), id: e.video_id, price: e.price, ret: e.ret_date, at: e.uploaded_at, priv: e.privacy, want: want || e.privacy, ch: e.channel, how: e.how });
+    raw.push({ key: keyOf(e), id: e.video_id, price: e.price, ret: e.ret_date, at: e.uploaded_at, priv: e.privacy, want: want || e.privacy, ch: e.channel, how: e.how, ...(e.link ? { link: e.link } : {}) });
     ls.set(LEGACY, JSON.stringify(raw.filter((u) => u && (!u.ret || u.ret >= t)).slice(-KEEP)));
   }
   function merge(...groups) {
@@ -1987,9 +1989,8 @@ window.UPLOADS = (() => {
     return hit ? { ...hit, same: Number(hit.price) === Number(r.price) } : null;
   }
   async function add(r, v, more = {}) {
-    const e = { video_id: v.id, dep: r.dep, arr: r.arr, dep_date: r.dep_date, ret_date: retOf(r), nights: r.nights ?? null, price: r.price,
-      how: more.how || (back && back.how) || "pc", privacy: (v.status && v.status.privacyStatus) || more.privacy || "",
-      channel: (v.snippet && v.snippet.channelTitle) || "", uploaded_at: new Date().toISOString() };
+    const e = { dep: r.dep, arr: r.arr, dep_date: r.dep_date, ret_date: retOf(r), nights: r.nights ?? null, price: r.price,
+      how: more.how || (back && back.how) || "pc", ...o.entryOf(v, more), uploaded_at: new Date().toISOString() };
     list = merge(list, [e]); keepLocal(e, more.want); emit();
     if (back && back.save) {
       try { await back.save(e); }
@@ -1997,21 +1998,21 @@ window.UPLOADS = (() => {
     }
     return e;
   }
-  const url = (e) => "https://youtube.com/shorts/" + encodeURIComponent(e.video_id);
+  const url = o.url;
   const md = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : `${d.getMonth() + 1}/${d.getDate()}`; };
   // 결과 표에 붙이는 글: "✅ 유튜브 올림 · 12/18 자동" (+ 가격이 달라졌으면 그때 가격)
   function label(e) {
     const when = md(e.uploaded_at);
-    return "✅ 유튜브 올림" + (when ? " · " + when : "") + " " + (HOW[e.how] || "") +
+    return `${o.mark} ${o.name} 올림` + (when ? " · " + when : "") + " " + (HOW[e.how] || "") +
       (e.same === false && e.price ? ` (그때 ${Number(e.price).toLocaleString("ko-KR")}원)` : "");
   }
   // 결과 표 한 줄에 붙일 표시 (링크). 올린 적 없으면 null
   function badge(r, doc = document) {
     const e = find(r); if (!e) return null;
     const a = doc.createElement("a");
-    a.className = "up-badge" + (e.same ? "" : " up-old"); a.href = url(e); a.target = "_blank"; a.rel = "noopener";
+    a.className = "up-badge" + (o.cls ? " " + o.cls : "") + (e.same ? "" : " up-old"); a.href = url(e); a.target = "_blank"; a.rel = "noopener";
     a.textContent = label(e);
-    a.title = `${e.uploaded_at ? new Date(e.uploaded_at).toLocaleString("ko-KR") : ""} ${HOW[e.how] || ""}${HOW[e.how] ? "에서" : ""} 올린 영상 열기`.trim();
+    a.title = `${e.uploaded_at ? new Date(e.uploaded_at).toLocaleString("ko-KR") : ""} ${HOW[e.how] || ""}${HOW[e.how] ? "에서" : ""} 올린 ${o.what || "영상"} 열기`.trim();
     return a;
   }
   // 동영상 만들기를 누른 순간: 이미 올린 항공권이면 한 번 더 물어봐요. 만들면 true
@@ -2021,7 +2022,7 @@ window.UPLOADS = (() => {
     const day = when && !isNaN(when) ? `${when.getMonth() + 1}월 ${when.getDate()}일` : "예전";
     const by = { auto: "매일 자동 업로드로", pc: "PC에서", phone: "폰에서" }[e.how] || "";
     return ask(e.same
-      ? `이 항공권은 ${day}에 ${by} 같은 가격으로 유튜브에 이미 올렸어요.\n그래도 영상을 다시 만들까요?`
+      ? `이 항공권은 ${day}에 ${by} 같은 가격으로 ${o.name}에 이미 올렸어요.\n그래도 영상을 다시 만들까요?`
       : `이 노선·날짜는 ${day}에 ${by} ${Number(e.price).toLocaleString("ko-KR")}원으로 올린 적이 있어요 (지금 ${Number(r.price).toLocaleString("ko-KR")}원).\n새 가격으로 영상을 만들까요?`);
   }
   return {
@@ -2031,7 +2032,19 @@ window.UPLOADS = (() => {
     note: () => note,
     all: () => list.slice(),
   };
-})();
+}
+window.UPLOADS = uploadLog({
+  legacy: "yt_uploads", name: "유튜브", mark: "✅", url: (e) => "https://youtube.com/shorts/" + encodeURIComponent(e.video_id),
+  entryOf: (v, more) => ({ video_id: v.id, privacy: (v.status && v.status.privacyStatus) || more.privacy || "", channel: (v.snippet && v.snippet.channelTitle) || "" }),
+});
+// 인스타그램 릴스로 올린 기록: 한 줄 모양은 같고 video_id 에 릴스 미디어 ID, channel 에 @계정, link 에 릴스 주소.
+// PC 는 flight_ui.py 의 /api/reels_uploads (data/reels_uploads.json), 폰은 Supabase 표 reels_uploads.
+window.REELS = uploadLog({
+  legacy: "ig_uploads", name: "인스타", mark: "📷", cls: "ig-badge", what: "릴스",
+  url: (e) => (/^https:\/\/(www\.)?instagram\.com\//.test(e.link || "") ? e.link : "https://www.instagram.com/"),
+  entryOf: (v) => ({ video_id: String(v.id || ""), privacy: "", channel: v.username ? "@" + v.username : "",
+    ...(/^https:\/\/(www\.)?instagram\.com\//.test(v.permalink || "") ? { link: v.permalink } : {}) }),
+});
 
 // ===== 유튜브 쇼츠 업로드 (YouTube Data API v3, 브라우저에서 구글 로그인) =====
 // 클라이언트 ID는 비밀값이 아니라서 여기에 적어도 되지만, 비워 두면 영상 창의 "유튜브 설정"에 붙여 넣은 값을 씁니다.
@@ -2547,6 +2560,7 @@ window.UPLOADS = (() => {
         show("인스타그램에 올리는 중... (처리까지 몇 분 걸릴 수 있어요. 창을 닫지 마세요)");
         const v = await back.post(job.blob, { lang: job.lang, caption: caption(window.YT._meta(job.row)) }, show);
         job.done = true;
+        if (v && v.id && !job.row.top) window.REELS.add(job.row, v).catch(() => {}); // 결과 표에 "📷 인스타 올림" 으로 보이게 (순위 영상은 빼요)
         if (job === cur) msg(`✅ 인스타그램 ${esc(v.username ? "@" + v.username : who(job.lang))} 릴스에 올렸어요` + (v.permalink ? ` · <a href="${esc(v.permalink)}" target="_blank" rel="noopener">보기</a>` : ""), true);
       } catch (e) {
         if (job === cur) { msg("⚠ 인스타그램 업로드 실패: " + e.message); if (b) { b.textContent = "📷 인스타그램 다시 올리기"; b.hidden = false; } }

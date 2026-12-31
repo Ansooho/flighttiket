@@ -58,7 +58,7 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 | `cloud_secrets.py`, `cloud_setup.bat` | PC의 로그인 정보를 GitHub 비밀값 하나로 옮겨서 PC 없이도 쇼츠가 올라가게 합니다(아래 "PC 없이 쇼츠 올리기"). |
 | `instagram_upload.py`, `instagram_setup.bat` | 한국어 쇼츠를 인스타그램 릴스로도 올립니다. 처음 한 번 토큰을 넣습니다(아래 "인스타그램 릴스"). |
 | `supabase/functions/instagram` | 폰 대시보드에서 만든 영상을 인스타그램 릴스로 올리는 Supabase Edge Function. |
-| `shorts_log.py` | 유튜브에 올린 쇼츠 기록(자동·PC·폰)을 `data/shorts_uploads.json`과 Supabase `shorts_uploads` 표에 남기고 합쳐 봅니다(아래 "쇼츠 업로드 기록"). |
+| `shorts_log.py` | 유튜브에 올린 쇼츠 기록(자동·PC·폰)을 `data/shorts_uploads.json`과 Supabase `shorts_uploads` 표에, 인스타그램 릴스 기록을 `data/reels_uploads.json`과 `reels_uploads` 표에 남기고 합쳐 봅니다(아래 "쇼츠 업로드 기록"). |
 | `db_sync.py` | `data/progress.json`의 결과를 Supabase `price_history` 테이블에 올립니다. 검색이 끝나면 자동으로 불리고, 직접 실행해 다시 올릴 수도 있습니다. |
 | `ntfy_notify.py`, `ntfy_setup.bat` | 검색이 끝나면 휴대폰으로 조회 완료 알림(ntfy)을 최저가 3건과 함께 보냅니다. 처음 한 번 `ntfy_setup.bat`으로 토픽을 만들고 폰 앱에서 구독하세요. |
 | `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). 위 `ui/index.html`(PC 검색 화면)과는 다른 파일입니다. |
@@ -524,6 +524,38 @@ alter table public.shorts_uploads enable row level security;
 -- 폰 대시보드(로그인한 사용자)는 읽기와 추가만. PC는 secret 키라서 이 규칙과 상관없이 씁니다.
 create policy "signed-in read shorts_uploads" on public.shorts_uploads for select to authenticated using (true);
 create policy "signed-in add shorts_uploads" on public.shorts_uploads for insert to authenticated with check (true);
+```
+
+### 인스타그램 릴스 기록 (결과 표의 "📷 인스타 올림")
+
+인스타그램 릴스로 올린 항공권도 결과 표(폰·PC)에 **📷 인스타 올림 · 12/31 자동** 처럼 분홍 표시가 붙습니다. 누르면 그 릴스가 열립니다.
+유튜브 표시 바로 아래(폰은 버튼 위)에 붙고, 줄 색(초록)과 **유튜브 올린 것만** 체크는 지금처럼 유튜브 기준입니다.
+매일 자동 업로드, PC 검색 화면, 폰 대시보드 어디서 올렸든 기록되고, 이 기능 이후에 올린 릴스부터 보입니다 (예전 릴스는 기록이 없어요).
+
+기록이 남는 곳: PC `data/reels_uploads.json`, Supabase 표 `reels_uploads` (모양은 `shorts_uploads`와 같고 릴스 주소 `link` 칸이 하나 더).
+
+**Supabase 에 표 만들기 (처음 한 번):** SQL Editor 에서 아래를 실행하세요. 표가 없으면 PC는 PC 기록만, 폰은 그 폰에서 올린 기록만 보여요.
+
+```sql
+create table public.reels_uploads (
+  video_id    text primary key,          -- 인스타그램 릴스 미디어 ID
+  dep         text not null,
+  arr         text not null,
+  dep_date    date not null,
+  ret_date    date not null,
+  nights      integer,
+  price       integer,                   -- 올릴 때 가격(원)
+  how         text not null default 'pc',  -- auto(매일 자동) / pc / phone
+  privacy     text,
+  channel     text,                      -- @인스타그램계정
+  link        text,                      -- 릴스 주소 (https://www.instagram.com/reel/...)
+  uploaded_at timestamptz not null default now()
+);
+alter table public.reels_uploads enable row level security;
+create policy "signed-in read reels_uploads" on public.reels_uploads for select to authenticated using (true);
+create policy "signed-in add reels_uploads" on public.reels_uploads for insert to authenticated with check (true);
+grant select, insert on public.reels_uploads to authenticated;
+grant all on public.reels_uploads to service_role;
 ```
 
 ### 쇼츠 나레이션 목소리

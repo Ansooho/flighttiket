@@ -694,6 +694,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"rows": history(urllib.parse.parse_qs(query))})
         if path == "/api/shorts_uploads":  # 유튜브에 올린 쇼츠 기록 (자동 + PC + 폰), shorts_log.py
             return self._json(200, shorts_log.all_uploads())
+        if path == "/api/reels_uploads":  # 인스타그램 릴스로 올린 기록 (자동 + PC + 폰), shorts_log.py kind="instagram"
+            return self._json(200, shorts_log.all_uploads("instagram"))
         if path == "/api/instagram":  # 영상 창에 어느 인스타그램 계정으로 올리는지 보여 줘요 (토큰은 내보내지 않음)
             acc = {d: instagram_upload.account(d) for d in ("kr", "jp")}
             return self._json(200, {d: ({"username": a.get("username") or a["ig_id"]} if a else None) for d, a in acc.items()})
@@ -761,6 +763,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/shorts_uploads":  # 검색 화면에서 유튜브에 올리면 기록 (ui/shorts.js 의 UPLOADS)
             try:
                 return self._json(200, shorts_log.record({**body, "how": "pc"}))
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+        if self.path == "/api/reels_uploads":  # 검색 화면에서 릴스로 올리면 기록 (ui/shorts.js 의 REELS)
+            try:
+                return self._json(200, shorts_log.record({**body, "how": "pc"}, kind="instagram"))
             except ValueError as e:
                 return self._json(400, {"error": str(e)})
         if self.path == "/api/shutdown":  # [프로그램 끄기] 버튼, stop_flight_ui.vbs
