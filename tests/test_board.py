@@ -18,12 +18,12 @@ class BoardSharedTest(unittest.TestCase):
 
     def test_both_screens_load_board(self):
         self.assertIn('<script src="/board.js"></script>', self.read("ui/index.html"))
-        self.assertIn('<script src="ui/board.js"></script>', self.read("index.html"))
+        self.assertIn('<script src="../ui/board.js"></script>', self.read("japan/index.html"))
         import flight_ui
         self.assertEqual(flight_ui.STATIC_FILES["/board.js"][0], "board.js")
 
     def test_same_conditions(self):
-        pc, phone = self.read("ui/index.html"), self.read("index.html")
+        pc, phone = self.read("ui/index.html"), self.read("japan/index.html")
         for el in ("chips-dep", "chips-arr", "chips-nights", "days-ahead", "days", "only-period",
                    "best-per-day", "only-today", "only-ok", "only-uploaded", "only-reels", "sort"):
             self.assertIn(f'id="{el}"', pc, el)

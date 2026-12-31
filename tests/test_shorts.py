@@ -217,10 +217,10 @@ class ShortsFileTest(unittest.TestCase):
             self.assertIn(ref, flight_ui.STATIC_FILES, ref)
 
     def test_dashboard_loads_shared_file(self):
-        self.assertIn('<script src="ui/shorts.js"></script>', self.read("index.html"))
+        self.assertIn('<script src="../ui/shorts.js"></script>', self.read("japan/index.html"))
 
     def test_dashboard_checks_uploaded_shorts(self):
-        dash = self.read("index.html")
+        dash = self.read("japan/index.html")
         self.assertIn('id="yt-recent-btn"', dash)  # 올린 쇼츠 확인 (PC 자동 업로드 포함)
         self.assertIn("window.YT.recent(10, dir)", dash)  # 지금 보는 탭(한국/일본) 언어의 채널
         shared = self.read("ui/shorts.js")
@@ -232,7 +232,7 @@ class ShortsFileTest(unittest.TestCase):
         self.assertIn("window.ytMake =", shared)
         for marker in ("MediaRecorder", "youtube/v3/videos", "initTokenClient"):
             self.assertIn(marker, shared)
-            for other in ("ui/app.js", "index.html"):
+            for other in ("ui/app.js", "japan/index.html"):
                 self.assertNotIn(marker, self.read(other), f"{marker} 가 {other} 에도 있어요")
 
 
@@ -269,7 +269,7 @@ class ShortsFileTest(unittest.TestCase):
     def test_voice_choice_reaches_both_servers(self):
         self.assertIn("hooks.tts(t, want)", self.read("ui/shorts.js"))
         self.assertIn("voice: voice || \"\"", self.read("ui/app.js"))
-        dash = self.read("index.html")
+        dash = self.read("japan/index.html")
         self.assertIn("JSON.stringify({ text, voice: voice || \"\" })", dash)
         self.assertIn("localTts(text, voice)", dash)
         fn = self.read("supabase/functions/tts/index.ts")

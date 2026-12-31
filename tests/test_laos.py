@@ -111,3 +111,24 @@ class MainTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CountryTabsTest(unittest.TestCase):
+    """웹 페이지 왼쪽 나라별 탭: ui/countries.js 의 나라마다 그 폴더에 페이지가 있고, 그 페이지가 탭을 불러요."""
+
+    def test_every_country_has_its_page(self):
+        import re
+        js = (ROOT / "ui" / "countries.js").read_text(encoding="utf-8")
+        ids = re.findall(r'^\s+\{ id: "(\w+)"', js, re.M)
+        self.assertEqual(ids[:2], ["japan", "laos"])
+        root = (ROOT / "index.html").read_text(encoding="utf-8")
+        for cid in ids:
+            page = (ROOT / cid / "index.html").read_text(encoding="utf-8")
+            self.assertIn(f'<script src="../ui/countries.js" data-country="{cid}"></script>', page)
+            self.assertIn(f'"{cid}"', root)  # 첫 화면이 마지막에 본 나라로 보낼 수 있게
+
+    def test_old_addresses_still_work(self):
+        self.assertIn('url=laos/', (ROOT / "laos.html").read_text(encoding="utf-8"))
+        root = (ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn("location.replace(", root)
+        self.assertIn('href="privacy.html"', root)  # 구글 로그인 검토용 첫 화면 링크는 그대로

@@ -157,7 +157,7 @@ class AiPhotosTests(unittest.TestCase):
         for ph in ("{scene}", "{city}", "{country}", "{light}"):
             self.assertIn(f'"{ph}"', ts)
         self.assertIn('Deno.env.get(k)', ts)
-        self.assertNotIn("OPENAI_API_KEY", (ROOT / "index.html").read_text(encoding="utf-8"))  # 키는 함수 안에만
+        self.assertNotIn("OPENAI_API_KEY", (ROOT / "japan/index.html").read_text(encoding="utf-8"))  # 키는 함수 안에만
 
     def test_every_city_has_scenes(self):
         for code in ("KIX", "FUK", "NRT", "HND", "CTS", "OKA", "NGO", "OIT", "KMJ", "UKB", "HIJ", "FSZ", "MYJ", "TAK", "KOJ", "KKJ",
