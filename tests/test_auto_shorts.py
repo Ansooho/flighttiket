@@ -378,6 +378,7 @@ class RunTests(unittest.TestCase):
         self.token_jp = self.tmp / "youtube_token_jp.json"  # 일본어 쇼츠는 따로 만든 채널
         self.token_jp.write_text(json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": "rj",
                                              "channel": {"id": "UCjp", "title": "格安航空券"}}), encoding="utf-8")
+        self.token_la = self.tmp / "youtube_token_la.json"  # 라오스 쇼츠도 같은 계정 안에 따로 만든 채널 (LaosRun 테스트에서 만듦)
         self.alerts, self.renders = [], []
         self.laos, self.rechecked = [], []  # 라오스 결과 (flight_ui.laos_results) 와 네이버 다시 확인한 표
         self.live_prices = {}               # (출발일, 박) -> 지금 가격 (없으면 저장된 값 그대로, None 이면 표가 없어짐)
@@ -393,6 +394,7 @@ class RunTests(unittest.TestCase):
             mock.patch.object(au, "DATA_DIR", data), mock.patch.object(au, "OUT_DIR", data / "auto_shorts"),
             mock.patch.object(au, "LOG_FILE", data / "auto.log"), mock.patch.object(au, "STATE_FILE", data / "state.json"),
             mock.patch.object(au, "TOKEN_FILE", self.token), mock.patch.object(au, "TOKEN_FILE_JP", self.token_jp),
+            mock.patch.object(au, "TOKEN_FILE_LA", self.token_la),
             mock.patch.object(au.flight_settings, "load_settings", lambda: settings),
             mock.patch.object(flight_ui.search, "load_progress", lambda: json.loads(json.dumps(PROGRESS))),
             mock.patch.object(au, "find_browser", lambda s: "/fake/chrome"),
@@ -578,9 +580,12 @@ class RunTests(unittest.TestCase):
         self.assertIn("youtube_setup.bat", self.alerts[0][1])
         self.assertIn("youtube_setup_jp.bat", self.alerts[1][1])
 
-    def laos_on(self):
-        """라오스행 켜기 + 라오스 결과 넷 (그중 쓸 수 있는 건 1/6, 2/2 둘)."""
+    def laos_on(self, channel=("UCla", "라오스 특가")):
+        """라오스행 켜기 + 라오스 채널 로그인 + 라오스 결과 넷 (그중 쓸 수 있는 건 1/6, 2/2 둘)."""
         self.settings["auto_shorts"]["laos"] = True
+        if channel:
+            self.token_la.write_text(json.dumps({"client_id": "a", "client_secret": "b", "refresh_token": "rl",
+                                                 "channel": {"id": channel[0], "title": channel[1]}}), encoding="utf-8")
         row = lambda d, n, p, at: {"dep": "ICN", "arr": "VTE", "nights": n, "dep_date": d, "price": p,  # noqa: E731
                                    "out_flight": "TW131 19:35-23:15", "in_flight": "TW132 00:15-06:50", "scanned_at": at}
         self.laos = [row("2027-01-06", 4, 299000, "2026-12-17T03:50:00"),
@@ -610,7 +615,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual([p["dep_date"] for p in la["peers"]], ["2027-01-06", "2026-12-18", "2027-03-01"])
         self.assertEqual(next(p["price"] for p in la["peers"] if p["dep_date"] == "2027-01-06"), 1001100)
         refreshes = [c[2]["data"]["refresh_token"] for c in s.calls if c[1] == au.TOKEN_URL]
-        self.assertEqual(refreshes, ["r", "rj", "r"])  # 라오스행은 한국어 채널
+        self.assertEqual(refreshes, ["r", "rj", "rl"])  # 라오스행은 따로 만든 라오스 채널
         self.assertEqual(self.alerts[2][0], "쇼츠 올렸어요 · 라오스행")
         self.assertIn("인천→비엔티안 5박6일 2/2(화) 출발 328,240원", self.alerts[2][1])
         self.assertEqual(au.load_json(au.STATE_FILE, {})["done"]["la"]["id"], "VID3")
@@ -620,6 +625,27 @@ class RunTests(unittest.TestCase):
         self.renders.clear()
         self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([])), 0)
         self.assertEqual(self.renders, [])
+
+    def test_laos_waits_for_its_own_channel(self):
+        self.laos_on(channel=None)  # 라오스 채널 로그인 전: 일본 영상 채널에 올리지 않고 알려요 (릴스는 올려요)
+        self.instagram()
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=self.youtube()), 2)
+        self.assertEqual([r[0]["arr"] for r in self.renders], ["NRT", "ICN", "VTE"])
+        warn = [a for a in self.alerts if a[0] == "쇼츠 자동 업로드 준비 필요 · 라오스행"]
+        self.assertEqual(len(warn), 1)
+        self.assertIn("youtube_setup_la.bat", warn[0][1])
+        self.assertIn("라오스 채널", warn[0][1])
+        self.assertEqual([r[0] for r in self.reels], ["kr", "kr"])
+        ups = au.shorts_log.all_uploads()["uploads"]
+        self.assertEqual([u["arr"] for u in ups], ["NRT", "ICN"])  # 유튜브에는 일본 영상 둘만
+
+    def test_laos_on_japan_channel_is_not_uploaded(self):
+        self.laos_on(channel=("UCkr", "항아리"))  # 라오스 로그인이 한국어(일본행) 채널과 같음
+        self.assertEqual(au.run(day=DAY, today=TODAY, session=self.youtube()), 2)
+        warn = [a for a in self.alerts if a[0] == "쇼츠 자동 업로드 준비 필요 · 라오스행"]
+        self.assertEqual(len(warn), 1)
+        self.assertIn("「항아리」", warn[0][1])
+        self.assertEqual([r[0]["arr"] for r in self.renders], ["NRT", "ICN"])
 
     def test_laos_reel_goes_to_korean_instagram(self):
         self.laos_on()

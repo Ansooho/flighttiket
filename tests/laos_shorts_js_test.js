@@ -30,4 +30,10 @@ for (const [arr, an] of [["VTE", "비엔티안"]]) {
 }
 // 비교할 다른 날짜가 없으면 여행지 이야기로 (일본 도시와 같은 규칙)
 assert(S._info({ ...base, arr: "VTE", an: "비엔티안" }, null).scenes.includes("spots"));
+// 유튜브: 라오스 영상은 라오스 채널("la"), 일본 영상은 예전처럼 한국어("kr")·일본어("jp") 채널
+const YT = window.YT;
+assert.strictEqual(YT._dirOf({ ...base, arr: "VTE", an: "비엔티안" }), "la");
+assert.strictEqual(YT._dirOf({ ...base, dep: "GMP", arr: "NRT", an: "도쿄" }), "kr");
+assert.strictEqual(YT._dirOf({ ...base, dep: "FUK", arr: "ICN", an: "인천" }), "jp");
+assert("la" in YT._toks);
 console.log("laos shorts ok");

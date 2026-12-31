@@ -25,7 +25,8 @@ SECRETS_URL = "https://github.com/ansooho/flighttiket/settings/secrets/actions" 
 NEEDED = {"youtube_token.json": "한국어 채널 로그인 (youtube_setup.bat)",
           "youtube_token_jp.json": "일본어 채널 로그인 (youtube_setup_jp.bat)"}
 OPTIONAL = {"shorts_config.json": "목소리·사진·AI 그림 키", "ntfy_config.json": "휴대폰 알림",
-            "instagram_config.json": "인스타그램 릴스 (instagram_setup.bat)"}
+            "instagram_config.json": "인스타그램 릴스 (instagram_setup.bat)",
+            "youtube_token_la.json": "라오스 채널 로그인 (youtube_setup_la.bat)"}
 FILES = {**NEEDED, **OPTIONAL}
 # 이 이름의 값은 GitHub 기록에 *** 로 가려요
 HIDE = ("client_id", "client_secret", "refresh_token", "elevenlabs_api_key", "pexels_api_key", "openai_api_key", "topic", "service_key", "token")

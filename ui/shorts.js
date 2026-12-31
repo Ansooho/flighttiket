@@ -2096,13 +2096,16 @@ window.REELS = uploadLog({
     const cid = () => (g("yt-cid").value || YT_CLIENT_ID).trim();
     // 채널은 언어별로 따로예요: 한국어 영상(한국 출발 일본행) = "kr", 일본어 영상(일본 출발 한국행) = "jp".
     // 로그인(토큰)과 올릴 채널 기억도 언어별로 따로 둬요. 한국어는 예전 저장 이름(yt_tok, yt_channel)을 그대로 써요.
-    const DIRS = ["kr", "jp"], LANG = { kr: "한국어", jp: "일본어" };
-    const dirOf = (r) => (SHORTS.toKorea(r) ? "jp" : "kr");
-    const other = (d) => (d === "jp" ? "kr" : "jp");
-    const TOK_KEY = { kr: "yt_tok", jp: "yt_tok_jp" };
+    // 라오스 영상(인천 출발 라오스행) = "la": 같은 구글 계정 안에 따로 만든 라오스 채널로 올려요 (일본 채널에 섞이지 않게).
+    const DIRS = ["kr", "jp", "la"], LANG = { kr: "한국어", jp: "일본어", la: "라오스" };
+    const dirOf = (r) => (SHORTS.toLaos(r) ? "la" : SHORTS.toKorea(r) ? "jp" : "kr");
+    const TOK_KEY = { kr: "yt_tok", jp: "yt_tok_jp", la: "yt_tok_la" };
+    // 라오스 화면(PC /laos)에서는 라오스 채널만, 다른 화면에서는 일본 영상 채널(한국어·일본어)만 보여 줘요
+    const LAOS_PAGE = /^\/laos(\/|\.html|$)/.test((typeof location !== "undefined" && location.pathname) || "");
+    const SHOWN = LAOS_PAGE ? ["la"] : ["kr", "jp"];
     let gis = null, client = null, clientFor = "", pending = null, cur = null;
-    const toks = { kr: null, jp: null };
-    let pick = ""; // "kr"/"jp": 다음 그 언어 로그인 때 구글 계정·채널을 고르는 창을 띄워요
+    const toks = { kr: null, jp: null, la: null };
+    let pick = ""; // "kr"/"jp"/"la": 다음 그 채널 로그인 때 구글 계정·채널을 고르는 창을 띄워요
     DIRS.forEach((d) => { try { const t = JSON.parse(sessionStorage.getItem(TOK_KEY[d])); if (t && t.exp > Date.now()) toks[d] = t; } catch {} });
     const dropTok = (d) => { (d ? [d] : DIRS).forEach((x) => { toks[x] = null; try { sessionStorage.removeItem(TOK_KEY[x]); } catch {} }); };
 
@@ -2114,24 +2117,30 @@ window.REELS = uploadLog({
     g("yt-priv").addEventListener("change", () => ls.set("yt_priv", g("yt-priv").value));
     // ---------- 올릴 채널 ----------
     // 마지막으로 고르거나 올린 채널을 이 브라우저의 localStorage 에 언어별로 남겨서("yt_channel", "yt_channel_jp"), 영상 창에 늘 보여 줘요.
-    const CH_KEY = { kr: "yt_channel", jp: "yt_channel_jp" };
+    const CH_KEY = { kr: "yt_channel", jp: "yt_channel_jp", la: "yt_channel_la" };
     const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
     const chSaved = (d = "kr") => { try { const c = JSON.parse(ls.get(CH_KEY[d]) || "null"); return c && c.title ? c : null; } catch { return null; } };
     const chNow = (d = "kr") => (toks[d] && toks[d].ch) || chSaved(d);
     const chName = (c) => (c && c.title ? `「${c.title}」` : "");
-    // 일본어 쇼츠가 한국어 쇼츠 채널에 섞이지 않게: 일본어로 고른 채널이 한국어 채널과 같으면 true
-    const sameAsKr = (d, c) => d === "jp" && !!(c && c.id && chSaved("kr") && chSaved("kr").id === c.id);
+    // 채널이 섞이지 않게: 일본어 채널은 한국어 채널과, 라오스 채널은 한국어·일본어 채널과 달라야 해요.
+    // 겹치면 겹친 채널의 방향("kr"/"jp"), 아니면 "".
+    const GUARD = { jp: ["kr"], la: ["kr", "jp"] };
+    const clashOf = (d, c) => ((c && c.id && (GUARD[d] || []).find((x) => chSaved(x) && chSaved(x).id === c.id)) || "");
+    const sameAsKr = (d, c) => !!clashOf(d, c);
+    const sameText = (d, c, x) => `⚠ ${chName(c)}은 ${LANG[x || clashOf(d, c) || "kr"]} 쇼츠 채널이에요. ${LANG[d]} 쇼츠는 따로 만든 ${LANG[d]} 채널을 골라 주세요.`;
     function chKeep(c, d = "kr") { if (c && c.title && !sameAsKr(d, c)) ls.set(CH_KEY[d], JSON.stringify({ id: c.id || "", title: c.title })); chShow(); }
     (() => { // 영상 창의 유튜브 칸 안, 메시지 줄 위에 "올릴 채널" 줄을 넣어요 (PC 화면과 폰 대시보드 둘 다)
       const m = g("yt-msg"); if (!m || g("yt-acct")) return;
       const d = document.createElement("div"); d.id = "yt-acct"; d.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap";
-      d.innerHTML = '<span id="yt-acct-txt"></span><button type="button" id="yt-switch">한국어 채널 바꾸기</button><button type="button" id="yt-switch-jp">일본어 채널 바꾸기</button>';
+      d.innerHTML = '<span id="yt-acct-txt"></span><button type="button" id="yt-switch">한국어 채널 바꾸기</button><button type="button" id="yt-switch-jp">일본어 채널 바꾸기</button>'
+        + '<button type="button" id="yt-switch-la">라오스 채널 바꾸기</button>';
       m.before(d);
+      [["yt-switch", "kr"], ["yt-switch-jp", "jp"], ["yt-switch-la", "la"]].forEach(([id, x]) => { g(id).hidden = !SHOWN.includes(x); });
     })();
     function chShow() {
       const el = g("yt-acct-txt"); if (!el) return;
-      const one = (d) => { const c = chNow(d); return `${LANG[d]} ${c ? chName(c) + (toks[d] && toks[d].ch ? "" : "(지난번 기준)") : d === "jp" ? "처음 올릴 때 새 일본어 채널을 골라요" : "처음 올릴 때 골라요"}`; };
-      el.textContent = `올릴 채널: ${one("kr")} · ${one("jp")}`;
+      const one = (d) => { const c = chNow(d); return `${LANG[d]} ${c ? chName(c) + (toks[d] && toks[d].ch ? "" : "(지난번 기준)") : GUARD[d] ? `처음 올릴 때 새 ${LANG[d]} 채널을 골라요` : "처음 올릴 때 골라요"}`; };
+      el.textContent = `올릴 채널: ${SHOWN.map(one).join(" · ")}`;
     }
     async function myChannel(t) { // youtube.readonly 권한이 있을 때만 불러요
       try {
@@ -2192,7 +2201,7 @@ window.REELS = uploadLog({
             if (google.accounts.oauth2.hasGrantedAnyScope(r, RO)) t.ch = await myChannel(t.t);
             const was = chSaved(d); // 바꾸기를 누르지 않았는데 지난번과 다른 채널이면 표시해 둬요 (자동 업로드 멈춤)
             if (pick !== d && was && was.id && t.ch && t.ch.id !== was.id) t.other = was.title;
-            if (sameAsKr(d, t.ch)) t.same = t.ch.title; // 일본어인데 한국어 채널을 고름: 올리지 않아요
+            if (sameAsKr(d, t.ch)) { t.same = t.ch.title; t.clash = clashOf(d, t.ch); } // 다른 나라·언어 채널을 고름: 올리지 않아요
             toks[d] = t; if (pick === d) pick = "";
             try { sessionStorage.setItem(TOK_KEY[d], JSON.stringify(t)); } catch {}
             if (t.ch && !t.other) chKeep(t.ch, d); else chShow();
@@ -2203,7 +2212,7 @@ window.REELS = uploadLog({
       }
       // 처음이거나 바꾸기를 누르면 계정·채널 고르는 창. 두 언어 채널을 다 쓰기 시작했으면 늘 고르는 창을 띄워요
       // (구글이 지난번에 고른 다른 언어 채널을 저절로 주지 않게).
-      const prompt = pick === d || !chSaved(d) ? "select_account consent" : chSaved(other(d)) ? "select_account" : "";
+      const prompt = pick === d || !chSaved(d) ? "select_account consent" : DIRS.some((x) => x !== d && chSaved(x)) ? "select_account" : "";
       return new Promise((ok, no) => { pending = { ok, no, d }; client.requestAccessToken({ prompt }); });
     }
     // "한국어/일본어 채널 바꾸기": 그 언어 로그인을 버리고 계정·채널 고르는 창을 바로 띄워요 (버튼 누른 순간이라 팝업이 막히지 않아요)
@@ -2213,12 +2222,13 @@ window.REELS = uploadLog({
       chShow();
       let p; try { p = getToken(d); } catch (e) { p = Promise.reject(e); }
       p.then(() => { const t = toks[d];
-        msg(t && t.same ? `⚠ ${chName(t.ch)}은 한국어 쇼츠 채널이에요. 일본어 쇼츠는 새로 만든 채널을 골라 주세요.`
+        msg(t && t.same ? sameText(d, t.ch, t.clash)
           : t && t.ch ? `이제 ${LANG[d]} 쇼츠는 ${chName(t.ch)} 채널에 올려요.` : "계정을 바꿨어요. 채널 이름은 첫 업로드 뒤에 보여 드려요."); },
         (e) => msg("⚠ " + e.message));
     };
     g("yt-switch").addEventListener("click", switchTo("kr"));
     g("yt-switch-jp").addEventListener("click", switchTo("jp"));
+    g("yt-switch-la").addEventListener("click", switchTo("la"));
 
     // 순위(TOP 5) 영상의 제목·설명 (한국어·일본어)
     function metaTop(r) {
@@ -2432,8 +2442,8 @@ window.REELS = uploadLog({
         msg("구글 로그인 확인 중...");
         const tok = await tokP;
         const T = toks[d] || {};
-        if (T.same) { // 일본어 영상이 한국어 채널로 가려 함: 올리지 않아요
-          msg(`⚠ 일본어 쇼츠가 한국어 쇼츠와 같은 ${chName(T.ch)} 채널로 로그인됐어요. "일본어 채널 바꾸기"로 새로 만든 채널을 고른 뒤 다시 눌러 주세요.`);
+        if (T.same) { // 일본어·라오스 영상이 다른 채널(한국어 등)로 가려 함: 올리지 않아요
+          msg(`⚠ ${LANG[d]} 쇼츠가 ${LANG[T.clash || "kr"]} 쇼츠와 같은 ${chName(T.ch)} 채널로 로그인됐어요. "${LANG[d]} 채널 바꾸기"로 따로 만든 채널을 고른 뒤 다시 눌러 주세요.`);
           if (job === cur) upBtn(job.dupe && job.dupe.same, !!job.loc);
           return;
         }
@@ -2531,8 +2541,8 @@ window.REELS = uploadLog({
         cur.tok = p; p.catch(() => {});
         return p.then(() => {
           const T = toks[dir];
-          if (T && T.same) { // 일본어 영상인데 한국어 채널로 로그인됨
-            msg(`⚠ 일본어 쇼츠가 한국어 쇼츠와 같은 ${chName(T.ch)} 채널로 로그인됐어요. 자동 업로드는 하지 않아요. "일본어 채널 바꾸기"로 새로 만든 채널을 골라 주세요.`);
+          if (T && T.same) { // 일본어·라오스 영상인데 다른 채널로 로그인됨
+            msg(`⚠ ${LANG[dir]} 쇼츠가 ${LANG[T.clash || "kr"]} 쇼츠와 같은 ${chName(T.ch)} 채널로 로그인됐어요. 자동 업로드는 하지 않아요. "${LANG[dir]} 채널 바꾸기"로 따로 만든 채널을 골라 주세요.`);
             cur.tok = null; return;
           }
           if (T && T.other) { // 지난번과 다른 채널로 로그인됨: 저절로 엉뚱한 채널에 올라가지 않게

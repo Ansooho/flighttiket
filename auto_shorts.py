@@ -16,6 +16,9 @@
   한국어 영상(일본행)은 youtube_setup.bat, 일본어 영상(한국행)은 youtube_setup_jp.bat 으로 처음 한 번 구글 로그인을 하면
   youtube_token.json / youtube_token_jp.json 에 그 채널의 업로드 권한(갱신 토큰)이 저장되고, 그 뒤로는 매일 알아서 올립니다.
   일본어 채널 로그인이 없거나 한국어와 같은 채널이면 일본어 영상은 올리지 않고 알려 줘요(한국어 채널에 섞이지 않게).
+  라오스 영상(라오스행)은 따로 만든 라오스 채널에 올려요 (youtube_setup_la.bat, youtube_token_la.json). 같은 구글 계정 안의
+  다른 채널이면 돼요. 라오스 채널 로그인이 없거나 일본 영상 채널(한국어·일본어)과 같으면 유튜브에는 올리지 않고 알려 줘요
+  (인스타그램 릴스는 그대로 올려요).
 - 한국어 영상(일본행·라오스행)은 인스타그램 릴스에도 올립니다 (instagram_upload.py, 처음 한 번 instagram_setup.bat). 일본어 영상은 아직 안 올려요.
 - 다 올리면(또는 실패하면) ntfy 로 영상 링크(또는 이유)를 보냅니다.
 - 설정: settings.json 의 auto_shorts (enabled, privacy, voice, presenter, browser, instagram, no_photo, laos). 기본은 켜짐, 공개.
@@ -27,6 +30,7 @@
 사용법 (저장소 폴더에서):
     python auto_shorts.py --setup        # 한국어 채널 구글 로그인 한 번 (youtube_setup.bat 이 부름)
     python auto_shorts.py --setup --direction jp   # 일본어 채널 로그인 (youtube_setup_jp.bat 이 부름)
+    python auto_shorts.py --setup --direction la   # 라오스 채널 로그인 (youtube_setup_la.bat 이 부름)
     python auto_shorts.py                # 오늘 결과로 만들고 올리기 (daily_search.py 가 검색 뒤 부름)
     python auto_shorts.py --dry-run      # 어떤 표로 만들지만 보여 주고 끝
     python auto_shorts.py --no-upload    # 영상만 만들어 data/auto_shorts/ 에 저장 (시험용)
@@ -64,8 +68,10 @@ STATE_FILE = DATA_DIR / "auto_shorts_state.json"
 CLIENT_FILE = HERE / "youtube_client.json"   # 구글 클라우드에서 받은 "데스크톱 앱" OAuth 클라이언트 (git 에 안 올라감)
 TOKEN_FILE = HERE / "youtube_token.json"     # 로그인 뒤 저장되는 업로드 권한: 한국어 영상(일본행) 채널 (git 에 안 올라감)
 TOKEN_FILE_JP = HERE / "youtube_token_jp.json"  # 일본어 영상(한국행) 채널 업로드 권한 (git 에 안 올라감)
-SETUP_BAT = {"kr": "youtube_setup.bat", "jp": "youtube_setup_jp.bat", "la": "youtube_setup.bat"}
-LANG_NAMES = {"kr": "한국어", "jp": "일본어", "la": "한국어"}
+TOKEN_FILE_LA = HERE / "youtube_token_la.json"  # 라오스 영상(라오스행) 채널 업로드 권한 (git 에 안 올라감)
+SETUP_BAT = {"kr": "youtube_setup.bat", "jp": "youtube_setup_jp.bat", "la": "youtube_setup_la.bat"}
+LANG_NAMES = {"kr": "한국어", "jp": "일본어", "la": "라오스"}  # 채널 이름 (라오스 영상도 말은 한국어예요)
+NEW_CHANNEL = {"jp": "새로 만든 일본어 채널", "la": "새로 만든 라오스 채널"}  # 따로 만든 채널을 써야 하는 방향
 UI_DIR = HERE / "ui"
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]
@@ -82,21 +88,35 @@ LAOS_RECHECKS = 4    # 라오스행 표를 네이버에서 다시 찾아보는 �
 
 
 def token_file(direction: str) -> Path:
-    """방향별 업로드 권한 파일. 한국어(kr)는 예전 그대로 youtube_token.json, 일본어(jp)는 youtube_token_jp.json."""
-    return TOKEN_FILE_JP if direction == "jp" else TOKEN_FILE  # 라오스행(la)은 한국어 채널
+    """방향별 업로드 권한 파일. 한국어(kr, 일본행)는 예전 그대로 youtube_token.json, 일본어(jp)는 youtube_token_jp.json,
+    라오스(la)는 youtube_token_la.json. 나라마다 채널이 따로예요."""
+    return {"jp": TOKEN_FILE_JP, "la": TOKEN_FILE_LA}.get(direction, TOKEN_FILE)
 
 
 def channel_of(tok: dict) -> dict:
     return tok.get("channel") if isinstance(tok.get("channel"), dict) else {}
 
 
-def token_problem(direction: str, tok: dict, other: dict) -> str:
-    """이 방향으로 올리면 안 되는 이유. 괜찮으면 빈 문자열. other: 다른 방향의 업로드 권한."""
+def guarded_by(direction: str) -> list:
+    """이 방향 채널과 겹치면 안 되는 다른 방향. 일본어는 한국어 채널과, 라오스는 일본 영상 채널 둘과 달라야 해요."""
+    return {"jp": ["kr"], "la": ["kr", "jp"]}.get(direction, [])
+
+
+def token_problem(direction: str, tok: dict, other) -> str:
+    """이 방향으로 올리면 안 되는 이유. 괜찮으면 빈 문자열.
+    other: 다른 방향의 업로드 권한 하나(예전 모양) 또는 {방향: 권한} (라오스는 한국어·일본어 채널 둘 다와 비교해요)."""
     bat = SETUP_BAT[direction]
     if not tok.get("refresh_token"):
         return (f"{LANG_NAMES[direction]} 쇼츠를 올릴 채널 로그인이 아직 없어요. PC에서 {bat} 을 한 번 실행해 "
-                f"{'새로 만든 일본어 채널' if direction == 'jp' else '한국어 채널'}을 골라 주세요.")
-    mine, theirs = channel_of(tok).get("id"), channel_of(other).get("id")
+                f"{NEW_CHANNEL.get(direction, '한국어 채널')}을 골라 주세요.")
+    mine = channel_of(tok).get("id")
+    others = other if isinstance(other, dict) and "refresh_token" not in other and "channel" not in other else {"kr": other}
+    for od in guarded_by(direction):
+        och = channel_of(others.get(od) or {})
+        if direction == "la" and mine and och.get("id") == mine:
+            return (f"라오스 쇼츠 로그인이 {LANG_NAMES[od]} 쇼츠와 같은 「{channel_of(tok).get('title', '')}」 채널이라 올리지 않았어요. "
+                    f"PC에서 {bat} 을 다시 실행해 새로 만든 라오스 채널을 골라 주세요.")
+    theirs = channel_of(others.get("kr") or {}).get("id")
     if direction == "jp" and mine and mine == theirs:
         return (f"일본어 쇼츠 로그인이 한국어와 같은 「{channel_of(tok).get('title', '')}」 채널이라 올리지 않았어요. "
                 f"PC에서 {bat} 을 다시 실행해 새로 만든 일본어 채널을 골라 주세요.")
@@ -634,7 +654,7 @@ def setup(session=None, direction: str = "kr") -> int:
     verifier, challenge = pkce_pair()
     redirect, get_code = wait_for_code(state)
     url = auth_url(client["client_id"], redirect, state, challenge)
-    which = "새로 만든 일본어 채널" if direction == "jp" else "한국어 쇼츠를 올릴 채널"
+    which = NEW_CHANNEL.get(direction, "한국어 쇼츠를 올릴 채널")
     print(f"[{lang} 쇼츠] 브라우저에서 구글 로그인 창을 엽니다. 계정을 고른 뒤 채널 목록에서 「{which}」을 고르고,")
     print("'YouTube 동영상 관리' 권한에 체크해 허용해 주세요. (창이 안 열리면 아래 주소를 브라우저에 붙여 넣으세요)\n")
     print(url + "\n")
@@ -653,12 +673,12 @@ def setup(session=None, direction: str = "kr") -> int:
         print("'YouTube 동영상 관리'(업로드) 권한에 체크하지 않았어요. 다시 실행해서 체크해 주세요.")
         return 1
     ch = my_channel(session, j["access_token"])
-    other_dir = "kr" if direction == "jp" else "jp"
-    other = channel_of(load_json(token_file(other_dir), {}))
-    if ch and other.get("id") and other["id"] == ch["id"]:
-        print(f"\n⚠ 「{ch['title']}」 채널은 이미 {LANG_NAMES[other_dir]} 쇼츠를 올리는 채널이에요. 언어별로 채널을 나누려면")
-        print(f"  {bat} 을 다시 실행해서 다른 채널을 골라 주세요. (저장하지 않았어요)")
-        return 1
+    for other_dir in [x for x in ("kr", "jp", "la") if x != direction]:
+        other = channel_of(load_json(token_file(other_dir), {}))
+        if ch and other.get("id") and other["id"] == ch["id"]:
+            print(f"\n⚠ 「{ch['title']}」 채널은 이미 {LANG_NAMES[other_dir]} 쇼츠를 올리는 채널이에요. 언어·나라별로 채널을 나누려면")
+            print(f"  {bat} 을 다시 실행해서 다른 채널을 골라 주세요. (저장하지 않았어요)")
+            return 1
     save_json(out, {"client_id": client["client_id"], "client_secret": client["client_secret"],
                     "refresh_token": j["refresh_token"], "channel": ch, "saved_at": datetime.now().isoformat(timespec="seconds")})
     print(f"\n완료! 매일 새벽 자동 검색 뒤 {lang} 쇼츠({DIR_NAMES[direction]})를 "
@@ -686,7 +706,7 @@ def api_error(r) -> RuntimeError:
     if reason == "youtubeSignupRequired":
         return RuntimeError("이 구글 계정에 유튜브 채널이 없어요")
     if r.status_code == 401:
-        return RuntimeError("구글 로그인이 풀렸어요. youtube_setup.bat(일본어 채널은 youtube_setup_jp.bat) 을 다시 실행해 주세요")
+        return RuntimeError("구글 로그인이 풀렸어요. youtube_setup.bat(일본어 채널은 youtube_setup_jp.bat, 라오스 채널은 youtube_setup_la.bat) 을 다시 실행해 주세요")
     return RuntimeError(f"업로드 실패 ({r.status_code} {reason}) {msg[:200]}".strip())
 
 
@@ -886,9 +906,9 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
     if dry_run or not jobs:
         return 0
 
-    # 언어별 채널: 한국어(일본행)는 youtube_token.json, 일본어(한국행)는 youtube_token_jp.json
+    # 언어·나라별 채널: 한국어(일본행)는 youtube_token.json, 일본어(한국행)는 youtube_token_jp.json, 라오스행은 youtube_token_la.json
     toks = {d: load_json(token_file(d), {}) for d in ("kr", "jp")}
-    toks["la"] = toks["kr"]  # 라오스행도 한국어 채널
+    toks["la"] = load_json(token_file("la"), {})  # 라오스행은 따로 만든 라오스 채널 (youtube_token_la.json)
     # 인스타그램 릴스: 한국어 영상만, instagram_setup.bat 을 한 번 했을 때 (settings.json 의 auto_shorts.instagram 으로 끌 수 있어요)
     ig = None
     if upload_on and cfg.get("instagram", True):
@@ -900,7 +920,7 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
     if upload_on:
         ready = []
         for d, row in jobs:
-            why = token_problem(d, toks[d], toks["jp" if d == "kr" else "kr"])
+            why = token_problem(d, toks[d], {x: toks[x] for x in ("kr", "jp")} if d == "la" else toks["jp" if d == "kr" else "kr"])
             if why:
                 say(f"[{DIR_NAMES[d]}] {why}")
                 notify(f"쇼츠 자동 업로드 준비 필요 · {DIR_NAMES[d]}", why, tags=["warning"], priority=4)
@@ -1086,8 +1106,8 @@ def post_reel(session, ig, name: str, what: str, res: dict, caption: str, out: P
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="오늘 최저가로 쇼츠를 만들어 유튜브에 올리고 알림")
     p.add_argument("--setup", action="store_true", help="구글 로그인 한 번 (업로드 권한 저장)")
-    p.add_argument("--direction", choices=["kr", "jp"], default="kr",
-                   help="--setup 과 함께: kr = 한국어 쇼츠 채널(기본), jp = 일본어 쇼츠 채널")
+    p.add_argument("--direction", choices=["kr", "jp", "la"], default="kr",
+                   help="--setup 과 함께: kr = 한국어 쇼츠 채널(기본), jp = 일본어 쇼츠 채널, la = 라오스 쇼츠 채널")
     p.add_argument("--day", help="출발일 (YYYY-MM-DD). 기본은 자동 검색이 본 날짜(오늘 + horizon_days)")
     p.add_argument("--dry-run", action="store_true", help="어떤 표로 만들지만 보여 주고 끝")
     p.add_argument("--no-upload", action="store_true", help="영상만 만들어 data/auto_shorts/ 에 저장")
