@@ -151,6 +151,18 @@ class AiPhotosTests(unittest.TestCase):
             raise urllib.error.HTTPError("u", 401, "no", {}, io.BytesIO(b'{"error":{"message":"Incorrect API key provided"}}'))
         self.assertIn("401", ai_photos.check_key("sk-x", wrong))
 
+    def test_phone_function_shares_scenes(self):
+        data = json.loads(ai_photos.SCENES_FILE.read_text(encoding="utf-8"))
+        for ph in ("{scene}", "{city}", "{country}", "{light}"):
+            self.assertIn(ph, data["prompt"])
+        self.assertIn("no brand logos", data["prompt"])
+        ts = (ROOT / "supabase" / "functions" / "ai_photos" / "index.ts").read_text(encoding="utf-8")
+        self.assertIn("../_shared/ai_scenes.json", ts)
+        for ph in ("{scene}", "{city}", "{country}", "{light}"):
+            self.assertIn(f'"{ph}"', ts)
+        self.assertIn('Deno.env.get(k)', ts)
+        self.assertNotIn("OPENAI_API_KEY", (ROOT / "index.html").read_text(encoding="utf-8"))  # 키는 함수 안에만
+
     def test_every_city_has_scenes(self):
         for code in ("KIX", "FUK", "NRT", "HND", "CTS", "OKA", "NGO", "OIT", "KMJ", "UKB", "HIJ", "FSZ", "MYJ", "TAK", "KOJ", "KKJ",
                      "SDJ", "HSG", "YGJ", "ICN", "GMP", "PUS", "TAE", "CJJ"):

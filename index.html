@@ -440,6 +440,19 @@ async function photos(q) {
     throw new Error(j.error || "PC 사진 서버 오류 " + res.status);
   } catch (e) { throw new Error(cloudErr + " / " + (e instanceof TypeError ? "PC 서버도 꺼져 있어요" : e.message)); }
 }
+// 쇼츠 배경 AI 그림 (OpenAI): Supabase Edge Function "ai_photos". 키는 함수 Secrets 에만 있어요. 안 되면 shorts.js 가 Pexels 사진을 써요
+async function aiPhotos(arr) {
+  const { data: { session } } = await sb.auth.getSession();
+  const res = await fetch(SUPABASE_URL + "/functions/v1/ai_photos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + ((session && session.access_token) || SUPABASE_ANON_KEY) },
+    body: JSON.stringify({ arr }),
+  }).catch(() => null);
+  if (!res) throw new Error("AI 그림 서버에 연결할 수 없어요");
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(res.status === 404 ? "AI 그림 함수(ai_photos)가 아직 배포되지 않았어요" : (j.error || "AI 그림 오류 " + res.status));
+  return j.photos || [];
+}
 function makeShort(r) {
   return ytMake(
     { dep: r.dep, arr: r.arr, dn: AP[r.dep] || r.dep, an: AP[r.arr] || r.arr, nights: r.nights, dep_date: r.dep_date, ret_date: r.ret,
@@ -451,6 +464,7 @@ function makeShort(r) {
         .order("scanned_at", { ascending: false }).limit(10)).data,
       tts,
       photos,
+      aiPhotos,
     });
 }
 

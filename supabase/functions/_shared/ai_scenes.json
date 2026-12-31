@@ -1,0 +1,252 @@
+{
+ "_설명": "쇼츠 AI 배경 그림의 도시별 장면. PC(ai_photos.py)와 폰 대시보드(supabase/functions/ai_photos)가 같이 써요.",
+ "prompt": "Vertical travel postcard photograph of {scene} in {city}, {country}, {light}. Iconic, instantly recognizable view of the place, vivid but natural colors, wide angle, crisp detail, realistic photo. No text, no letters, no captions, no watermarks, no brand logos or trademarks; any signs are blank or unreadable. No close-up faces.",
+ "lights": [
+  "at golden hour",
+  "at night with city lights",
+  "on a clear sunny day",
+  "at dusk with a pink sky"
+ ],
+ "cities": {
+  "KIX": {
+   "city": "Osaka",
+   "country": "Japan",
+   "scenes": [
+    "Dotonbori canal at night with glowing neon lights reflected in the water",
+    "Osaka Castle with its white walls and green roofs above the moat",
+    "Shinsekai street with Tsutenkaku Tower and colorful lanterns",
+    "Umeda skyline seen from above at dusk"
+   ]
+  },
+  "FUK": {
+   "city": "Fukuoka",
+   "country": "Japan",
+   "scenes": [
+    "yatai food stalls glowing along the Nakasu river at night",
+    "Fukuoka Tower beside Momochi Seaside Park beach",
+    "Ohori Park pond with its stone bridges and pavilion",
+    "Kushida Shrine with hanging lanterns"
+   ]
+  },
+  "NRT": {
+   "city": "Tokyo",
+   "country": "Japan",
+   "scenes": [
+    "Shibuya scramble crossing with crowds and big city screens",
+    "Tokyo Tower glowing orange against the city at night",
+    "Senso-ji temple in Asakusa with its great red lantern gate",
+    "Mount Fuji rising behind the Tokyo skyline on a clear day"
+   ]
+  },
+  "CTS": {
+   "city": "Sapporo",
+   "country": "Japan",
+   "scenes": [
+    "Odori Park with the Sapporo TV Tower",
+    "Otaru canal lined with old stone warehouses and gas lamps",
+    "snowy Hokkaido landscape with a red-roofed farmhouse",
+    "Susukino street lights at night"
+   ]
+  },
+  "OKA": {
+   "city": "Okinawa",
+   "country": "Japan",
+   "scenes": [
+    "turquoise beach with white sand and clear water",
+    "the long Kouri Bridge over emerald sea",
+    "Shurijo castle gate with red Ryukyu architecture",
+    "Kokusai-dori street in Naha with palm trees"
+   ]
+  },
+  "NGO": {
+   "city": "Nagoya",
+   "country": "Japan",
+   "scenes": [
+    "Nagoya Castle with golden shachihoko roof ornaments",
+    "Osu Kannon temple with its red main hall",
+    "Nagoya TV Tower in Hisaya-odori Park",
+    "Atsuta Shrine forest path with stone lanterns"
+   ]
+  },
+  "OIT": {
+   "city": "Beppu",
+   "country": "Japan",
+   "scenes": [
+    "Beppu hot spring town with steam rising from many chimneys",
+    "Umi Jigoku cobalt-blue hot spring pond",
+    "Yufuin town with Mount Yufu and Lake Kinrin morning mist",
+    "outdoor onsen bath overlooking mountains"
+   ]
+  },
+  "KMJ": {
+   "city": "Kumamoto",
+   "country": "Japan",
+   "scenes": [
+    "Kumamoto Castle with dark walls and curved stone ramparts",
+    "Suizenji Jojuen garden with a small Fuji-shaped hill and pond",
+    "the grassy Kusasenri plain with Mount Aso smoking behind",
+    "Kumamoto Castle at night lit up"
+   ]
+  },
+  "UKB": {
+   "city": "Kobe",
+   "country": "Japan",
+   "scenes": [
+    "red Kobe Port Tower and the harbor at night",
+    "Meriken Park waterfront with the maritime museum roof",
+    "Kitano Ijinkan old western houses on a sloping street",
+    "Kobe night view from Mount Rokko"
+   ]
+  },
+  "HIJ": {
+   "city": "Hiroshima",
+   "country": "Japan",
+   "scenes": [
+    "the floating red torii gate of Itsukushima Shrine at Miyajima",
+    "Hiroshima Castle with its dark wooden keep",
+    "Shukkeien garden with a stone bridge over a pond",
+    "Miyajima island deer near the shrine at sunset"
+   ]
+  },
+  "FSZ": {
+   "city": "Shizuoka",
+   "country": "Japan",
+   "scenes": [
+    "Mount Fuji seen across green tea fields",
+    "Miho no Matsubara pine beach with Mount Fuji",
+    "Mount Fuji with the Chureito Pagoda",
+    "Mount Fuji from Nihondaira at sunrise"
+   ]
+  },
+  "MYJ": {
+   "city": "Matsuyama",
+   "country": "Japan",
+   "scenes": [
+    "Dogo Onsen Honkan traditional wooden bathhouse at dusk",
+    "Matsuyama Castle on its hilltop",
+    "Shimonada railway platform facing the sea at sunset",
+    "the Botchan karakuri clock near Dogo Onsen"
+   ]
+  },
+  "TAK": {
+   "city": "Takamatsu",
+   "country": "Japan",
+   "scenes": [
+    "Ritsurin Garden with a red bridge and pine trees",
+    "Naoshima island seaside with a yellow polka-dot pumpkin sculpture",
+    "Shodoshima olive groves over the Seto Inland Sea",
+    "the Seto Inland Sea islands at sunset"
+   ]
+  },
+  "KOJ": {
+   "city": "Kagoshima",
+   "country": "Japan",
+   "scenes": [
+    "Sakurajima volcano smoking across Kagoshima Bay",
+    "Sengan-en garden with Sakurajima in the background",
+    "Ibusuki palm-lined seaside at sunset",
+    "Kagoshima city with the volcano at dusk"
+   ]
+  },
+  "KKJ": {
+   "city": "Kitakyushu",
+   "country": "Japan",
+   "scenes": [
+    "Kokura Castle with its white keep",
+    "Mojiko Retro waterfront with old brick buildings",
+    "the Kanmon Bridge over the strait at night",
+    "Sarakurayama night view"
+   ]
+  },
+  "SDJ": {
+   "city": "Sendai",
+   "country": "Japan",
+   "scenes": [
+    "the pine-covered islands of Matsushima Bay",
+    "Zuihoden mausoleum with ornate gold and black carvings in the cedar forest",
+    "Jozenji-dori avenue with zelkova trees and lights",
+    "Sendai city with Aoba Castle ruins viewpoint"
+   ]
+  },
+  "HSG": {
+   "city": "Saga",
+   "country": "Japan",
+   "scenes": [
+    "Yutoku Inari Shrine with red halls on a hillside",
+    "Karatsu Castle above the sea",
+    "Yoshinogari ancient village with wooden watchtowers",
+    "hot air balloons over Saga fields"
+   ]
+  },
+  "YGJ": {
+   "city": "Tottori",
+   "country": "Japan",
+   "scenes": [
+    "the golden Tottori Sand Dunes facing the sea",
+    "Mount Daisen with autumn colors",
+    "Mizuki Shigeru Road with bronze yokai statues",
+    "Lake Nakaumi at sunset"
+   ]
+  },
+  "ICN": {
+   "city": "Seoul",
+   "country": "South Korea",
+   "scenes": [
+    "Gyeongbokgung Palace with Bukhansan mountain behind",
+    "N Seoul Tower on Namsan glowing at night over the city",
+    "Myeongdong shopping street with lights at night",
+    "Bukchon Hanok Village rooftops with the city skyline"
+   ]
+  },
+  "PUS": {
+   "city": "Busan",
+   "country": "South Korea",
+   "scenes": [
+    "Haeundae Beach with the city skyline",
+    "Gamcheon Culture Village colorful houses on a hillside",
+    "the Gwangan Bridge lit up at night over the sea",
+    "Haedong Yonggungsa temple by the sea"
+   ]
+  },
+  "TAE": {
+   "city": "Daegu",
+   "country": "South Korea",
+   "scenes": [
+    "Daegu city at night from Apsan mountain",
+    "Seomun Market night stalls with lanterns",
+    "Donghwasa temple with autumn leaves",
+    "83 Tower above Duryu Park"
+   ]
+  },
+  "CJJ": {
+   "city": "Cheongju",
+   "country": "South Korea",
+   "scenes": [
+    "Sangdangsanseong mountain fortress walls",
+    "Cheongnamdae presidential villa garden by the lake",
+    "the plane-tree tunnel road into Cheongju",
+    "Korean countryside hills with a traditional pavilion"
+   ]
+  },
+  "HND": {
+   "city": "Tokyo",
+   "country": "Japan",
+   "scenes": [
+    "Shibuya scramble crossing with crowds and big city screens",
+    "Tokyo Tower glowing orange against the city at night",
+    "Senso-ji temple in Asakusa with its great red lantern gate",
+    "Mount Fuji rising behind the Tokyo skyline on a clear day"
+   ]
+  },
+  "GMP": {
+   "city": "Seoul",
+   "country": "South Korea",
+   "scenes": [
+    "Gyeongbokgung Palace with Bukhansan mountain behind",
+    "N Seoul Tower on Namsan glowing at night over the city",
+    "Myeongdong shopping street with lights at night",
+    "Bukchon Hanok Village rooftops with the city skyline"
+   ]
+  }
+ }
+}

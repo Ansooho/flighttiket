@@ -40,99 +40,11 @@ DAILY_MAX = 20                 # 하루에 새로 만드는 최대 장수 (모�
 TIMEOUT = 150                  # 한 장 기다리는 최대 초
 
 # 도착 공항 -> (도시, 나라, 장면들). 장면은 그 도시를 한눈에 알아볼 랜드마크로 골랐어요.
-SCENES = {
-    "KIX": ("Osaka", "Japan", ["Dotonbori canal at night with glowing neon lights reflected in the water",
-                               "Osaka Castle with its white walls and green roofs above the moat",
-                               "Shinsekai street with Tsutenkaku Tower and colorful lanterns",
-                               "Umeda skyline seen from above at dusk"]),
-    "FUK": ("Fukuoka", "Japan", ["yatai food stalls glowing along the Nakasu river at night",
-                                 "Fukuoka Tower beside Momochi Seaside Park beach",
-                                 "Ohori Park pond with its stone bridges and pavilion",
-                                 "Kushida Shrine with hanging lanterns"]),
-    "NRT": ("Tokyo", "Japan", ["Shibuya scramble crossing with crowds and big city screens",
-                               "Tokyo Tower glowing orange against the city at night",
-                               "Senso-ji temple in Asakusa with its great red lantern gate",
-                               "Mount Fuji rising behind the Tokyo skyline on a clear day"]),
-    "CTS": ("Sapporo", "Japan", ["Odori Park with the Sapporo TV Tower",
-                                 "Otaru canal lined with old stone warehouses and gas lamps",
-                                 "snowy Hokkaido landscape with a red-roofed farmhouse",
-                                 "Susukino street lights at night"]),
-    "OKA": ("Okinawa", "Japan", ["turquoise beach with white sand and clear water",
-                                 "the long Kouri Bridge over emerald sea",
-                                 "Shurijo castle gate with red Ryukyu architecture",
-                                 "Kokusai-dori street in Naha with palm trees"]),
-    "NGO": ("Nagoya", "Japan", ["Nagoya Castle with golden shachihoko roof ornaments",
-                                "Osu Kannon temple with its red main hall",
-                                "Nagoya TV Tower in Hisaya-odori Park",
-                                "Atsuta Shrine forest path with stone lanterns"]),
-    "OIT": ("Beppu", "Japan", ["Beppu hot spring town with steam rising from many chimneys",
-                               "Umi Jigoku cobalt-blue hot spring pond",
-                               "Yufuin town with Mount Yufu and Lake Kinrin morning mist",
-                               "outdoor onsen bath overlooking mountains"]),
-    "KMJ": ("Kumamoto", "Japan", ["Kumamoto Castle with dark walls and curved stone ramparts",
-                                  "Suizenji Jojuen garden with a small Fuji-shaped hill and pond",
-                                  "the grassy Kusasenri plain with Mount Aso smoking behind",
-                                  "Kumamoto Castle at night lit up"]),
-    "UKB": ("Kobe", "Japan", ["red Kobe Port Tower and the harbor at night",
-                              "Meriken Park waterfront with the maritime museum roof",
-                              "Kitano Ijinkan old western houses on a sloping street",
-                              "Kobe night view from Mount Rokko"]),
-    "HIJ": ("Hiroshima", "Japan", ["the floating red torii gate of Itsukushima Shrine at Miyajima",
-                                   "Hiroshima Castle with its dark wooden keep",
-                                   "Shukkeien garden with a stone bridge over a pond",
-                                   "Miyajima island deer near the shrine at sunset"]),
-    "FSZ": ("Shizuoka", "Japan", ["Mount Fuji seen across green tea fields",
-                                  "Miho no Matsubara pine beach with Mount Fuji",
-                                  "Mount Fuji with the Chureito Pagoda",
-                                  "Mount Fuji from Nihondaira at sunrise"]),
-    "MYJ": ("Matsuyama", "Japan", ["Dogo Onsen Honkan traditional wooden bathhouse at dusk",
-                                   "Matsuyama Castle on its hilltop",
-                                   "Shimonada railway platform facing the sea at sunset",
-                                   "the Botchan karakuri clock near Dogo Onsen"]),
-    "TAK": ("Takamatsu", "Japan", ["Ritsurin Garden with a red bridge and pine trees",
-                                   "Naoshima island seaside with a yellow polka-dot pumpkin sculpture",
-                                   "Shodoshima olive groves over the Seto Inland Sea",
-                                   "the Seto Inland Sea islands at sunset"]),
-    "KOJ": ("Kagoshima", "Japan", ["Sakurajima volcano smoking across Kagoshima Bay",
-                                   "Sengan-en garden with Sakurajima in the background",
-                                   "Ibusuki palm-lined seaside at sunset",
-                                   "Kagoshima city with the volcano at dusk"]),
-    "KKJ": ("Kitakyushu", "Japan", ["Kokura Castle with its white keep",
-                                    "Mojiko Retro waterfront with old brick buildings",
-                                    "the Kanmon Bridge over the strait at night",
-                                    "Sarakurayama night view"]),
-    "SDJ": ("Sendai", "Japan", ["the pine-covered islands of Matsushima Bay",
-                                "Zuihoden mausoleum with ornate gold and black carvings in the cedar forest",
-                                "Jozenji-dori avenue with zelkova trees and lights",
-                                "Sendai city with Aoba Castle ruins viewpoint"]),
-    "HSG": ("Saga", "Japan", ["Yutoku Inari Shrine with red halls on a hillside",
-                              "Karatsu Castle above the sea",
-                              "Yoshinogari ancient village with wooden watchtowers",
-                              "hot air balloons over Saga fields"]),
-    "YGJ": ("Tottori", "Japan", ["the golden Tottori Sand Dunes facing the sea",
-                                 "Mount Daisen with autumn colors",
-                                 "Mizuki Shigeru Road with bronze yokai statues",
-                                 "Lake Nakaumi at sunset"]),
-    "ICN": ("Seoul", "South Korea", ["Gyeongbokgung Palace with Bukhansan mountain behind",
-                                     "N Seoul Tower on Namsan glowing at night over the city",
-                                     "Myeongdong shopping street with lights at night",
-                                     "Bukchon Hanok Village rooftops with the city skyline"]),
-    "PUS": ("Busan", "South Korea", ["Haeundae Beach with the city skyline",
-                                     "Gamcheon Culture Village colorful houses on a hillside",
-                                     "the Gwangan Bridge lit up at night over the sea",
-                                     "Haedong Yonggungsa temple by the sea"]),
-    "TAE": ("Daegu", "South Korea", ["Daegu city at night from Apsan mountain",
-                                     "Seomun Market night stalls with lanterns",
-                                     "Donghwasa temple with autumn leaves",
-                                     "83 Tower above Duryu Park"]),
-    "CJJ": ("Cheongju", "South Korea", ["Sangdangsanseong mountain fortress walls",
-                                        "Cheongnamdae presidential villa garden by the lake",
-                                        "the plane-tree tunnel road into Cheongju",
-                                        "Korean countryside hills with a traditional pavilion"]),
-}
-SCENES["HND"] = SCENES["NRT"]
-SCENES["GMP"] = SCENES["ICN"]
-LIGHTS = ["at golden hour", "at night with city lights", "on a clear sunny day", "at dusk with a pink sky"]
+# 폰 대시보드(supabase/functions/ai_photos)와 같은 목록을 쓰려고 파일 하나에 적어 둬요.
+SCENES_FILE = HERE / "supabase" / "functions" / "_shared" / "ai_scenes.json"
+_S = json.loads(SCENES_FILE.read_text(encoding="utf-8"))
+SCENES = {k: (v["city"], v["country"], v["scenes"]) for k, v in _S["cities"].items()}
+LIGHTS = _S["lights"]
 
 _LOCKS = {}
 _LOCKS_GUARD = threading.Lock()
@@ -156,10 +68,7 @@ def prompt(arr: str, n: int) -> str:
     city, country, scenes = SCENES[arr]
     scene = scenes[n % len(scenes)]
     light = LIGHTS[(n // len(scenes)) % len(LIGHTS)]
-    return (f"Vertical travel postcard photograph of {scene} in {city}, {country}, {light}. "
-            "Iconic, instantly recognizable view of the place, vivid but natural colors, wide angle, crisp detail, realistic photo. "
-            "No text, no letters, no captions, no watermarks, no brand logos or trademarks; any signs are blank or unreadable. "
-            "No close-up faces.")
+    return _S["prompt"].format(scene=scene, city=city, country=country, light=light)
 
 
 def _lock(arr: str) -> threading.Lock:

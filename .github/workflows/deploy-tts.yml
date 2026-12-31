@@ -1,4 +1,4 @@
-name: Deploy Supabase functions (tts, photos, instagram)
+name: Deploy Supabase functions (tts, photos, instagram, ai_photos)
 
 on:
   push:
@@ -24,3 +24,4 @@ jobs:
           supabase functions deploy tts --remote=ozulxvkzgczfkibqvznr --use-api --yes
           supabase functions deploy photos --remote=ozulxvkzgczfkibqvznr --use-api --yes
           supabase functions deploy instagram --remote=ozulxvkzgczfkibqvznr --use-api --yes
+          supabase functions deploy ai_photos --remote=ozulxvkzgczfkibqvznr --use-api --yes
