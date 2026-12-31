@@ -237,10 +237,11 @@ def build_search_command(pairs: list, day: date, today: date, cfg: dict, nights:
 # ------------------------------------------------------------------------------
 
 def ui_search_running(port: int = UI_PORT) -> bool:
-    """검색 화면(flight_ui.py)이 켜져 있고 검색 중이면 True. 화면이 꺼져 있으면 False."""
+    """검색 화면(flight_ui.py)이 켜져 있고 검색 중이면 True (일본·라오스 어느 쪽이든). 화면이 꺼져 있으면 False."""
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status?since=999999999", timeout=5) as r:
-            return bool(json.loads(r.read().decode("utf-8")).get("running"))
+            st = json.loads(r.read().decode("utf-8"))
+        return bool(st.get("running") or st.get("laos_running"))  # 라오스 화면 검색도 네이버에 보내니 기다려요
     except Exception:
         return False
 

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>항공권 최저가 · 나라 고르기</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="home">
+  <h1>어느 나라 항공권을 볼까요?</h1>
+  <p class="lede">나라를 고르면 그 나라 화면으로 가요. 나라마다 검색, TOP 5 영상, 배경 사진 메뉴가 따로 있어요.</p>
+  <nav class="home-pick" aria-label="나라">
+    <a href="/japan"><span class="flag">🇯🇵</span><b>일본</b><small>한국 출발 · 일본 출발 · TOP 5 영상 · 배경 사진</small></a>
+    <a href="/laos"><span class="flag">🇱🇦</span><b>라오스</b><small>한국 출발 → 라오스 도착 · TOP 5 영상 · 배경 사진</small></a>
+  </nav>
+  <button type="button" class="quit" id="quit">프로그램 끄기</button>
+</main>
+<script>
+// 프로그램 끄기 (검색 화면의 버튼과 같아요)
+document.getElementById("quit").addEventListener("click", async () => {
+  let busy = false;
+  try { const s = await (await fetch("/api/status?since=999999999")).json(); busy = s.running || s.laos_running; } catch {}
+  if (!confirm(busy ? "지금 검색이 진행 중이에요. 프로그램을 끄면 검색도 멈춥니다. 끌까요?" : "검색 프로그램을 끌까요?")) return;
+  try { await fetch("/api/shutdown", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); } catch {}
+  document.body.innerHTML = '<div class="quit-done"><h1>프로그램을 껐어요</h1>' +
+    "<p>이 탭은 닫아도 돼요. 다시 켜려면 바탕화면의 바로 가기나 start_flight_ui.vbs 를 실행하세요.</p></div>";
+});
+</script>
+</body>
+</html>
