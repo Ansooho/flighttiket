@@ -26,7 +26,7 @@ jobs:
   shorts:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 200  # 방향마다 5개씩, 하루 최대 15개 (영상 하나에 몇 분)
     env:
       TZ: Asia/Seoul  # 날짜와 검색 시각을 한국 기준으로
       PYTHONIOENCODING: utf-8

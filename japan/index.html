@@ -210,8 +210,8 @@ function enrich(r) {
 }
 
 /* ---------- 조회 조건 (PC 검색 화면과 같은 항목·기본값) ---------- */
-// 기본값: 숙박 2·3박, 주말 20만원·평일 15만원, 오늘+1일부터 30일간, 검색 기간만·날짜별 최저가만·기준 이하만 켬
-const DEF = { hide_dep: [], hide_arr: [], nights: [2, 3], wk: 200000, wd: 150000, days_ahead: 1, days: 30, only_period: true, best_per_day: true, only_today: false, only_uploaded: false, only_reels: false };
+// 기본값: 숙박 2·3박, 주말 20만원·평일 15만원, 오늘+1일부터 100일간(매일 검색이 90일 뒤를 봐서), 검색 기간만·날짜별 최저가만·기준 이하만 켬
+const DEF = { hide_dep: [], hide_arr: [], nights: [2, 3], wk: 200000, wd: 150000, days_ahead: 1, days: 100, only_period: true, best_per_day: true, only_today: false, only_uploaded: false, only_reels: false };
 const opt = (k) => store.get("f_" + k, DEF[k]);
 
 /* ---------- 맨 위 한국/일본 탭 ---------- */
@@ -310,7 +310,7 @@ function render() {
     const up = UPLOADS.badge(r);
     if (up) {
       tr.classList.add("up"); c5.append(up, document.createElement("br"));
-      if (UPLOADS.find(r).same) { b.textContent = "↻ 다시 만들기"; b.classList.add("again"); }
+      if ((UPLOADS.find(r) || {}).same) { b.textContent = "↻ 다시 만들기"; b.classList.add("again"); }
     }
     // 인스타그램 릴스로도 올렸으면 "📷 인스타 올림" 링크를 하나 더 (줄 색은 유튜브 기준 그대로)
     const ig = REELS.badge(r);

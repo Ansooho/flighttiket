@@ -57,7 +57,7 @@
   },
   "daily_search": {
     "time": "09:00",
-    "horizon_days": 30,
+    "days_out": 90,
     "nights": [2, 3, 4],
     "max_calls": 500,
     "directions": ["kr", "jp"]
@@ -70,7 +70,8 @@
     "browser": "",
     "instagram": true,
     "no_photo": "skip",
-    "laos": true
+    "laos": true,
+    "per_day": 5
   },
   "db_upload_partial": false
 }

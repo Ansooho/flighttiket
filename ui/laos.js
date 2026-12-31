@@ -80,7 +80,7 @@
     // 쇼츠 영상 (ui/shorts.js). 유튜브에 이미 올린 표는 초록 줄 + "✅ 유튜브 올림", 버튼은 "다시 만들기"
     const b = el("button", "f-open", "동영상 만들기"); b.type = "button";
     const up = window.UPLOADS.badge(r);
-    if (up) { e.classList.add("up"); rt.append(up); if (window.UPLOADS.find(r).same) { b.textContent = "다시 만들기"; b.classList.add("f-again"); } }
+    if (up) { e.classList.add("up"); rt.append(up); if ((window.UPLOADS.find(r) || {}).same) { b.textContent = "다시 만들기"; b.classList.add("f-again"); } }
     const ig = window.REELS.badge(r); // 인스타그램 릴스로도 올렸으면 "📷 인스타 올림" (일본 화면과 같아요)
     if (ig) rt.append(ig);
     b.addEventListener("click", () => { if (window.UPLOADS.confirmAgain(r)) makeShort(r); });

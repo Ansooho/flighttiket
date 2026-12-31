@@ -559,6 +559,18 @@ assert.deepStrictEqual(picked.map((p) => [p.url, p.by, p.lic]), [["https://u/a.j
   let asked = ""; assert.strictEqual(U.confirmAgain(row, (m) => { asked = m; return false; }), false);
   assert(asked.includes("자동 업로드로") && asked.includes("이미 올렸어요"), asked);
   assert.strictEqual(U.confirmAgain({ ...row, dep_date: "2030-01-01" }, () => { throw new Error("묻지 말아야 해요"); }), true);
+  { // 같은 노선·출발일의 다른 숙박: "이 날짜 영상 있음" 표시 + 만들 때 겹친다고 물어봐요 (12/31 사용자 요청)
+    const r2 = { dep: "ICN", arr: "KIX", dep_date: "2027-01-15", nights: 2, price: 150000 };
+    assert.strictEqual(U.find(r2), null);
+    assert.strictEqual(U.sameDay(r2).video_id, "AUTO1");
+    const doc = { createElement: () => ({}) }, bd = U.badge(r2, doc);
+    assert(bd.textContent.startsWith("✅ 이 날짜 영상 있음") && bd.textContent.includes("자동") && bd.textContent.includes("(3박)"), bd.textContent);
+    assert(bd.className.includes("up-day"));
+    let asked2 = ""; assert.strictEqual(U.confirmAgain(r2, (m) => { asked2 = m; return false; }), false);
+    assert(asked2.includes("1월 15일 출발") && asked2.includes("3박으로") && asked2.includes("겹치는데"), asked2);
+    assert.strictEqual(U.sameDay({ ...r2, arr: "FUK" }), null); // 다른 노선은 상관없어요
+    assert.strictEqual(U.sameDay(row), null); // 같은 항공권은 sameDay 가 아니라 find 로
+  }
   await U.add({ ...row, dep_date: "2027-03-01", ret_date: "2027-03-04" }, { id: "NEW1", status: { privacyStatus: "public" } });
   assert.strictEqual(saved.pop().video_id, "NEW1");
   assert(JSON.parse(mem2.yt_uploads).some((u) => u.id === "NEW1")); // 이 브라우저에도 남겨요
