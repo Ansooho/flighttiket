@@ -57,6 +57,7 @@ class ShortsLogTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.cfg = self.tmp / "supabase_config.json"
         for p in (mock.patch.object(shorts_log, "FILE", self.tmp / "data" / "shorts_uploads.json"),
+                  mock.patch.object(shorts_log, "REELS_FILE", self.tmp / "data" / "reels_uploads.json"),
                   mock.patch.object(shorts_log, "CONFIG", self.cfg),
                   mock.patch.dict(os.environ, {"SUPABASE_URL": "", "SUPABASE_SERVICE_KEY": ""})):
             p.start()
@@ -109,6 +110,29 @@ class ShortsLogTest(unittest.TestCase):
         self.assertEqual([r["video_id"] for r in fake.rows], ["AUTO0000001"])
         self.assertTrue(shorts_log.load_local()[0]["synced"])
 
+    def test_reels_are_kept_apart_with_link(self):
+        fake = FakeSupabase()
+        self.supabase(fake)
+        e = shorts_log.entry(ROW, "17912345678901234", "auto", "", "@hangari", "https://www.instagram.com/reel/abc/")
+        shorts_log.record(e, kind="instagram")
+        self.assertEqual(fake.posts[0][0]["link"], "https://www.instagram.com/reel/abc/")
+        self.assertTrue((self.tmp / "data" / "reels_uploads.json").exists())
+        self.assertFalse((self.tmp / "data" / "shorts_uploads.json").exists())  # 유튜브 기록과 따로
+        got = shorts_log.all_uploads("instagram")["uploads"]
+        self.assertEqual([(u["video_id"], u["channel"], u["link"]) for u in got],
+                         [("17912345678901234", "@hangari", "https://www.instagram.com/reel/abc/")])
+        # 인스타그램이 아닌 주소는 남기지 않아요
+        bad = shorts_log.entry(ROW, "1791", "pc", "", "", "https://evil.example/reel")
+        self.assertNotIn("link", bad)
+        self.assertNotIn("link", shorts_log.entry(ROW, "VID00000001", "pc"))
+
+    def test_reels_missing_table_note(self):
+        self.supabase(FakeSupabase(missing=True))
+        note = shorts_log.record(shorts_log.entry(ROW, "1791", "auto"), kind="instagram")["note"]
+        self.assertIn("reels_uploads 표가 아직 없어요", note)
+        with self.assertRaises(ValueError):
+            shorts_log.record(shorts_log.entry(ROW, "1791", "auto"), kind="tiktok")
+
 
 class ServerTest(unittest.TestCase):
     """검색 화면 서버: GET/POST /api/shorts_uploads"""
@@ -119,6 +143,7 @@ class ServerTest(unittest.TestCase):
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), flight_ui.Handler)
         port = self.srv.server_port
         for p in (mock.patch.object(shorts_log, "FILE", tmp / "shorts_uploads.json"),
+                  mock.patch.object(shorts_log, "REELS_FILE", tmp / "reels_uploads.json"),
                   mock.patch.object(shorts_log, "CONFIG", tmp / "none.json"),
                   mock.patch.dict(os.environ, {"SUPABASE_URL": "", "SUPABASE_SERVICE_KEY": ""}),
                   mock.patch.object(flight_ui, "PORT", port)):
@@ -145,6 +170,17 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(out["entry"]["how"], "pc")  # 화면에서 보낸 건 PC 기록
         self.assertEqual(self.call()[1]["uploads"][0]["video_id"], "PCVIDEO0001")
         self.assertEqual(self.call({"video_id": "x"})[0], 400)
+
+    def test_reels_post_then_get(self):
+        self.url = self.url.replace("shorts_uploads", "reels_uploads")
+        self.assertEqual(self.call(), (200, {"uploads": [], "note": ""}))
+        code, out = self.call({**ROW, "video_id": "17900000000000001", "how": "phone", "channel": "@hangari",
+                               "link": "https://www.instagram.com/reel/abc/"})
+        self.assertEqual((code, out["entry"]["how"]), (200, "pc"))
+        got = self.call()[1]["uploads"]
+        self.assertEqual([(u["video_id"], u["link"]) for u in got], [("17900000000000001", "https://www.instagram.com/reel/abc/")])
+        self.url = self.url.replace("reels_uploads", "shorts_uploads")
+        self.assertEqual(self.call()[1]["uploads"], [])  # 유튜브 기록에는 안 섞여요
 
 
 if __name__ == "__main__":

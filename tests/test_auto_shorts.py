@@ -397,6 +397,7 @@ class RunTests(unittest.TestCase):
             mock.patch.object(au, "notify", lambda title, msg, click=None, tags=None, priority=3: self.alerts.append((title, msg, click))),
             mock.patch.object(au, "check_status", lambda s, at, vid: {"uploadStatus": "processed", "privacyStatus": "public"}),
             mock.patch.object(au.shorts_log, "FILE", data / "shorts_uploads.json"),  # 업로드 기록 (Supabase 없이)
+            mock.patch.object(au.shorts_log, "REELS_FILE", data / "reels_uploads.json"),  # 릴스 기록
             mock.patch.object(au.shorts_log, "CONFIG", self.tmp / "no_supabase.json"),
             mock.patch.dict(os.environ, {"SUPABASE_URL": "", "SUPABASE_SERVICE_KEY": ""}),
             mock.patch.object(ig, "CONFIG", self.tmp / "instagram_config.json"),  # 인스타그램 계정은 테스트마다 따로
@@ -427,6 +428,11 @@ class RunTests(unittest.TestCase):
         self.assertEqual([a[0] for a in self.alerts], ["쇼츠 올렸어요 · 일본행", "릴스 올렸어요 · 일본행", "쇼츠 올렸어요 · 한국행"])
         self.assertIn("@hangari", self.alerts[1][1])
         self.assertEqual(self.alerts[1][2], "https://www.instagram.com/reel/abc/")
+        # 결과 표에 "📷 인스타 올림" 으로 보이게 릴스 기록이 남아요 (유튜브 기록과 따로)
+        reels = au.shorts_log.all_uploads("instagram")["uploads"]
+        self.assertEqual([(u["video_id"], u["how"], u["dep"], u["arr"], u["channel"], u["link"]) for u in reels],
+                         [("M1", "auto", "GMP", "NRT", "@hangari", "https://www.instagram.com/reel/abc/")])
+        self.assertNotIn("M1", [u["video_id"] for u in au.shorts_log.all_uploads()["uploads"]])
 
     def test_reels_without_youtube_login(self):
         self.instagram()
@@ -442,6 +448,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(au.run(day=DAY, today=TODAY, session=self.youtube()), 1)
         fails = [a for a in self.alerts if a[0] == "릴스 업로드 실패 · 일본행"]
         self.assertEqual(len(fails), 1)
+        self.assertEqual(au.shorts_log.all_uploads("instagram")["uploads"], [])  # 못 올렸으면 기록도 없어요
         self.assertIn("토큰이 만료", fails[0][1])
         self.assertIn("쇼츠 올렸어요 · 한국행", [a[0] for a in self.alerts])  # 유튜브는 그대로
 

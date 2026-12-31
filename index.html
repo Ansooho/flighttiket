@@ -53,6 +53,9 @@ tr.up.over { opacity: .8; }
 a.up-badge { display: inline-block; margin-bottom: 4px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 800;
   background: #2ecc71; color: #062b14; text-decoration: none; white-space: nowrap; }
 a.up-badge.up-old { background: transparent; color: #1f9d55; border: 1px solid #2ecc71; }
+/* 인스타그램 릴스로도 올린 항공권 (ui/shorts.js 의 REELS) */
+a.up-badge.ig-badge { background: #e1306c; color: #fff; }
+a.up-badge.ig-badge.up-old { background: transparent; color: #c13584; border: 1px solid #e1306c; }
 button.mk.again { opacity: .7; border-style: dashed; }
 td.mkc { text-align: right; }
 </style>
@@ -96,6 +99,7 @@ td.mkc { text-align: right; }
     <label title="오늘 새로 검색한 가격만 보여요"><input id="only-today" type="checkbox"> 오늘 검색한 것만</label>
     <label><input id="only-ok" type="checkbox" checked> 기준 이하만</label>
     <label title="유튜브에 쇼츠를 올린 항공권만 보여요"><input id="only-uploaded" type="checkbox"> 유튜브 올린 것만</label>
+    <label title="인스타그램 릴스로 올린 항공권만 보여요"><input id="only-reels" type="checkbox"> 인스타 올린 것만</label>
     <select id="sort" aria-label="정렬"><option value="price">가격 낮은 순</option><option value="date">출발일 빠른 순</option></select>
   </div>
   <p class="muted" id="sub"></p>
@@ -147,6 +151,7 @@ const DOMESTIC = { ICN:"인천", GMP:"김포", PUS:"부산(김해)", TAE:"대구
 const JAPAN = { FUK:"후쿠오카", KIX:"오사카(간사이)", NRT:"도쿄(나리타)", CTS:"삿포로", OKA:"오키나와", NGO:"나고야", OIT:"오이타", KMJ:"구마모토", HND:"도쿄(하네다)", UKB:"고베", HIJ:"히로시마", FSZ:"시즈오카", MYJ:"마쓰야마", TAK:"다카마쓰", KOJ:"가고시마", KKJ:"기타큐슈", SDJ:"센다이", HSG:"사가", YGJ:"요나고" };
 const BOARD = window.BOARD; // 결과 거르기는 ui/board.js (PC 검색 화면과 같이 씀)
 const UPLOADS = window.UPLOADS; // 유튜브에 올린 쇼츠 기록 (ui/shorts.js, 아래 UPLOADS.use 참고)
+const REELS = window.REELS; // 인스타그램 릴스로 올린 기록 (같은 모양, 아래 REELS.use)
 const $ = (id) => document.getElementById(id);
 (function guard() {
   let bad = SUPABASE_ANON_KEY.startsWith("sb_secret_");
@@ -179,7 +184,7 @@ function enrich(r) {
 
 /* ---------- 조회 조건 (PC 검색 화면과 같은 항목·기본값) ---------- */
 // 기본값: 숙박 2·3박, 주말 20만원·평일 15만원, 오늘+1일부터 30일간, 검색 기간만·날짜별 최저가만·기준 이하만 켬
-const DEF = { hide_dep: [], hide_arr: [], nights: [2, 3], wk: 200000, wd: 150000, days_ahead: 1, days: 30, only_period: true, best_per_day: true, only_today: false, only_uploaded: false };
+const DEF = { hide_dep: [], hide_arr: [], nights: [2, 3], wk: 200000, wd: 150000, days_ahead: 1, days: 30, only_period: true, best_per_day: true, only_today: false, only_uploaded: false, only_reels: false };
 const opt = (k) => store.get("f_" + k, DEF[k]);
 
 /* ---------- 맨 위 한국/일본 탭 ---------- */
@@ -239,17 +244,19 @@ function render() {
     onlyToday: $("only-today").checked, bestPerDay: $("best-per-day").checked,
   });
   const okCount = res.all.filter((r) => r._ok).length;
-  const onlyUp = $("only-uploaded").checked;
-  const list = BOARD.shown(res.all, $("only-ok").checked, $("sort").value, onlyUp ? (r) => !!UPLOADS.find(r) : null);
+  const onlyYt = $("only-uploaded").checked, onlyIg = $("only-reels").checked, onlyUp = onlyYt || onlyIg;
+  // 두 체크를 다 켜면 유튜브와 인스타에 모두 올린 것만
+  const keep = onlyUp ? (r) => (!onlyYt || !!UPLOADS.find(r)) && (!onlyIg || !!REELS.find(r)) : null;
+  const list = BOARD.shown(res.all, $("only-ok").checked, $("sort").value, keep);
   const mine = rows.filter((r) => BOARD.dirOf(r, Object.keys(JAPAN)) === dir);
   const last = mine.reduce((m, r) => (r.scanned_at > m ? r.scanned_at : m), "");
   $("sub").textContent = BOARD.summary(res, $("only-today").checked);
-  const upn = UPLOADS.note();
+  const upn = [UPLOADS.note(), REELS.note()].filter(Boolean).join(" · ");
   $("info").textContent = mine.length
     ? `기준 이하 ${okCount}건 · 표시 ${list.length}건 · 마지막 수집 ${last.replace("T", " ").slice(0, 16)}`
     : (dir === "jp" ? "아직 일본 출발 가격이 없어요. PC에서 일본 탭으로 검색하거나 매일 자동 검색이 돈 뒤에 보여요." : "아직 검색된 가격이 없어요.");
   if (upn) $("info").textContent += " · " + upn;
-  if (onlyUp && mine.length && !list.length) $("info").textContent += " · 유튜브에 올린 표가 없어요 (다른 체크를 풀면 나올 수 있어요)";
+  if (onlyUp && mine.length && !list.length) $("info").textContent += ` · ${onlyYt && onlyIg ? "유튜브와 인스타에 모두" : onlyIg ? "인스타에" : "유튜브에"} 올린 표가 없어요 (다른 체크를 풀면 나올 수 있어요)`;
 
   const tb = $("rows");
   tb.textContent = "";
@@ -278,6 +285,9 @@ function render() {
       tr.classList.add("up"); c5.append(up, document.createElement("br"));
       if (UPLOADS.find(r).same) { b.textContent = "↻ 다시 만들기"; b.classList.add("again"); }
     }
+    // 인스타그램 릴스로도 올렸으면 "📷 인스타 올림" 링크를 하나 더 (줄 색은 유튜브 기준 그대로)
+    const ig = REELS.badge(r);
+    if (ig) c5.append(ig, document.createElement("br"));
     c5.append(b);
   });
 }
@@ -297,6 +307,7 @@ async function load() {
   rows = all.map(enrich);
   render();
   UPLOADS.refresh(); // 유튜브에 올린 쇼츠 기록 (자동·PC·폰)
+  REELS.refresh(); // 인스타그램 릴스로 올린 기록
 }
 
 async function boot() {
@@ -321,9 +332,10 @@ $("only-period").checked = opt("only_period");
 $("best-per-day").checked = opt("best_per_day");
 $("only-today").checked = opt("only_today");
 $("only-uploaded").checked = opt("only_uploaded");
+$("only-reels").checked = opt("only_reels");
 const SAVE = { "wk-max": "wk", "wd-max": "wd", "days-ahead": "f_days_ahead", days: "f_days" };
 Object.keys(SAVE).forEach((id) => $(id).addEventListener("input", () => { store.set(SAVE[id], Number($(id).value)); render(); }));
-[["only-period", "only_period"], ["best-per-day", "best_per_day"], ["only-today", "only_today"], ["only-uploaded", "only_uploaded"]].forEach(([id, k]) =>
+[["only-period", "only_period"], ["best-per-day", "best_per_day"], ["only-today", "only_today"], ["only-uploaded", "only_uploaded"], ["only-reels", "only_reels"]].forEach(([id, k]) =>
   $(id).addEventListener("change", () => { store.set("f_" + k, $(id).checked); render(); }));
 ["only-ok", "sort"].forEach((id) => $(id).addEventListener("change", render));
 document.querySelectorAll(".tabs [role=tab]").forEach((t) => t.addEventListener("click", () => { if (t.dataset.dir !== dir) setDir(t.dataset.dir); }));
@@ -348,7 +360,24 @@ UPLOADS.use({
     if (error) throw new Error(NO_TABLE(error) ? "Supabase에 shorts_uploads 표가 없어요" : error.message);
   },
 });
-document.addEventListener("visibilitychange", () => { if (!document.hidden && rows.length) UPLOADS.refresh(); });
+// 인스타그램 릴스로 올린 기록: Supabase 표 reels_uploads (모양은 shorts_uploads 와 같고 link 칸이 하나 더). SQL 은 README 의 "인스타그램 릴스 기록".
+REELS.onChange(() => { if (rows.length) render(); });
+REELS.use({
+  how: "phone",
+  load: async () => {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) return { uploads: [], note: "" };
+    const since = new Date(); since.setDate(since.getDate() - 1100);
+    const { data, error } = await sb.from("reels_uploads").select("*").gte("ret_date", ymd(since)).order("uploaded_at").limit(2000);
+    if (error) return { uploads: [], note: NO_TABLE(error) ? "인스타 표시는 이 폰 기록만 (Supabase에 reels_uploads 표가 아직 없어요)" : "릴스 기록을 못 불러왔어요: " + error.message };
+    return { uploads: data || [], note: "" };
+  },
+  save: async (e) => {
+    const { error } = await sb.from("reels_uploads").upsert(e, { onConflict: "video_id", ignoreDuplicates: true });
+    if (error) throw new Error(NO_TABLE(error) ? "Supabase에 reels_uploads 표가 없어요" : error.message);
+  },
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden && rows.length) { UPLOADS.refresh(); REELS.refresh(); } });
 // 인스타그램 릴스: 영상을 Supabase 저장소(공개 버킷 reels)에 잠깐 올리고, Edge Function "instagram" 이 인스타그램에 게시한 뒤 지워요.
 // 계정(토큰)은 PC 에서 instagram_setup.bat 으로 넣으면 Supabase 표 instagram_accounts 에 저장돼요. README 의 "인스타그램 릴스".
 async function igCall(body) {
