@@ -64,6 +64,7 @@ Supabase 테이블이나 뷰는 바꿀 필요가 없습니다. 결과 CSV에는 
 | `index.html` | Supabase에 로그인해서 최신 가격과 이력을 보는 대시보드(폰에서도 사용). 위 `ui/index.html`(PC 검색 화면)과는 다른 파일입니다. |
 | `supabase/functions/tts` | 폰 대시보드용 나레이션 음성을 만드는 Supabase Edge Function. |
 | `supabase/functions/photos` | 폰 대시보드용 쇼츠 배경 사진(Pexels)을 찾는 Supabase Edge Function. |
+| `supabase/functions/ai_photos` | 폰 대시보드용 쇼츠 배경 AI 그림(OpenAI)을 만들어 Storage에 모아 두는 Supabase Edge Function. |
 | `.github/workflows/daily-search.yml` | 매일 새벽 GitHub 서버에서 모든 노선을 검색해 Supabase에 올립니다(아래 "PC 없이 매일 검색"). |
 | `.github/workflows/deploy-tts.yml` | `supabase/functions/` 가 바뀌어 main에 올라가면 위 함수들(tts, photos, instagram)을 자동 배포합니다. |
 
@@ -647,7 +648,10 @@ GitHub 서버(PC 없이 쇼츠 올리기)에서도 쓰려면 그다음 `cloud_se
   하루에 새로 만드는 장수는 모든 도시를 합쳐 20장까지입니다(`openai_daily_max`). GitHub 서버는 만든 그림을 GitHub 캐시에 두고 다음 날 다시 씁니다.
 - **미리 만들어 두기 (선택):** `python ai_photos.py --fill KIX FUK` 처럼 공항 코드를 주면 그 도시 그림 5장을 미리 만듭니다.
 - **유튜브 표시:** AI 그림을 쓴 영상은 올릴 때 유튜브의 "변경되거나 합성된 콘텐츠"(`containsSyntheticMedia`)로 알리고, 영상 맨 아래와 설명란에 "AI로 만든 이미지(OpenAI)"를 적습니다.
-- **폰 대시보드**의 동영상 만들기는 아직 Pexels 사진을 씁니다.
+- **폰 대시보드**: Supabase 대시보드 → Edge Functions → **Secrets**에 `OPENAI_API_KEY`(PC와 같은 키)를 넣으면 폰에서 만드는 영상도 AI 그림을 씁니다.
+  그림은 `ai_photos` 함수가 만들어 Storage의 공개 버킷 `ai-photos`에 모아 두고 다시 씁니다(버킷은 처음 부를 때 함수가 만듭니다). 규칙과 비용은 PC와 같고, 그림 모음은 PC와 따로입니다.
+  키가 없거나 실패하면 예전처럼 Pexels 사진을 씁니다. 선택: `OPENAI_IMAGE_MODEL`, `OPENAI_IMAGE_QUALITY`, `OPENAI_DAILY_MAX`.
+- 도시별 장면과 그림 설명은 `supabase/functions/_shared/ai_scenes.json` 하나에 있어서 PC와 폰이 같이 씁니다.
 
 | 항목 | 설명 |
 |---|---|
