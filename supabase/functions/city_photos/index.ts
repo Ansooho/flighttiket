@@ -14,7 +14,8 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const BUCKET = "city-photos", WANT = 5;
-const CODES = Object.keys((DATA as any).cities as Record<string, unknown>);
+const SAME_CITY: Record<string, string> = { HND: "NRT", GMP: "ICN" }; // 같은 도시 공항은 사진을 같이 써요 (city_photos.py 와 같음)
+const CODES = Object.keys((DATA as any).cities as Record<string, unknown>).filter((a) => !SAME_CITY[a]);
 const EXT = /\.(jpe?g|png|webp)$/i;
 
 Deno.serve(async (req) => {
@@ -23,7 +24,7 @@ Deno.serve(async (req) => {
     new Response(JSON.stringify(obj), { status: code, headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" } });
   try {
     const body = await req.json().catch(() => ({}));
-    const action = String(body.action || "list"), arr = String(body.arr || "").toUpperCase();
+    const action = String(body.action || "list"), a0 = String(body.arr || "").toUpperCase(), arr = SAME_CITY[a0] || a0;
     const sb = createClient(Deno.env.get("SUPABASE_URL") || "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "");
     const st = sb.storage.from(BUCKET);
     const names = async (a: string) => {

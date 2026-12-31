@@ -71,7 +71,9 @@ def prompt(arr: str, n: int) -> str:
     city, country, scenes = SCENES[arr]
     scene = scenes[n % len(scenes)]
     light = LIGHTS[(n // len(scenes)) % len(LIGHTS)]
-    return _S["prompt"].format(scene=scene, city=city, country=country, light=light)
+    if re.search(r"\b(night|sunset|sunrise|dusk|dawn|spring|autumn|winter|snow)", scene):
+        light = ""  # 장면에 시간·계절이 이미 있으면 덧붙이지 않아요 (밤인데 "한낮" 같은 말이 겹치지 않게)
+    return _S["prompt"].format(scene=scene, city=city, country=country, light=light).replace(", .", ".")
 
 
 def _lock(arr: str) -> threading.Lock:

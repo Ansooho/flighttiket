@@ -51,7 +51,9 @@ class CityPhotosTests(unittest.TestCase):
     def test_folders_named_by_city(self):
         cp.make_folders()
         self.assertTrue((self.root / "배경사진" / "KIX 오사카(간사이)").is_dir())
-        self.assertTrue((self.root / "배경사진" / "ICN 인천").is_dir())
+        self.assertTrue((self.root / "배경사진" / "ICN 서울").is_dir())
+        self.assertFalse((self.root / "배경사진" / "GMP 김포").exists())  # 김포는 서울 폴더를 같이 써요
+        self.assertEqual(cp.local_dir("HND"), cp.local_dir("NRT"))
 
     def test_pc_folder_goes_to_store_once_and_rotates(self):
         st = FakeStore()
@@ -102,6 +104,40 @@ class CityPhotosTests(unittest.TestCase):
         used.update({n: 1 for n in names[5:]})
         order, _ = cp.rotate(names, used, 5, 9, random.Random(1))
         self.assertEqual(set(order[:3]), set(names[5:]))  # 바로 전(5)에 쓴 것은 뒤로
+
+    def test_generate_puts_at_most_five_into_store(self):
+        st, prompts = FakeStore(), []
+        def gen(key, text, cfg):
+            prompts.append(text)
+            return b"\xff\xd8\xff" + str(len(prompts)).encode()
+        got = cp.generate("kix", 9, cfg={"openai_api_key": "sk-x"}, st=st, gen=gen, out=lambda *_: None)
+        self.assertEqual((len(got), len(prompts), st.buckets), (5, 5, 1))
+        self.assertTrue(all(n.startswith("KIX/api_") for n in got))
+        self.assertTrue(all("no brand logos" in t for t in prompts))
+        self.assertIn("Kuromon", prompts[4])
+        self.assertNotIn("golden hour", prompts[0])  # 밤 장면에 시간대를 덧붙이지 않아요
+        self.assertEqual(cp.photos("KIX", st=st, use=False)["count"], 5)
+        with self.assertRaises(LookupError):
+            cp.generate("KIX", 1, cfg={}, st=st, gen=gen)
+
+    def test_fill_all_skips_full_cities_and_shares_same_city(self):
+        st, n = FakeStore(), [0]
+        def gen(key, text, cfg):
+            n[0] += 1
+            return b"\xff\xd8\xff" + str(n[0]).encode()
+        for i in range(5):
+            st.files[f"KIX/{i}.jpg"] = b"x"
+        st.files["FUK/0.jpg"] = b"x"
+        rows = {a: (have, need) for a, _, have, need in cp.plan(st)}
+        self.assertEqual((rows["KIX"], rows["FUK"]), ((5, 0), (1, 4)))
+        self.assertNotIn("HND", rows)
+        self.assertNotIn("GMP", rows)
+        total = sum(r[1] for r in rows.values())
+        self.assertEqual(len(rows), 22)
+        made = cp.generate_all(cfg={"openai_api_key": "sk-x"}, st=st, gen=gen, out=lambda *_: None)
+        self.assertEqual((made, n[0]), (total, total))
+        self.assertTrue(all(c["count"] >= 5 for c in cp.counts(st=st)))
+        self.assertEqual(cp.photos("HND", st=st, use=False)["count"], 5)  # 하네다는 도쿄 사진을 써요
 
     def test_counts(self):
         st = FakeStore()

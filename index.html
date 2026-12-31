@@ -494,14 +494,15 @@ async function cityCall(body) {
   return j;
 }
 const cityPhotos = (arr) => cityCall({ action: "list", arr }).then((j) => ({ ...j, city: AP[arr] || arr }));
-const CP_CODES = ["FUK", "KIX", "NRT", "HND", "CTS", "OKA", "NGO", "OIT", "KMJ", "UKB", "HIJ", "FSZ", "MYJ", "TAK", "KOJ", "KKJ", "SDJ", "HSG", "YGJ", "ICN", "GMP", "PUS", "TAE", "CJJ"];
+const CP_NAME = { NRT: "도쿄", ICN: "서울" };
+const CP_CODES = ["FUK", "KIX", "NRT", "CTS", "OKA", "NGO", "OIT", "KMJ", "UKB", "HIJ", "FSZ", "MYJ", "TAK", "KOJ", "KKJ", "SDJ", "HSG", "YGJ", "ICN", "PUS", "TAE", "CJJ"]; // 하네다·김포는 나리타(도쿄)·인천(서울)과 같이 써요
 async function cpRefresh() {
   const box = $("cp-list"); box.textContent = "도시별 장수 불러오는 중...";
   try {
     const { cities } = await cityCall({ action: "counts" });
     box.textContent = "";
     for (const c of cities) {
-      const t = document.createElement("span"); t.textContent = `${AP[c.arr] || c.arr}(${c.arr}) ${c.count}장`;
+      const t = document.createElement("span"); t.textContent = `${CP_NAME[c.arr] || AP[c.arr] || c.arr}(${c.arr}) ${c.count}장`;
       if (!c.count) t.className = "none";
       box.append(t);
     }
@@ -580,7 +581,7 @@ async function showRecent() {
   finally { btn.disabled = false; }
 }
 $("yt-recent-btn").addEventListener("click", showRecent);
-$("cp-city").append(...CP_CODES.map((a) => new Option(`${AP[a] || a}(${a})`, a)));
+$("cp-city").append(...CP_CODES.map((a) => new Option(`${CP_NAME[a] || AP[a] || a}(${a})`, a)));
 $("cp-btn").addEventListener("click", () => { const b = $("cp"); b.hidden = !b.hidden; if (!b.hidden) cpRefresh(); });
 $("cp-up").addEventListener("click", cpUpload);
 
