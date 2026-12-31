@@ -103,6 +103,21 @@ class CityPhotosTests(unittest.TestCase):
         order, _ = cp.rotate(names, used, 5, 9, random.Random(1))
         self.assertEqual(set(order[:3]), set(names[5:]))  # 바로 전(5)에 쓴 것은 뒤로
 
+    def test_generate_puts_at_most_five_into_store(self):
+        st, prompts = FakeStore(), []
+        def gen(key, text, cfg):
+            prompts.append(text)
+            return b"\xff\xd8\xff" + str(len(prompts)).encode()
+        got = cp.generate("kix", 9, cfg={"openai_api_key": "sk-x"}, st=st, gen=gen, out=lambda *_: None)
+        self.assertEqual((len(got), len(prompts), st.buckets), (5, 5, 1))
+        self.assertTrue(all(n.startswith("KIX/api_") for n in got))
+        self.assertTrue(all("no brand logos" in t for t in prompts))
+        self.assertIn("Kuromon", prompts[4])
+        self.assertNotIn("golden hour", prompts[0])  # 밤 장면에 시간대를 덧붙이지 않아요
+        self.assertEqual(cp.photos("KIX", st=st, use=False)["count"], 5)
+        with self.assertRaises(LookupError):
+            cp.generate("KIX", 1, cfg={}, st=st, gen=gen)
+
     def test_counts(self):
         st = FakeStore()
         self.put("NGO", "a.webp")

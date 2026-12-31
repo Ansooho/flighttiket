@@ -10,6 +10,7 @@
 - supabase_config.json 이 없으면 PC 폴더의 사진만 써요.
 
     python city_photos.py            # 도시별 사진 장수 보기 (PC 폴더를 보관함에 올리면서)
+    python city_photos.py --generate KIX 5   # OpenAI API 로 그 도시 그림을 만들어 보관함에 넣기 (최대 5장, 돈이 들어요)
 """
 
 import hashlib
@@ -216,6 +217,40 @@ def counts(st=None) -> list:
     return out
 
 
+GEN_MAX = 5  # 한 번에 만드는 최대 장수 (돈이 드는 일이라 적게)
+
+
+def generate(arr: str, n: int, cfg: dict = None, st=None, gen=None, out=print) -> list:
+    """OpenAI API 로 그 도시 그림 n 장(최대 5)을 만들어 보관함에 바로 넣어요. 넣은 보관함 이름 목록.
+    키는 shorts_config.json 의 openai_api_key (GitHub 서버는 SHORTS_SECRETS 에서). 한 장에 약 $0.03~0.04."""
+    import ai_photos
+    arr = str(arr or "").upper()
+    if arr not in ai_photos.SCENES or arr not in cities():
+        raise ValueError("그림을 만들 도시가 아니에요: " + arr[:5])
+    n = max(0, min(int(n), GEN_MAX))
+    cfg = ai_photos.config() if cfg is None else cfg
+    key = ai_photos.key_of(cfg)
+    if not key:
+        raise LookupError("OpenAI 키가 없어요 (shorts_config.json 의 openai_api_key)")
+    st = store() if st is None else st
+    if not st:
+        raise LookupError("보관함(Supabase) 설정이 없어요 (supabase_config.json)")
+    gen = gen or ai_photos.generate
+    st.ensure_bucket()
+    done, day = [], time.strftime("%Y%m%d")
+    for i in range(n):
+        try:
+            data = gen(key, ai_photos.prompt(arr, i), cfg)
+        except Exception as e:
+            out(f"{i + 1}번째 그림 실패: {e}")
+            continue
+        name = f"{arr}/api_{day}_{hashlib.sha1(data).hexdigest()[:10]}.jpg"
+        st.upload(name, data, "image/jpeg")
+        done.append(name)
+        out(f"{i + 1}/{n} 넣었어요: {name} · {ai_photos.SCENES[arr][2][i % len(ai_photos.SCENES[arr][2])]}")
+    return done
+
+
 def read_local(arr: str, name: str):
     """보관함이 없을 때 /api/city_photo/<arr>/<name> 의 그림 바이트와 종류. 폴더 밖 파일은 못 읽어요."""
     if arr not in cities():
@@ -227,6 +262,17 @@ def read_local(arr: str, name: str):
 
 
 def main() -> int:
+    if "--generate" in sys.argv[1:]:  # python city_photos.py --generate KIX 5 (돈이 들어요, 최대 5장)
+        i = sys.argv.index("--generate")
+        arr = sys.argv[i + 1] if len(sys.argv) > i + 1 else ""
+        n = int(sys.argv[i + 2]) if len(sys.argv) > i + 2 and sys.argv[i + 2].isdigit() else GEN_MAX
+        try:
+            got = generate(arr, n)
+        except (ValueError, LookupError) as e:
+            print("::error::" + str(e))
+            return 1
+        print(f"{arr.upper()} 에 {len(got)}장을 넣었어요 (약 ${0.034 * len(got):.2f}).")
+        return 0 if got else 1
     make_folders()
     for c in counts():
         print(f"{c['arr']} {c['city']}: {c['count']}장")
