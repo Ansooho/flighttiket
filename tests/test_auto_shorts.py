@@ -381,7 +381,7 @@ class RunTests(unittest.TestCase):
         self.alerts, self.renders = [], []
         settings = json.loads(json.dumps(flight_settings.DEFAULTS))
 
-        def fake_render(srv, exe, row, voice, privacy, timeout=0, presenter="auto"):
+        def fake_render(srv, exe, row, voice, privacy, timeout=0, presenter="auto", no_photo="pexels"):
             self.renders.append((row, voice, privacy))
             return {"ok": True, "video": b"V" * 100, "cover": b"J", "type": "video/mp4", "silent": False, "missing": 0,
                     "status": "완성!", "meta": {"snippet": {"title": row["an"]}, "status": {"privacyStatus": "private"}}}
@@ -605,7 +605,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(au.load_json(au.STATE_FILE, {}), {})  # 실패한 건 올린 것으로 남기지 않음
 
     def test_silent_video_is_not_uploaded(self):
-        def silent(srv, exe, row, voice, privacy, timeout=0, presenter="auto"):
+        def silent(srv, exe, row, voice, privacy, timeout=0, presenter="auto", no_photo="pexels"):
             return {"ok": True, "video": b"V", "type": "video/webm", "silent": True, "missing": 5, "meta": {}}
         with mock.patch.object(au, "render", silent):
             self.assertEqual(au.run(day=DAY, today=TODAY, session=FakeSession([])), 1)
@@ -648,13 +648,13 @@ class SettingsTests(unittest.TestCase):
 
     def test_defaults_public_and_on(self):
         a = flight_settings.load_settings(Path("/no/such/settings.json"))["auto_shorts"]
-        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True})
+        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True, "no_photo": "skip"})
 
     def test_override_and_bad_values(self):
         a = self.load({"auto_shorts": {"privacy": "unlisted", "voice": "edge:ko-KR-InJoonNeural", "enabled": False}})
         self.assertEqual((a["privacy"], a["voice"], a["enabled"]), ("unlisted", "edge:ko-KR-InJoonNeural", False))
-        a = self.load({"_warn": 1, "auto_shorts": {"privacy": "everyone", "voice": "<script>", "presenter": "robot", "enabled": "yes", "instagram": "yes", "x": 1}})
-        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True})
+        a = self.load({"_warn": 1, "auto_shorts": {"privacy": "everyone", "voice": "<script>", "presenter": "robot", "enabled": "yes", "instagram": "yes", "no_photo": "maybe", "x": 1}})
+        self.assertEqual(a, {"enabled": True, "privacy": "public", "voice": "", "presenter": "auto", "browser": "", "instagram": True, "no_photo": "skip"})
 
     def test_example_file_matches(self):
         ex = json.loads((ROOT / "settings.example.json").read_text(encoding="utf-8"))

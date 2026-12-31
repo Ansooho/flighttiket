@@ -402,9 +402,9 @@ def stop_process(proc):
         proc.kill()
 
 
-def render(srv, exe: str, row: dict, voice: str, privacy: str, timeout: float = RENDER_TIMEOUT_SEC, presenter: str = "auto") -> dict:
+def render(srv, exe: str, row: dict, voice: str, privacy: str, timeout: float = RENDER_TIMEOUT_SEC, presenter: str = "auto", no_photo: str = "skip") -> dict:
     """영상 하나를 만들어 {ok, video(bytes), cover, type, meta, silent, missing, status} 또는 {ok: False, error} 로."""
-    srv.job = {"row": row, "voice": voice, "privacy": privacy, "presenter": presenter, "steps": bool(srv.encoder)}
+    srv.job = {"row": row, "voice": voice, "privacy": privacy, "presenter": presenter, "steps": bool(srv.encoder), "no_photo": no_photo}
     srv.files, srv.result = {}, None
     srv.finished.clear()
     profile = tempfile.mkdtemp(prefix="flighttiket-chrome-")
@@ -837,11 +837,16 @@ def run(day: date = None, today: date = None, force=False, dry_run=False, upload
             name = DIR_NAMES[d]
             what = describe(row)
             say(f"[{name}] 영상 만드는 중... ({Path(exe).name})")
-            res = render(srv, exe, row, cfg["voice"], cfg["privacy"], presenter=cfg["presenter"])
+            res = render(srv, exe, row, cfg["voice"], cfg["privacy"], presenter=cfg["presenter"], no_photo=cfg.get("no_photo", "skip"))
             if not res.get("ok"):
                 code = 1
-                say(f"[{name}] 영상 만들기 실패: {res.get('error')}")
-                notify(f"쇼츠 만들기 실패 · {name}", f"{what}\n{res.get('error')}", tags=["warning"], priority=4)
+                err = str(res.get("error") or "")
+                if "배경 사진이 없어서" in err:  # settings.json 의 auto_shorts.no_photo = "skip"
+                    say(f"[{name}] 건너뜀: {err}")
+                    notify(f"쇼츠 건너뜀 · {name}", f"{what}\n{err}\n(PC 의 배경사진 폴더나 폰 대시보드의 '배경 사진'에서 넣을 수 있어요)", tags=["camera"], priority=4)
+                    continue
+                say(f"[{name}] 영상 만들기 실패: {err}")
+                notify(f"쇼츠 만들기 실패 · {name}", f"{what}\n{err}", tags=["warning"], priority=4)
                 continue
             ext = "mp4" if "mp4" in (res.get("type") or "") else "webm"
             OUT_DIR.mkdir(parents=True, exist_ok=True)

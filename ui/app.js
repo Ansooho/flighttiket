@@ -419,6 +419,22 @@
     $("only-ok").addEventListener("change", renderBoard);
     $("sort").addEventListener("change", renderBoard);
     $("csv").addEventListener("click", downloadCsv);
+    // 배경 사진: 도시별 장수, 누르면 그 도시 폴더 열기 (city_photos.py)
+    $("cp").addEventListener("toggle", async () => {
+      if (!$("cp").open) return;
+      const box = $("cp-list"); box.textContent = "불러오는 중...";
+      try {
+        const res = await fetch("/api/city_photos/counts"), j = await res.json();
+        box.textContent = "";
+        for (const c of j.cities || []) {
+          const b = document.createElement("button"); b.type = "button";
+          b.textContent = `${c.city}(${c.arr}) ${c.count}장`; if (!c.count) b.style.color = "#c0392b";
+          b.title = c.folder + " 폴더 열기";
+          b.addEventListener("click", () => api("/api/city_photos/open", { arr: c.arr }).catch(() => {}));
+          box.append(b);
+        }
+      } catch (e) { box.textContent = "장수를 불러오지 못했어요: " + e.message; }
+    });
     $("form").addEventListener("submit", (e) => { e.preventDefault(); startSearch(); });
     $("stop").addEventListener("click", async () => { try { await api("/api/stop", {}); } catch {} schedule(300); });
     $("quit").addEventListener("click", quitProgram);
@@ -473,6 +489,11 @@
       try { res = await fetch("/api/tts?" + new URLSearchParams({ text, voice: voice || "" })); }
       catch { throw new Error("나레이션 서버에 연결할 수 없어요. start_flight_ui.bat 으로 로컬 서버를 켜 주세요."); }
       return SHORTS.readTts(res);
+    },
+    cityPhotos: async (arr) => { // 직접 넣어 둔 도시별 배경 사진 (city_photos.py)
+      const res = await fetch("/api/city_photos?arr=" + encodeURIComponent(arr || "")), j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || "배경 사진 서버 오류 " + res.status);
+      return j;
     },
     aiPhotos: async (arr) => { // 도착 도시의 AI 배경 그림 (OpenAI 키가 없으면 501 → Pexels 사진을 써요)
       const res = await fetch("/api/ai_photos?arr=" + encodeURIComponent(arr || "")), j = await res.json().catch(() => ({}));

@@ -41,6 +41,10 @@ a.sky { display: block; font-size: 12px; margin-top: 2px; }
 #yt-recent ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
 #yt-recent li.bad { color: #e5533d; }
 #yt-recent a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#cp { margin: 0 0 12px; font-size: 13px; display: grid; gap: 8px; }
+#cp-list { display: flex; flex-wrap: wrap; gap: 6px; }
+#cp-list span { padding: 2px 8px; border-radius: 10px; background: #8881; }
+#cp-list span.none { color: #e5533d; }
 /* 맨 위 한국/일본 탭 */
 .tabs { display: flex; gap: 8px; margin: 0 0 14px; }
 .tabs button { flex: 1; display: grid; gap: 1px; text-align: left; font-size: 17px; font-weight: 800; padding: 8px 12px; border-radius: 12px; }
@@ -76,8 +80,14 @@ td.mkc { text-align: right; }
     <button type="button" role="tab" data-dir="jp" aria-selected="false">일본<small>일본 출발 → 한국 도착</small></button>
   </div>
   <h1><span id="title">일본 항공권 최저가</span> <button id="logout" style="float:right;font-size:13px">로그아웃</button></h1>
-  <div class="bar"><button type="button" id="yt-recent-btn" title="지금 보는 탭(한국/일본) 언어의 유튜브 채널에 최근 올라간 쇼츠(PC 자동 업로드 포함)가 공개로 잘 올라갔는지 봐요">📺 올린 쇼츠 확인</button></div>
+  <div class="bar"><button type="button" id="cp-btn" title="쇼츠 배경으로 쓸 도시별 사진(ChatGPT 등으로 만든 그림)을 올리고, 도시마다 몇 장인지 봐요">🖼 배경 사진</button> <button type="button" id="yt-recent-btn" title="지금 보는 탭(한국/일본) 언어의 유튜브 채널에 최근 올라간 쇼츠(PC 자동 업로드 포함)가 공개로 잘 올라갔는지 봐요">📺 올린 쇼츠 확인</button></div>
   <div id="yt-recent" hidden></div>
+  <div id="cp" hidden>
+    <div>쇼츠 배경으로 쓸 사진을 도시별로 올려 두면 영상마다 번갈아 써요. PC의 배경사진 폴더에 넣은 사진과 같은 곳에 모여요.</div>
+    <div><select id="cp-city" aria-label="도시"></select> <input id="cp-file" type="file" accept="image/jpeg,image/png,image/webp" multiple> <button type="button" id="cp-up">올리기</button></div>
+    <div id="cp-msg" class="muted"></div>
+    <div id="cp-list"></div>
+  </div>
   <fieldset><legend>출발 공항</legend><div class="chips" id="chips-dep" role="group" aria-label="출발 공항"></div></fieldset>
   <fieldset><legend>도착 공항</legend><div class="chips" id="chips-arr" role="group" aria-label="도착 공항"></div></fieldset>
   <fieldset><legend>숙박일수</legend><div class="chips" id="chips-nights" role="group" aria-label="숙박일수"></div></fieldset>
@@ -470,6 +480,52 @@ async function photos(q) {
   } catch (e) { throw new Error(cloudErr + " / " + (e instanceof TypeError ? "PC 서버도 꺼져 있어요" : e.message)); }
 }
 // 쇼츠 배경 AI 그림 (OpenAI): Supabase Edge Function "ai_photos". 키는 함수 Secrets 에만 있어요. 안 되면 shorts.js 가 Pexels 사진을 써요
+// 쇼츠 배경 "내 사진" (Supabase Edge Function "city_photos"): 도시별 보관함에서 오래 안 쓴 것부터
+async function cityCall(body) {
+  const { data: { session } } = await sb.auth.getSession();
+  const res = await fetch(SUPABASE_URL + "/functions/v1/city_photos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + ((session && session.access_token) || SUPABASE_ANON_KEY) },
+    body: JSON.stringify(body),
+  }).catch(() => null);
+  if (!res) throw new Error("배경 사진 서버에 연결할 수 없어요");
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(res.status === 404 ? "배경 사진 함수(city_photos)가 아직 배포되지 않았어요" : (j.error || "배경 사진 오류 " + res.status));
+  return j;
+}
+const cityPhotos = (arr) => cityCall({ action: "list", arr }).then((j) => ({ ...j, city: AP[arr] || arr }));
+const CP_CODES = ["FUK", "KIX", "NRT", "HND", "CTS", "OKA", "NGO", "OIT", "KMJ", "UKB", "HIJ", "FSZ", "MYJ", "TAK", "KOJ", "KKJ", "SDJ", "HSG", "YGJ", "ICN", "GMP", "PUS", "TAE", "CJJ"];
+async function cpRefresh() {
+  const box = $("cp-list"); box.textContent = "도시별 장수 불러오는 중...";
+  try {
+    const { cities } = await cityCall({ action: "counts" });
+    box.textContent = "";
+    for (const c of cities) {
+      const t = document.createElement("span"); t.textContent = `${AP[c.arr] || c.arr}(${c.arr}) ${c.count}장`;
+      if (!c.count) t.className = "none";
+      box.append(t);
+    }
+  } catch (e) { box.textContent = e.message; }
+}
+async function cpUpload() {
+  const arr = $("cp-city").value, files = [...$("cp-file").files], msg = $("cp-msg");
+  if (!files.length) { msg.textContent = "올릴 사진을 먼저 골라 주세요."; return; }
+  $("cp-up").disabled = true; let ok = 0;
+  try {
+    for (const f of files) {
+      if (f.size > 10 * 1024 * 1024) { msg.textContent = `${f.name}: 10MB보다 커서 건너뛰었어요`; continue; }
+      msg.textContent = `${AP[arr]}(${arr})에 올리는 중... ${ok + 1}/${files.length}`;
+      const ext = (f.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
+      const t = await cityCall({ action: "upload", arr, ext });
+      const up = await sb.storage.from("city-photos").uploadToSignedUrl(t.path, t.token, f, { contentType: f.type || "image/jpeg" });
+      if (up.error) throw new Error(up.error.message);
+      ok++;
+    }
+    msg.textContent = `${AP[arr]}(${arr})에 ${ok}장 올렸어요. 다음 영상부터 번갈아 써요.`;
+    $("cp-file").value = "";
+  } catch (e) { msg.textContent = `${ok}장 올리고 멈췄어요: ${e.message}`; }
+  finally { $("cp-up").disabled = false; cpRefresh(); }
+}
 async function aiPhotos(arr) {
   const { data: { session } } = await sb.auth.getSession();
   const res = await fetch(SUPABASE_URL + "/functions/v1/ai_photos", {
@@ -493,6 +549,7 @@ function makeShort(r) {
         .order("scanned_at", { ascending: false }).limit(10)).data,
       tts,
       photos,
+      cityPhotos,
       aiPhotos,
     });
 }
@@ -523,6 +580,9 @@ async function showRecent() {
   finally { btn.disabled = false; }
 }
 $("yt-recent-btn").addEventListener("click", showRecent);
+$("cp-city").append(...CP_CODES.map((a) => new Option(`${AP[a] || a}(${a})`, a)));
+$("cp-btn").addEventListener("click", () => { const b = $("cp"); b.hidden = !b.hidden; if (!b.hidden) cpRefresh(); });
+$("cp-up").addEventListener("click", cpUpload);
 
 boot();
 </script>
