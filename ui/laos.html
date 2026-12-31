@@ -8,7 +8,7 @@
 </head>
 <body>
 <nav class="dir-tabs" role="tablist" aria-label="라오스 메뉴">
-  <a class="tab-link home-link" href="/" title="나라 고르는 첫 화면으로">← 나라<small>🇱🇦 라오스</small></a>
+  <a class="tab-link home-link" href="/" title="나라 고르는 첫 화면으로">🏠 나라 바꾸기<small>지금은 🇱🇦 라오스</small></a>
   <button type="button" role="tab" data-tab="search" aria-selected="true">한국 출발<small>인천 → 라오스 도착 직항</small></button>
   <button type="button" role="tab" data-tab="top" aria-selected="false">TOP 5 영상<small>주별로 가장 싼 출발일</small></button>
   <button type="button" role="tab" data-tab="photos" aria-selected="false">🖼 배경 사진<small>도시별로 저장된 사진 보기</small></button>
@@ -54,6 +54,7 @@
         </div>
       </div>
       <div class="cols"><div>출발일</div><div>구간 · 편</div><div>숙박</div><div class="r">가격</div><div></div></div>
+      <div class="up-note" id="up-note" hidden></div>
       <div id="rows"></div>
     </section>
   </div>
@@ -68,7 +69,7 @@
   <section class="board" aria-label="TOP 5 순위">
     <div class="board-head"><div><div class="board-title" id="top-title"></div><div class="board-sub" id="top-sub"></div></div></div>
     <div id="top-rows"></div>
-    <div class="top-foot"><p id="top-msg" role="status">라오스 영상 만들기는 아직 없어요. 쇼츠 영상은 지금 일본 도시용으로만 만들어져 있어요.</p></div>
+    <div class="top-foot"><p id="top-msg" role="status">순위 영상(TOP 5 한 편)은 아직 일본 도시용이라, 라오스는 줄마다 [동영상 만들기]로 한 장씩 만들어요.</p></div>
   </section>
 </main>
 
@@ -87,7 +88,31 @@
   </section>
 </main>
 
+<dialog id="vd">
+  <strong>쇼츠 영상 만들기</strong>
+  <canvas id="vc" width="1080" height="1920"></canvas>
+  <video id="vv" controls playsinline hidden></video>
+    <div id="yt" style="display:grid;gap:6px;margin:8px 0;font-size:13px">
+    <label><input type="checkbox" id="yt-auto"> 완성되면 유튜브 쇼츠에 자동 업로드</label>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <select id="yt-priv" aria-label="공개 범위"><option value="private">비공개</option><option value="unlisted">일부 공개</option><option value="public">공개</option></select>
+      <button type="button" id="yt-up" hidden>▶ 유튜브 업로드</button>
+    </div>
+    <div id="yt-msg" style="min-height:1.3em"></div>
+    <details><summary>유튜브 설정</summary>
+      <input id="yt-cid" placeholder="OAuth 클라이언트 ID (....apps.googleusercontent.com)" autocomplete="off" style="width:100%;box-sizing:border-box;margin-top:6px">
+      <small>구글 클라우드에서 만든 웹 클라이언트 ID를 붙여 넣으세요. 이 브라우저에만 저장돼요.</small>
+    </details>
+  </div>
+  <div id="vs"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <a id="vdl" href="#" hidden><button type="button" class="f-open">다운로드</button></a>
+    <button type="button" id="vclose" class="f-open">닫기</button>
+  </div>
+</dialog>
+
 <script src="/board.js"></script>
+<script src="/shorts.js"></script>
 <script src="/laos.js"></script>
 </body>
 </html>

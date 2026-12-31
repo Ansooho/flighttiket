@@ -4,7 +4,7 @@
 인천(ICN) -> 라오스 직항 왕복 항공권을 네이버 항공권에서 찾아 JSON 파일 하나에 모읍니다.
 라오스 직항 페이지(laos/index.html)가 이 파일을 읽어서 보여 줍니다.
 
-- 도착: 비엔티안(VTE), 루앙프라방(LPQ), 팍세(PKZ). 직항이 없는 날은 네이버가 가격을 안 줘서 "직항 없음"으로 남습니다.
+- 도착: 비엔티안(VTE)만 (12/31 사용자 요청으로 루앙프라방·팍세는 뺐어요). 직항이 없는 날은 네이버가 가격을 안 줘서 "직항 없음"으로 남습니다.
 - 직항만: 일본 검색과 같은 네이버 요청(isNonstop=true)을 그대로 씁니다 (naver_flights_japan.py).
 - 숙박: 기본 3·4·5박. 라오스 직항은 저녁에 떠나 밤늦게(자정 넘어) 돌아오는 편이 많아서,
   "3박5일" 상품이면 가는 날과 오는 편 출발일 차이가 4일입니다. 여기서 N박은 그 날짜 차이입니다.
@@ -35,7 +35,7 @@ if str(HERE) not in sys.path:
 log = logging.getLogger("laos_flights")
 
 ORIGIN = "ICN"
-LAOS_AIRPORTS = {"VTE": "비엔티안", "LPQ": "루앙프라방", "PKZ": "팍세"}
+LAOS_AIRPORTS = {"VTE": "비엔티안"}
 NIGHTS_DEFAULT = [3, 4, 5]
 FROM_DAY_DEFAULT = 3       # 오늘+3일 출발부터
 DAYS_DEFAULT = 60          # 그로부터 60일간
@@ -102,7 +102,7 @@ def rows_for_page(progress: dict, today: date) -> list:
     for k, e in progress.items():
         dep, arr, n, ds = k.split("|")
         d = date.fromisoformat(ds)
-        if dep != ORIGIN or d < today:
+        if dep != ORIGIN or d < today or arr not in LAOS_AIRPORTS:  # 뺀 공항(루앙프라방·팍세)의 예전 결과도 빼요
             continue
         r = {"dep": dep, "arr": arr, "nights": int(n), "dep_date": ds,
              "ret_date": (d + timedelta(days=int(n))).isoformat(),
@@ -133,7 +133,7 @@ def save(path: Path, progress: dict, today: date, now: datetime):
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description="인천 -> 라오스 직항 왕복 최저가 모으기")
     p.add_argument("--out", default=str(OUT_DEFAULT), help="결과 JSON (기본 data/laos_prices.json)")
-    p.add_argument("--airports", default=",".join(LAOS_AIRPORTS), help="도착 공항 (기본 VTE,LPQ,PKZ)")
+    p.add_argument("--airports", default=",".join(LAOS_AIRPORTS), help="도착 공항 (기본 VTE)")
     p.add_argument("--nights", default=",".join(map(str, NIGHTS_DEFAULT)), help="숙박일수 (기본 3,4,5)")
     p.add_argument("--from-day", type=int, default=FROM_DAY_DEFAULT, help="오늘부터 며칠 뒤 출발부터 (기본 3)")
     p.add_argument("--days", type=int, default=DAYS_DEFAULT, help="며칠치 출발일 (기본 60)")

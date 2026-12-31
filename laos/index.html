@@ -37,7 +37,7 @@ a.nv { display: block; font-size: 12px; margin-top: 2px; }
 <body>
 <script src="../ui/countries.js" data-country="laos"></script>
 <h1>라오스 직항 항공권 최저가</h1>
-<p class="muted" style="margin:0 0 8px">인천 출발 · <b>직항만</b> · 성인 1명 왕복 총액 · 네이버 항공권 가격</p>
+<p class="muted" style="margin:0 0 8px">인천 → 비엔티안 · <b>직항만</b> · 성인 1명 왕복 총액 · 네이버 항공권 가격</p>
 
 <div class="cards" id="cards"></div>
 
@@ -73,7 +73,7 @@ a.nv { display: block; font-size: 12px; margin-top: 2px; }
 <script>
 // 데이터: laos_flights.py 가 만들고 .github/workflows/laos-search.yml 이 laos-data 브랜치에 올린 파일
 const DATA_URL = "https://raw.githubusercontent.com/Ansooho/flighttiket/laos-data/laos/prices.json";
-const NAMES = { VTE: "비엔티안", LPQ: "루앙프라방", PKZ: "팍세" };
+const NAMES = { VTE: "비엔티안" };
 const NIGHTS = [3, 4, 5];
 const WD = ["일", "월", "화", "수", "목", "금", "토"];
 const BOARD = window.BOARD;
@@ -107,7 +107,7 @@ function chips(box, items, offKey) {
 const on = (box) => [...box.querySelectorAll('[aria-checked="true"]')].map((b) => b.dataset.value);
 
 function buildChips() {
-  const names = (doc && doc.airports) || NAMES;
+  const names = NAMES;
   const priced = (a) => rows.filter((r) => r.arr === a && r.price).length;
   chips($("chips-arr"), Object.keys(names).map((a) => [a, [`${names[a]} ${a}`, rows.some((r) => r.arr === a) && !priced(a) ? "직항 없음" : ""]]), "off_arr");
   chips($("chips-nights"), NIGHTS.map((n) => [String(n), [`${n}박`]]), "off_nights");
@@ -120,7 +120,7 @@ function fill(c, top, big, bottom) {
 }
 // 공항별 가장 싼 직항 (지금 고른 숙박·기간 기준)
 function cards(list) {
-  const names = (doc && doc.airports) || NAMES, box = $("cards");
+  const names = NAMES, box = $("cards");
   box.textContent = "";
   Object.keys(names).forEach((a) => {
     const mine = list.filter((r) => r.arr === a), c = document.createElement("div");
@@ -194,7 +194,7 @@ async function load() {
     else {
       doc = await res.json();
       const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); // 한국 날짜
-      rows = (doc.rows || []).filter((r) => r.dep_date >= today);
+      rows = (doc.rows || []).filter((r) => r.dep_date >= today && r.arr in NAMES); // 비엔티안만 (루앙프라방·팍세는 뺐어요)
     }
   } catch (e) {
     $("info").textContent = ""; const s = document.createElement("span"); s.className = "err";

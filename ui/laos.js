@@ -5,7 +5,7 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const WD = ["일", "월", "화", "수", "목", "금", "토"];
   const NIGHTS = [3, 4, 5, 6];
-  const DEF = { airports: ["VTE", "LPQ", "PKZ"], nights: [3, 4, 5], from_day: 3, days: 30, max_calls: 100 };
+  const DEF = { airports: ["VTE"], nights: [3, 4, 5], from_day: 3, days: 30, max_calls: 100 };
   const store = {
     get(k, d) { try { const v = JSON.parse(localStorage.getItem("laos." + k)); return v ?? d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem("laos." + k, JSON.stringify(v)); } catch {} },
@@ -20,7 +20,7 @@
     if (!res.ok) throw new Error(data.error || `요청 실패 (${res.status})`);
     return data;
   }
-  let data = { rows: [], airports: { VTE: "비엔티안", LPQ: "루앙프라방", PKZ: "팍세" } };
+  let data = { rows: [], airports: { VTE: "비엔티안" } };
   const name = (a) => data.airports[a] || a;
 
   /* ---------- 칩 ---------- */
@@ -71,9 +71,15 @@
     const st = el("div", "f-stay");
     st.append(el("b", "", rank ? `${md(r.dep_date)}(${wd(r.dep_date)}) ${r.nights}박` : `${r.nights}박`), ` ${md(r.ret_date)}(${wd(r.ret_date)}) 출발 귀국편`);
     if (r.scanned_at) st.append(" ", el("small", "f-found", `${md(r.scanned_at.slice(0, 10))} 조회${r.pc ? " · PC" : ""}`));
+    const nv = el("a", "f-sky", "네이버 항공권에서 보기 ↗"); nv.href = window.BOARD.naverLink(r.dep, r.arr, r.dep_date, r.ret_date); nv.target = "_blank"; nv.rel = "noopener";
+    rt.append(nv);
     const pr = el("div", "f-price r", won(r.price)); pr.append(el("small", "", "원"));
-    const a = el("a", "f-open", "네이버 ↗"); a.href = window.BOARD.naverLink(r.dep, r.arr, r.dep_date, r.ret_date); a.target = "_blank"; a.rel = "noopener";
-    e.append(rt, st, pr, a);
+    // 쇼츠 영상 (ui/shorts.js). 유튜브에 이미 올린 표는 초록 줄 + "✅ 유튜브 올림", 버튼은 "다시 만들기"
+    const b = el("button", "f-open", "동영상 만들기"); b.type = "button";
+    const up = window.UPLOADS.badge(r);
+    if (up) { e.classList.add("up"); rt.append(up); if (window.UPLOADS.find(r).same) { b.textContent = "다시 만들기"; b.classList.add("f-again"); } }
+    b.addEventListener("click", () => { if (window.UPLOADS.confirmAgain(r)) makeShort(r); });
+    e.append(rt, st, pr, b);
     return e;
   }
   function render() {
@@ -94,6 +100,37 @@
     $("status-meta").textContent = data.web_error ? "GitHub 결과를 받지 못해서 PC 결과만 보여요" : "";
     buildForm(); render(); if (!$("top-view").hidden) topRender();
   }
+
+  /* ---------- 쇼츠 영상 (일본 화면과 같은 ui/shorts.js, 한국어 영상) ---------- */
+  // 인스타그램 릴스와 새벽 자동 업로드는 라오스에 붙이지 않았어요 (영상 창에서 유튜브만).
+  const WDK = ["일", "월", "화", "수", "목", "금", "토"];
+  const videoHooks = {
+    history: async () => [], // 라오스는 가격 이력(DB)이 없어요
+    tts: async (text, voice) => {
+      let res;
+      try { res = await fetch("/api/tts?" + new URLSearchParams({ text, voice: voice || "" })); }
+      catch { throw new Error("나레이션 서버에 연결할 수 없어요. start_flight_ui.bat 으로 로컬 서버를 켜 주세요."); }
+      return window.SHORTS.readTts(res);
+    },
+    cityPhotos: async (arr) => { // 배경 사진 메뉴에 넣어 둔 도시별 사진 (city_photos.py)
+      const res = await fetch("/api/city_photos?arr=" + encodeURIComponent(arr || "")), j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || "배경 사진 서버 오류 " + res.status);
+      return j;
+    },
+    photos: async (q) => { // 사진이 모자라면 Pexels (키가 없으면 위키미디어)
+      const res = await fetch("/api/photos?q=" + encodeURIComponent(q)), j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || "사진 서버 오류 " + res.status);
+      return j.photos || [];
+    },
+  };
+  const makeShort = (r) => window.ytMake({
+    dep: r.dep, arr: r.arr, dn: "인천", an: name(r.arr), nights: r.nights, dep_date: r.dep_date, ret_date: r.ret_date,
+    dwk: WDK[new Date(r.dep_date + "T00:00:00Z").getUTCDay()], rwk: WDK[new Date(r.ret_date + "T00:00:00Z").getUTCDay()],
+    price: r.price, out_flight: r.out_flight, in_flight: r.in_flight, scanned_at: r.scanned_at, ok: false,
+    peers: window.SHORTS.peersOf(data.rows, r), // 같은 노선 다른 날짜 가격 (영상의 가격 비교 장면)
+  }, videoHooks);
+  window.UPLOADS.onChange(() => { render(); if (!$("top-view").hidden) topRender(); const n = window.UPLOADS.note(), u = $("up-note"); u.textContent = n; u.hidden = !n; });
+  window.UPLOADS.use({ how: "pc", load: () => api("/api/shorts_uploads"), save: (e) => api("/api/shorts_uploads", e) });
 
   /* ---------- 검색 실행 ---------- */
   const LAOS_RUN = { running: false, since: 0, timer: null };

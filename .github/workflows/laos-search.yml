@@ -1,4 +1,4 @@
-# 매일 GitHub 서버에서 인천 -> 라오스(비엔티안·루앙프라방·팍세) 직항 왕복을 검색해
+# 매일 GitHub 서버에서 인천 -> 라오스 비엔티안(VTE) 직항 왕복을 검색해
 # laos-data 브랜치의 laos/prices.json 에 올립니다. 라오스 직항 페이지(laos/index.html)가 이 파일을 읽어요.
 # 비밀값은 필요 없어요 (GitHub 이 주는 기본 토큰으로 laos-data 브랜치에만 씀).
 # 지금 한 번 돌리기: Actions > "라오스 직항 검색" > Run workflow

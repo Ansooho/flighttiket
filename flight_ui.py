@@ -181,7 +181,7 @@ def laos_results() -> dict:
         if k not in rows or (r.get("scanned_at") or "") >= (rows[k].get("scanned_at") or ""):
             rows[k] = {**r, "pc": True}
     today = date.today().isoformat()
-    return {"rows": sorted((r for r in rows.values() if r["dep_date"] >= today), key=lambda r: (r["dep_date"], r["arr"], r["nights"])),
+    return {"rows": sorted((r for r in rows.values() if r["dep_date"] >= today and r.get("arr") in laos_flights.LAOS_AIRPORTS), key=lambda r: (r["dep_date"], r["arr"], r["nights"])),
             "airports": laos_flights.LAOS_AIRPORTS, "web_at": web_at, "web_error": web_err, "pc_at": local_at}
 
 

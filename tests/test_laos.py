@@ -59,7 +59,8 @@ class SaveLoadTest(unittest.TestCase):
         prog = {
             lf.key_of("VTE", 4, date(2027, 1, 20)): {"price": 480000, "out_flight": "LJ115 19:45-23:20",
                                                     "in_flight": "LJ116 00:20-07:50+1", "scanned_at": NOW.isoformat(), "partial": True},
-            lf.key_of("LPQ", 3, date(2027, 1, 20)): {"price": None, "out_flight": "", "in_flight": "", "scanned_at": NOW.isoformat()},
+            lf.key_of("VTE", 3, date(2027, 1, 20)): {"price": None, "out_flight": "", "in_flight": "", "scanned_at": NOW.isoformat()},
+            lf.key_of("LPQ", 4, date(2027, 1, 21)): {"price": 300000, "scanned_at": NOW.isoformat()},  # 뺀 공항: 페이지에 안 나와요
             lf.key_of("VTE", 3, date(2027, 1, 5)): {"price": 400000, "scanned_at": NOW.isoformat()},  # 지난 날짜
         }
         with tempfile.TemporaryDirectory() as tmp:
@@ -68,12 +69,13 @@ class SaveLoadTest(unittest.TestCase):
             doc = json.loads(p.read_text(encoding="utf-8"))
             self.assertTrue(doc["nonstop_only"])
             self.assertEqual(len(doc["rows"]), 2)
-            vte = [r for r in doc["rows"] if r["arr"] == "VTE"][0]
+            vte = [r for r in doc["rows"] if r["nights"] == 4][0]
             self.assertEqual(vte["ret_date"], "2027-01-24")
             self.assertTrue(vte["partial"])
             back = lf.load(p)
             self.assertEqual(back[lf.key_of("VTE", 4, date(2027, 1, 20))]["price"], 480000)
-            self.assertIsNone(back[lf.key_of("LPQ", 3, date(2027, 1, 20))]["price"])
+            self.assertIsNone(back[lf.key_of("VTE", 3, date(2027, 1, 20))]["price"])
+            self.assertFalse(any(r["arr"] != "VTE" for r in doc["rows"]))
 
     def test_missing_or_broken_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -98,12 +100,12 @@ class MainTest(unittest.TestCase):
                 mock.patch.object(nf, "create_session", return_value=object()), \
                 mock.patch.object(nf, "search_one_date", side_effect=fake_search):
             out = Path(tmp) / "p.json"
-            code = lf.main(["--out", str(out), "--max-calls", "6", "--days", "1", "--airports", "VTE,PKZ"])
+            code = lf.main(["--out", str(out), "--max-calls", "6", "--days", "2"])
             self.assertEqual(code, 0)
             self.assertEqual(len(calls), 6)
             self.assertTrue(all(c[0] == "ICN" for c in calls))
             rows = json.loads(out.read_text(encoding="utf-8"))["rows"]
-            self.assertEqual(sum(1 for r in rows if r["price"]), 3)
+            self.assertEqual(sum(1 for r in rows if r["price"]), 6)
         # 직항만 찾는 요청인지 (일본 검색과 같은 요청을 씀)
         self.assertTrue(nf.build_payload("ICN", "VTE", date(2027, 2, 1), date(2027, 2, 5))["isNonstop"])
         self.assertIn("isDirect=true", nf.build_referer("ICN", "VTE", date(2027, 2, 1), date(2027, 2, 5)))
@@ -191,7 +193,7 @@ class PcLaosScreenTest(unittest.TestCase):
         with mock.patch.object(city_photos, "photos", return_value={"count": 0}):
             laos = [c["arr"] for c in city_photos.counts(st=False, country="laos")]
             japan = [c["arr"] for c in city_photos.counts(st=False)]
-        self.assertEqual(laos, ["VTE", "LPQ", "PKZ"])
+        self.assertEqual(laos, ["VTE"])
         self.assertNotIn("VTE", japan)
         self.assertIn("KIX", japan)
 
@@ -205,3 +207,27 @@ class PcLaosScreenTest(unittest.TestCase):
 
         with mock.patch.object(daily_search.urllib.request, "urlopen", return_value=Resp()):
             self.assertTrue(daily_search.ui_search_running())
+
+
+class LaosShortsTest(unittest.TestCase):
+    """라오스 화면의 [동영상 만들기]: 일본 화면과 같은 ui/shorts.js 를 쓰고, 라오스 도시 이야기·문구가 있어요."""
+
+    def test_page_has_video_dialog_and_button(self):
+        laos = (ROOT / "ui" / "laos.html").read_text(encoding="utf-8")
+        self.assertIn('<dialog id="vd">', laos)
+        self.assertLess(laos.index('<script src="/shorts.js">'), laos.index('<script src="/laos.js">'))
+        js = (ROOT / "ui" / "laos.js").read_text(encoding="utf-8")
+        self.assertIn("window.ytMake(", js)
+        self.assertIn("동영상 만들기", js)
+        self.assertNotIn("IG.use", js)  # 인스타그램은 붙이지 않았어요
+        for page in ("ui/laos.html", "ui/index.html"):
+            self.assertIn("🏠 나라 바꾸기", (ROOT / page).read_text(encoding="utf-8"))
+
+    def test_story_and_wording(self):
+        import shutil
+        import subprocess
+        if not shutil.which("node"):
+            self.skipTest("node 가 없어요")
+        r = subprocess.run(["node", str(ROOT / "tests" / "laos_shorts_js_test.js"), str(ROOT / "ui" / "shorts.js")],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
