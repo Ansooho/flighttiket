@@ -219,7 +219,14 @@ class LaosShortsTest(unittest.TestCase):
         js = (ROOT / "ui" / "laos.js").read_text(encoding="utf-8")
         self.assertIn("window.ytMake(", js)
         self.assertIn("동영상 만들기", js)
-        self.assertNotIn("IG.use", js)  # 인스타그램은 붙이지 않았어요
+        # 인스타그램 릴스: 일본 화면과 같은 계정, 같은 PC 서버 주소로 올리고 기록해요
+        self.assertIn("window.IG.use(", js)
+        self.assertIn('"/api/instagram?"', js)
+        self.assertIn('window.REELS.use({ how: "pc", load: () => api("/api/reels_uploads")', js)
+        self.assertIn("window.REELS.badge(r)", js)
+        shorts = (ROOT / "ui" / "shorts.js").read_text(encoding="utf-8")
+        ig = shorts[shorts.index("const IG = (() => {"):]
+        self.assertIn('const dirOf = (r) => (SHORTS.toKorea(r) ? "jp" : "kr");', ig[:1500])  # 라오스 영상은 한국어("kr") 인스타 계정
         for page in ("ui/laos.html", "ui/index.html"):
             self.assertIn("🏠 나라 바꾸기", (ROOT / page).read_text(encoding="utf-8"))
 
