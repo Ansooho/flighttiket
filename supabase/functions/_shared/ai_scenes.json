@@ -271,6 +271,17 @@
     "Bukchon Hanok Village rooftops with the city skyline",
     "the Han River with bridges at sunset"
    ]
+  },
+  "VTE": {
+   "city": "Vientiane",
+   "country": "Laos",
+   "scenes": [
+    "the golden stupa of Pha That Luang under a clear blue sky",
+    "the Patuxai victory monument at the end of a wide palm-lined avenue",
+    "the Mekong riverside promenade at sunset with the river glowing orange",
+    "the quiet courtyard of Wat Si Saket with rows of small Buddha niches",
+    "a lively night market by the Mekong with warm lantern lights and food stalls"
+   ]
   }
  }
 }
