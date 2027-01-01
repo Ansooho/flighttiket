@@ -14,5 +14,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q requests pandas
-      - name: probe body
-        run: python probe_body.py
+      - name: probe
+        run: |
+          rm -rf data && mkdir -p data
+          timeout 5m python -u naver_flights_japan.py --pairs ICN:NRT --nights 2 --days-ahead 90 --days 1 --full-scan --max-calls 2 --no-db-sync --no-notify 2>&1 | grep -E "ERROR|원|호출 수" | head -12 || true
