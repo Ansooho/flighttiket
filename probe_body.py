@@ -1,13 +1,17 @@
-import naver_flights_japan as nf
-from datetime import date, timedelta
+import re, naver_flights_japan as nf
 s = nf.create_session()
-try:
-    r0 = s.get(nf.BOOTSTRAP_URL, timeout=20); print("bootstrap", r0.status_code, len(r0.text))
-except Exception as e:
-    print("bootstrap fail", e)
-for days in (30, 90):
-    d = date.today() + timedelta(days=days); b = d + timedelta(days=2)
-    p = nf.build_payload("ICN", "NRT", d, b)
-    r = s.post(nf.FLIGHT_API_URL, json=p, headers={"Referer": nf.build_referer("ICN", "NRT", d, b)}, timeout=30)
-    print(days, r.status_code, r.headers.get("content-type"), r.text[:400].replace("\n", " "))
-print("payload keys", list(p.keys()))
+h = s.get(nf.BOOTSTRAP_URL, timeout=20).text
+srcs = re.findall(r'<script[^>]+src="([^"]+\.js)"', h)
+print("scripts", len(srcs))
+hits = set()
+for u in srcs[:40]:
+    if u.startswith("/"): u = "https://flight.naver.com" + u
+    try:
+        t = s.get(u, timeout=20).text
+    except Exception as e:
+        continue
+    for m in re.findall(r'["\'`](/?[a-zA-Z/_-]*search[A-Za-z]*Flights?[A-Za-z/_-]*)["\'`]', t):
+        hits.add(m)
+    for m in re.findall(r'flight-api[a-z.]*naver\.com[^"\'`]{0,60}', t):
+        hits.add(m)
+print(sorted(hits)[:40])
